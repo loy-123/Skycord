@@ -9,7 +9,7 @@
    text #f1f6ff / #b6c5d9 / #687a92, cranberry #e86472, pine #67d691, fairy gold #f4ca6c, frost #9bd0ff.
    The font "BC Mono" is JetBrains Mono, loaded by Skycord itself (no download). */
 
-:root, .theme-dark, .theme-darker, .theme-midnight, .visual-refresh, .visual-refresh.theme-dark, .visual-refresh .theme-dark {
+html:not(.platform-overlay):not(:has(#overlay-mount)), html:not(.platform-overlay):not(:has(#overlay-mount)) .theme-dark, html:not(.platform-overlay):not(:has(#overlay-mount)) .theme-darker, html:not(.platform-overlay):not(:has(#overlay-mount)) .theme-midnight, html:not(.platform-overlay):not(:has(#overlay-mount)) .visual-refresh, html:not(.platform-overlay):not(:has(#overlay-mount)).visual-refresh, html:not(.platform-overlay):not(:has(#overlay-mount)).theme-dark {
   /* classic variable names */
   --background-primary: #0b1018 !important;
   --background-secondary: #080c12 !important;
@@ -136,7 +136,7 @@ li[id^="chat-messages-"] [class*="mentioned"] {
 ::-webkit-scrollbar-thumb:hover { background-color: #3b4f6b !important; }
 
 /* global winter-night ImGui surfaces & crisp hairline borders (compositor-friendly, zero blur/shadow overhead) */
-#app-mount { background: #080c12 !important; }
+html:not(.platform-overlay) #app-mount:not(:has(#overlay-mount)) { background: #080c12 !important; }
 
 /* titlebar / top chrome */
 [class*="titleBar_"], [class*="typeWindows_"] {

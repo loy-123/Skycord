@@ -5,8 +5,24 @@
 
 (() => {
     if (window.Skycord || window.beecord || window.blxstncord) return;
-    // never run in Discord's in-game overlay (Skycord HUDs would cover the game you're playing)
-    try { if (window.__OVERLAY__ === true || /(^|\/)overlay(\/|$)/i.test(location.pathname)) return; } catch { }
+    // never run in Discord's in-game overlay (Skycord HUDs & themes would cover the game you're playing)
+    let overlayDisabled = false;
+    const isOverlayRuntime = () => {
+        if (overlayDisabled) return true;
+        try {
+            const wname = String(window.name || ""), dtitle = String(document.title || "");
+            if (window.__OVERLAY__ === true
+                || /(^|\/|\.|_)overlay(\/|$|\?|#|_|\.)/i.test(location.pathname + location.search + location.hash)
+                || /overlay/i.test(wname)
+                || /discord overlay/i.test(dtitle)
+                || document.querySelector("#overlay-mount, .platform-overlay, [class*='overlayBackground']")) {
+                overlayDisabled = true;
+                return true;
+            }
+        } catch { }
+        return false;
+    };
+    if (isOverlayRuntime()) return;
 
     // ---------- config ----------
     const KEY = "beecord_config_v1";
@@ -2068,6 +2084,7 @@
     }
 
     function syncGlobalXmas() {
+        if (typeof isOverlayRuntime === "function" && isOverlayRuntime()) return;
         ensureHomeCloud();
         const active = !SAFE_MODE && isXmasOn();
         const lightsEl = document.getElementById("bc-global-lights");
@@ -3030,11 +3047,23 @@
     const themeHost = document.createElement("beecord-themes");
     themeHost.id = "beecord-themes";
     themeHost.style.display = "none";
-    const keepThemesLast = () => { if (document.documentElement.lastElementChild !== themeHost) document.documentElement.append(themeHost); };
+    const tearDownForOverlay = () => {
+        for (const [id, el] of themeState.styles) { try { el.remove(); } catch { } themeState.styles.delete(id); }
+        try { themeHost.remove(); } catch { }
+        for (const id of ["beecord-core", "blxstncord-panel", "blxstncord-fab", "bc-global-lights", "bc-global-snow", "bc-hover-snow", "bc-home-santa-hat"]) {
+            try { const n = document.getElementById(id); if (n) { if (n.__stopSnow) n.__stopSnow(); n.remove(); } } catch { }
+        }
+        try { document.documentElement.removeAttribute("data-bc-xmas"); } catch { }
+    };
+    const keepThemesLast = () => {
+        if (isOverlayRuntime()) { tearDownForOverlay(); return; }
+        if (document.documentElement.lastElementChild !== themeHost) document.documentElement.append(themeHost);
+    };
     keepThemesLast();
     new MutationObserver(keepThemesLast).observe(document.documentElement, { childList: true });
 
     function applyThemes() {
+        if (isOverlayRuntime()) { tearDownForOverlay(); return; }
         const on = SAFE_MODE ? [] : themesOn(); // safe mode: no themes
         for (const [id, el] of themeState.styles) if (!on.includes(id)) { el.remove(); themeState.styles.delete(id); }
         for (const id of on) {

@@ -988,8 +988,36 @@ function replyTo(wc, detail) {
 
 app.on("will-quit", () => { mediaStopProc(); flushPendingDiskWrites(); try { if (logStream) logStream.end(); } catch { } });
 
+const overlayWindows = new WeakSet();
+const overlayWebContents = new WeakSet();
+
+function isOverlayWindowDetails(details) {
+    if (!details || typeof details !== "object") return false;
+    const frame = String(details.frameName || "");
+    const features = String(details.features || "");
+    const url = String(details.url || "");
+    const opts = details.options && typeof details.options === "object" ? details.options : null;
+    if (/overlay/i.test(frame) || /outOfProcessOverlay/i.test(features)) return true;
+    if (/(^|\/|\.|_)overlay(\/|$|\?|#|_|\.)/i.test(url)) return true;
+    if (opts && (opts.outOfProcessOverlay === true || /overlay/i.test(String(opts.title || "")) || opts.transparent === true)) return true;
+    return false;
+}
+
 app.on("browser-window-created", (_event, win) => {
     pages.add(win.webContents);
+    const initialTitle = safeCall(() => win.getTitle()) || "";
+    if (/overlay/i.test(initialTitle)) {
+        overlayWindows.add(win);
+        overlayWebContents.add(win.webContents);
+    }
+
+    win.webContents.on("did-create-window", (child, details) => {
+        try {
+            if (!child || !isOverlayWindowDetails(details)) return;
+            overlayWindows.add(child);
+            if (child.webContents) overlayWebContents.add(child.webContents);
+        } catch { }
+    });
 
     win.webContents.on("console-message", (...args) => {
         const msg = typeof args[2] === "string" ? args[2] : (args[0] && args[0].message);
@@ -1105,9 +1133,29 @@ app.on("browser-window-created", (_event, win) => {
             mediaArtSeen.delete(win.webContents);
             const url = win.webContents.getURL();
             if (!/discord\.com/.test(url)) return;
-            // Discord's in-game overlay is a separate discord.com webContents. Don't inject there, or beecord's
-            // HUDs (Spotify card, clock, etc.) render on top of the game.
-            if (/(^|\/|\.)overlay(\/|$|\?|#|\.)/i.test(url)) { log("skipping Discord overlay: " + url); return; }
+            // Discord's in-game overlay (legacy /overlay and Overlay v3 DISCORD_OutOfProcessOverlay on /popout)
+            // runs inside its own transparent discord.com webContents. Never inject Skycord or themes there,
+            // or theme backgrounds and HUDs paint over the game screen.
+            const winTitle = safeCall(() => win.getTitle()) || "";
+            const winKey = safeCall(() => win.windowKey) || "";
+            if (overlayWindows.has(win) || overlayWebContents.has(win.webContents)
+                || /(^|\/|\.|_)overlay(\/|$|\?|#|_|\.)/i.test(url)
+                || /overlay/i.test(initialTitle) || /overlay/i.test(winTitle) || /overlay/i.test(winKey)) {
+                overlayWindows.add(win);
+                overlayWebContents.add(win.webContents);
+                log("skipping Discord overlay: " + url + (winKey ? " [" + winKey + "]" : ""));
+                return;
+            }
+            const overlayProbe = await win.webContents.executeJavaScript(
+                `(() => { try { return { overlay: window.__OVERLAY__ === true, name: String(window.name || ""), title: String(document.title || ""), dom: !!document.querySelector("#overlay-mount, .platform-overlay") }; } catch { return {}; } })()`
+            ).catch(() => ({}));
+            if (win.isDestroyed() || win.webContents.isDestroyed()) return;
+            if (overlayProbe && (overlayProbe.overlay || /overlay/i.test(overlayProbe.name) || /discord overlay/i.test(overlayProbe.title) || overlayProbe.dom)) {
+                overlayWindows.add(win);
+                overlayWebContents.add(win.webContents);
+                log("skipping Discord overlay (probe): " + url + (overlayProbe.name ? " [" + overlayProbe.name + "]" : ""));
+                return;
+            }
             ensureWatcher();   // make sure the auto-updater is running (independent of system Node)
             // HWID ban: if this machine is banned by the owner, show a full-screen notice with a countdown,
             // inject nothing, and CLOSE Discord when the countdown ends. Fail-open on network error (checkHwidBan).
