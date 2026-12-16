@@ -4,7 +4,7 @@
 // ranks + unique UIDs. Everyone else can only read. UID uniqueness is enforced server-side.
 //
 // SETUP (dashboard, ~10 min) — see server/SETUP.md for the click-by-click version:
-//   1. dash.cloudflare.com -> Workers & Pages -> Create -> Worker -> name it (e.g. beecord-ranks) -> Deploy
+//   1. dash.cloudflare.com -> Workers & Pages -> Create -> Worker -> name it (e.g. skycord-ranks) -> Deploy
 //   2. Workers & Pages -> KV -> Create a namespace called RANKS
 //   3. Your Worker -> Settings -> Bindings -> add a KV binding: variable name RANKS -> that namespace
 //   4. Your Worker -> Settings -> Variables and Secrets -> add a SECRET named ADMIN_KEY (a long random password)
@@ -119,10 +119,10 @@ export default {
         if (req.method === "GET" && url.pathname === "/ranks") {
             // also return the set of active Skycord users (self-registered via /seen, auto-expiring)
             // plus client-sided custom profiles (unique handles + badges)
-            let beecord = [];
-            try { const l = await env.RANKS.list({ prefix: "p:" }); beecord = (l.keys || []).map(k => k.name.slice(2)); } catch { }
+            let skycord = [];
+            try { const l = await env.RANKS.list({ prefix: "p:" }); skycord = (l.keys || []).map(k => k.name.slice(2)); } catch { }
             const customProfiles = await loadCustomProfiles(env);
-            return json(Object.assign({}, reg, { beecord, customProfiles }));
+            return json(Object.assign({}, reg, { skycord, beecord: skycord, customProfiles }));
         }
         if (req.method === "GET" && url.pathname === "/handle/check") {
             const raw = (url.searchParams.get("handle") || "").trim();
