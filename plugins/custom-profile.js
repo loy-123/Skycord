@@ -264,6 +264,43 @@ window.Skycord.definePlugin({
         .bcp-ed-card button.bcp-hs-btn:disabled,#skycord-panel .bcp-ed-card button.bcp-hs-btn:disabled{opacity:.55;cursor:default;transform:none}
         .bcp-hs-btn img{width:16px;height:16px;object-fit:contain;flex:none;pointer-events:none}
         .bcp-hs-sub{font-size:10.5px;color:var(--text-muted,#949ba4);margin-top:5px}
+
+        .bcp-af-card{
+            margin-top:12px;padding:12px 14px;border-radius:12px;
+            background:var(--sky-card,#111318);border:1px solid var(--sky-bd,rgba(255,255,255,.09));
+            box-sizing:border-box;display:flex;flex-direction:column;gap:8px;
+        }
+        .bcp-af-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+        .bcp-af-title{font:700 13px var(--font-primary,sans-serif);color:var(--header-primary,#f2f3f5);display:flex;align-items:center;gap:7px}
+        .bcp-af-pill{
+            font:700 10px/1 var(--font-primary,sans-serif);text-transform:uppercase;letter-spacing:.05em;
+            padding:3px 7px;border-radius:999px;
+            color:var(--sky-ac,#9dbfea);background:color-mix(in srgb,var(--sky-ac,#9dbfea) 14%,transparent);
+            border:1px solid color-mix(in srgb,var(--sky-ac,#9dbfea) 35%,transparent);
+        }
+        .bcp-af-sub{font-size:12px;color:var(--text-muted,#949ba4)}
+        .bcp-af-row{
+            display:flex;align-items:center;gap:8px;padding:5px 6px 5px 12px;border-radius:10px;
+            background:var(--input-background,#0a0c10);border:1px solid rgba(255,255,255,.1);
+            transition:border-color .14s ease;
+        }
+        .bcp-af-row:focus-within{border-color:var(--sky-ac,#9dbfea)}
+        .bcp-af-in{
+            flex:1;min-width:0;border:none;outline:none;background:transparent;
+            color:var(--text-normal,#eef2f7);font:500 14px var(--font-primary,sans-serif);height:32px;
+        }
+        .bcp-af-btn{
+            height:32px;padding:0 14px;border:none;border-radius:8px;cursor:pointer;flex:none;
+            font:700 12.5px var(--font-primary,sans-serif);
+            background:var(--sky-ac,#5865f2);color:#0b0d12;
+            transition:opacity .12s ease,transform .1s ease;
+        }
+        .bcp-af-btn:hover{opacity:.9}
+        .bcp-af-btn:active{transform:scale(.97)}
+        .bcp-af-btn:disabled{opacity:.45;cursor:default;transform:none}
+        .bcp-af-status{font-size:12px;font-weight:600;min-height:16px;color:var(--text-muted,#949ba4)}
+        .bcp-af-status.ok{color:#4ade80}
+        .bcp-af-status.err{color:#f87171}
         `);
 
         // ---------- user identity & profile lookup ----------
@@ -1887,6 +1924,166 @@ window.Skycord.definePlugin({
             return card;
         };
 
+        const sendFriendRequestById = async targetUid => {
+            const uid = String(targetUid || "").trim();
+            if (!/^\d{15,22}$/.test(uid)) return { ok: false, error: "Invalid Discord user ID." };
+            if (uid === myId()) return { ok: false, error: "You cannot send a friend request to yourself." };
+            try {
+                const RelStore = api.stores.get("RelationshipStore");
+                if (RelStore && RelStore.isFriend && RelStore.isFriend(uid)) {
+                    return { ok: false, error: "You are already friends with this user." };
+                }
+                if (RelStore && RelStore.getRelationshipType && RelStore.getRelationshipType(uid) === 4) {
+                    return { ok: false, error: "Friend request already sent." };
+                }
+            } catch { }
+            try {
+                const relActs = api.webpack.findByProps(["addRelationship", "removeRelationship"], "addRelationship")
+                    || api.webpack.find(o => o && typeof o.addRelationship === "function", 3);
+                if (relActs && typeof relActs.addRelationship === "function") {
+                    await relActs.addRelationship({ userId: uid, context: { location: "Add Friend" } });
+                    return { ok: true };
+                }
+            } catch (e) {
+                const msg = e && ((e.body && e.body.message) || e.message);
+                if (msg) return { ok: false, error: String(msg) };
+            }
+            try {
+                const authSt = api.stores.get("AuthenticationStore")
+                    || api.webpack.findByProps(["getToken"], "getToken", "getId")
+                    || api.webpack.find(o => o && typeof o.getToken === "function", 2);
+                const tok = authSt && authSt.getToken && authSt.getToken();
+                if (!tok) return { ok: false, error: "Discord auth unavailable — try reloading." };
+                const res = await fetch("/api/v9/users/@me/relationships/" + uid, {
+                    method: "PUT",
+                    headers: { "Authorization": tok, "Content-Type": "application/json" },
+                    body: "{}"
+                });
+                if (res.ok || res.status === 204) return { ok: true };
+                let d = null;
+                try { d = await res.json(); } catch { }
+                return { ok: false, error: (d && d.message) || ("Discord HTTP " + res.status) };
+            } catch (e) {
+                return { ok: false, error: (e && e.message) || "Failed to send friend request." };
+            }
+        };
+
+        const resolveSkycordOwner = async rawHandle => {
+            const clean = String(rawHandle || "").trim().replace(/^@+/, "");
+            if (!clean || !HANDLE_RE.test(clean) || clean.includes("..")) {
+                return { ok: false, clean, error: "Handle must be 1–24 chars (a-z, 0-9, _, .)." };
+            }
+            let uid = findLocalOwner(clean, null);
+            if (!uid) {
+                const res = await checkRemoteHandle(clean);
+                if (res && res.owner) uid = String(res.owner);
+            }
+            if (!uid) return { ok: false, clean, error: `No Skycord user has claimed "@${clean}".` };
+            const prof = getAllProfiles()[uid] || null;
+            return { ok: true, clean, uid, display: prof && prof.displayName ? `${prof.displayName} (@${clean})` : `@${clean}` };
+        };
+
+        const ensureAddFriendByHandle = () => {
+            if (location.pathname !== "/channels/@me" && location.pathname !== "/channels/@me/") return;
+            const afWrap = document.querySelector('[class*="addFriendInputWrapper_"]');
+            if (!afWrap) return;
+            const hostForm = afWrap.closest("form") || afWrap.parentElement;
+            if (!hostForm || !hostForm.parentElement) return;
+            if (hostForm.parentElement.querySelector(".bcp-af-card")) return;
+
+            const card = document.createElement("div");
+            card.className = "bcp-af-card";
+            card.innerHTML = `
+                <div class="bcp-af-head">
+                    <div class="bcp-af-title">Add by Skycord Handle <span class="bcp-af-pill">Skycord</span></div>
+                    <div class="bcp-af-sub">Enter someone's claimed Skycord name (e.g. <code>x</code>)</div>
+                </div>
+                <div class="bcp-af-row">
+                    <input type="text" class="bcp-af-in" placeholder="Skycord handle (e.g. x)..." maxlength="26" />
+                    <button type="button" class="bcp-af-btn">Send Request</button>
+                </div>
+                <div class="bcp-af-status"></div>
+            `;
+            hostForm.insertAdjacentElement("afterend", card);
+
+            const inEl = card.querySelector(".bcp-af-in");
+            const btnEl = card.querySelector(".bcp-af-btn");
+            const stEl = card.querySelector(".bcp-af-status");
+
+            const setSt = (msg, cls) => {
+                stEl.textContent = msg || "";
+                stEl.className = "bcp-af-status" + (cls ? " " + cls : "");
+            };
+
+            let busy = false;
+            const submit = async () => {
+                if (busy) return;
+                const val = inEl.value.trim();
+                if (!val) { setSt("Type a Skycord handle first.", "err"); return; }
+                busy = true;
+                btnEl.disabled = true;
+                setSt("Looking up Skycord handle...", "");
+                try {
+                    const resolved = await resolveSkycordOwner(val);
+                    if (!resolved.ok) {
+                        setSt(resolved.error, "err");
+                        return;
+                    }
+                    setSt(`Sending request to ${resolved.display}...`, "");
+                    const sent = await sendFriendRequestById(resolved.uid);
+                    if (sent.ok) {
+                        setSt(`Friend request sent to ${resolved.display}!`, "ok");
+                        inEl.value = "";
+                        try { api.toast(`Friend request sent to ${resolved.display}!`, "#4ade80", 3000); } catch { }
+                    } else {
+                        setSt(sent.error || "Could not send friend request.", "err");
+                    }
+                } finally {
+                    busy = false;
+                    btnEl.disabled = false;
+                }
+            };
+
+            btnEl.addEventListener("click", submit);
+            inEl.addEventListener("keydown", e => {
+                e.stopPropagation();
+                if (e.key === "Enter") { e.preventDefault(); submit(); }
+            });
+            inEl.addEventListener("input", () => {
+                const clean = inEl.value.trim().replace(/^@+/, "");
+                if (!clean) { setSt("", ""); return; }
+                const owner = findLocalOwner(clean, null);
+                if (owner) {
+                    const prof = getAllProfiles()[owner];
+                    const name = prof && prof.displayName ? `${prof.displayName} (@${clean})` : `@${clean}`;
+                    setSt(`Found Skycord user: ${name}`, "ok");
+                } else {
+                    setSt("", "");
+                }
+            });
+
+            // Sync hint if the user types a claimed Skycord handle inside Discord's native Add Friend box
+            const nativeIn = afWrap.querySelector("input");
+            if (nativeIn && !nativeIn.__bcpAfBound) {
+                nativeIn.__bcpAfBound = true;
+                let lastAuto = "";
+                nativeIn.addEventListener("input", () => {
+                    const clean = nativeIn.value.trim().replace(/^@+/, "");
+                    if (!clean) {
+                        if (inEl.value === lastAuto) { inEl.value = ""; setSt("", ""); }
+                        lastAuto = "";
+                        return;
+                    }
+                    const owner = findLocalOwner(clean, null);
+                    if (owner && (!inEl.value.trim() || inEl.value === lastAuto)) {
+                        lastAuto = clean;
+                        inEl.value = clean;
+                        inEl.dispatchEvent(new Event("input"));
+                    }
+                });
+            }
+        };
+
         const ensureProfileSettingsEditor = () => {
             const target = document.querySelector('[class*="profileCustomization_"], [class*="userProfileSettings_"], [class*="customizationSection_"]');
             const host = (target && target.parentElement) || document.querySelector('[class*="accountProfileCard_"]')?.parentElement;
@@ -1976,6 +2173,9 @@ window.Skycord.definePlugin({
             if (document.querySelector('[class*="standardSidebarView_"], [class*="profileCustomization_"]')) {
                 ensureProfileSettingsEditor();
             }
+            if (location.pathname === "/channels/@me" || location.pathname === "/channels/@me/") {
+                ensureAddFriendByHandle();
+            }
         };
 
         refreshCustomProfile = () => { invalidateProfileCache(); applyAllDecorations(); scan(); };
@@ -2004,7 +2204,7 @@ window.Skycord.definePlugin({
             bcpCreateEditor = null;
             applyAllDecorations(true);
             for (const el of document.querySelectorAll("[data-bcp-orig]")) restoreSafeText(el);
-            for (const b of document.querySelectorAll("[data-bcp-badge], .bcp-badges-row, .bcp-ed-card")) b.remove();
+            for (const b of document.querySelectorAll("[data-bcp-badge], .bcp-badges-row, .bcp-ed-card, .bcp-af-card")) b.remove();
         });
     },
 
