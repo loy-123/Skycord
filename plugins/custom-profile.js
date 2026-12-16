@@ -301,6 +301,21 @@ window.Skycord.definePlugin({
         .bcp-af-status{font-size:12px;font-weight:600;min-height:16px;color:var(--text-muted,#949ba4)}
         .bcp-af-status.ok{color:#4ade80}
         .bcp-af-status.err{color:#f87171}
+        .bcp-af-note-wrap{
+            position:relative;padding:8px 12px 22px;border-radius:10px;
+            background:var(--input-background,#0a0c10);border:1px solid rgba(255,255,255,.1);
+            transition:border-color .14s ease;
+        }
+        .bcp-af-note-wrap:focus-within{border-color:var(--sky-ac,#9dbfea)}
+        .bcp-af-note-in{
+            width:100%;min-height:42px;max-height:96px;border:none;outline:none;background:transparent;resize:none;
+            color:var(--text-normal,#eef2f7);font:500 13.5px/1.35 var(--font-primary,sans-serif);
+        }
+        .bcp-af-note-cnt{
+            position:absolute;right:12px;bottom:6px;font:600 11px var(--font-primary,sans-serif);
+            color:var(--text-muted,#7c8390);pointer-events:none;font-variant-numeric:tabular-nums;
+        }
+        .bcp-af-note-hint{font-size:11.5px;color:var(--text-muted,#8a93a2);margin-top:-2px}
         `);
 
         // ---------- user identity & profile lookup ----------
@@ -1924,8 +1939,9 @@ window.Skycord.definePlugin({
             return card;
         };
 
-        const sendFriendRequestById = async targetUid => {
+        const sendFriendRequestById = async (targetUid, noteText) => {
             const uid = String(targetUid || "").trim();
+            const cleanNote = String(noteText || "").trim().slice(0, 120);
             if (!/^\d{15,22}$/.test(uid)) return { ok: false, error: "Invalid Discord user ID." };
             if (uid === myId()) return { ok: false, error: "You cannot send a friend request to yourself." };
             try {
@@ -1941,12 +1957,20 @@ window.Skycord.definePlugin({
                 const relActs = api.webpack.findByProps(["addRelationship", "removeRelationship"], "addRelationship")
                     || api.webpack.find(o => o && typeof o.addRelationship === "function", 3);
                 if (relActs && typeof relActs.addRelationship === "function") {
-                    await relActs.addRelationship({ userId: uid, context: { location: "Add Friend" } });
+                    const payload = { userId: uid, context: { location: "Add Friend" } };
+                    if (cleanNote) {
+                        const fnSrc = String(relActs.addRelationship);
+                        if (fnSrc.includes("friendRequestMessage")) payload.friendRequestMessage = cleanNote;
+                        else if (fnSrc.includes("customMessage")) payload.customMessage = cleanNote;
+                        else if (fnSrc.includes("note")) payload.note = cleanNote;
+                        else payload.message = cleanNote;
+                    }
+                    await relActs.addRelationship(payload);
                     return { ok: true };
                 }
             } catch (e) {
                 const msg = e && ((e.body && e.body.message) || e.message);
-                if (msg) return { ok: false, error: String(msg) };
+                if (msg && !cleanNote) return { ok: false, error: String(msg) };
             }
             try {
                 const authSt = api.stores.get("AuthenticationStore")
@@ -1954,11 +1978,15 @@ window.Skycord.definePlugin({
                     || api.webpack.find(o => o && typeof o.getToken === "function", 2);
                 const tok = authSt && authSt.getToken && authSt.getToken();
                 if (!tok) return { ok: false, error: "Discord auth unavailable — try reloading." };
-                const res = await fetch("/api/v9/users/@me/relationships/" + uid, {
+                const reqInit = bodyObj => ({
                     method: "PUT",
                     headers: { "Authorization": tok, "Content-Type": "application/json" },
-                    body: "{}"
+                    body: JSON.stringify(bodyObj)
                 });
+                let res = await fetch("/api/v9/users/@me/relationships/" + uid, reqInit(cleanNote ? { message: cleanNote } : {}));
+                if (!res.ok && res.status === 400 && cleanNote) {
+                    res = await fetch("/api/v9/users/@me/relationships/" + uid, reqInit({}));
+                }
                 if (res.ok || res.status === 204) return { ok: true };
                 let d = null;
                 try { d = await res.json(); } catch { }
@@ -1995,20 +2023,37 @@ window.Skycord.definePlugin({
             card.className = "bcp-af-card";
             card.innerHTML = `
                 <div class="bcp-af-head">
-                    <div class="bcp-af-title">Add by Skycord Handle <span class="bcp-af-pill">Skycord</span></div>
-                    <div class="bcp-af-sub">Enter someone's claimed Skycord name (e.g. <code>x</code>)</div>
+                    <div class="bcp-af-title">Add a Friend using Skycord username <span class="bcp-af-pill">Skycord</span></div>
+                    <div class="bcp-af-sub">Enter someone's claimed Skycord username (e.g. <code>x</code>)</div>
                 </div>
                 <div class="bcp-af-row">
-                    <input type="text" class="bcp-af-in" placeholder="Skycord handle (e.g. x)..." maxlength="26" />
-                    <button type="button" class="bcp-af-btn">Send Request</button>
+                    <input type="text" class="bcp-af-in" placeholder="Enter a Skycord username (e.g. x)..." maxlength="26" />
+                    <button type="button" class="bcp-af-btn">Send Friend Request</button>
                 </div>
+                <div class="bcp-af-note-wrap">
+                    <textarea class="bcp-af-note-in" rows="2" maxlength="120" placeholder="Personalize your request (Optional)"></textarea>
+                    <span class="bcp-af-note-cnt">120</span>
+                </div>
+                <div class="bcp-af-note-hint">What you write here will also show up in your DM if you become friends.</div>
                 <div class="bcp-af-status"></div>
             `;
             hostForm.insertAdjacentElement("afterend", card);
 
             const inEl = card.querySelector(".bcp-af-in");
             const btnEl = card.querySelector(".bcp-af-btn");
+            const noteEl = card.querySelector(".bcp-af-note-in");
+            const noteCnt = card.querySelector(".bcp-af-note-cnt");
             const stEl = card.querySelector(".bcp-af-status");
+
+            const syncNoteCount = () => {
+                const rem = Math.max(0, 120 - (noteEl.value || "").length);
+                noteCnt.textContent = String(rem);
+            };
+            noteEl.addEventListener("input", syncNoteCount);
+            noteEl.addEventListener("keydown", e => {
+                e.stopPropagation();
+                if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
+            });
 
             const setSt = (msg, cls) => {
                 stEl.textContent = msg || "";
@@ -2019,10 +2064,10 @@ window.Skycord.definePlugin({
             const submit = async () => {
                 if (busy) return;
                 const val = inEl.value.trim();
-                if (!val) { setSt("Type a Skycord handle first.", "err"); return; }
+                if (!val) { setSt("Type a Skycord username first.", "err"); return; }
                 busy = true;
                 btnEl.disabled = true;
-                setSt("Looking up Skycord handle...", "");
+                setSt("Looking up Skycord username...", "");
                 try {
                     const resolved = await resolveSkycordOwner(val);
                     if (!resolved.ok) {
@@ -2030,10 +2075,12 @@ window.Skycord.definePlugin({
                         return;
                     }
                     setSt(`Sending request to ${resolved.display}...`, "");
-                    const sent = await sendFriendRequestById(resolved.uid);
+                    const sent = await sendFriendRequestById(resolved.uid, noteEl.value);
                     if (sent.ok) {
                         setSt(`Friend request sent to ${resolved.display}!`, "ok");
                         inEl.value = "";
+                        noteEl.value = "";
+                        syncNoteCount();
                         try { api.toast(`Friend request sent to ${resolved.display}!`, "#4ade80", 3000); } catch { }
                     } else {
                         setSt(sent.error || "Could not send friend request.", "err");
