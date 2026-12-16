@@ -505,13 +505,24 @@ window.Skycord.definePlugin({
                 resolve({ ok: false, error: 'Username "' + cleanHandle + '" is already taken.' });
                 return;
             }
+            let selfTag = "";
+            try {
+                const US = api.stores.get("UserStore");
+                const cur = US && US.getCurrentUser && US.getCurrentUser();
+                if (cur) {
+                    const o = origUserMap.get(cur);
+                    const rawU = (overrodeHandle.has(cur) && o ? o.username : cur.username) || "";
+                    const rawD = String(cur.discriminator || "0");
+                    selfTag = rawU ? (rawD && rawD !== "0" ? `${rawU}#${rawD}` : rawU) : "";
+                }
+            } catch { }
             const reqId = "ps_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
             const timer = setTimeout(() => {
                 if (bcpSavePending.has(reqId)) { bcpSavePending.delete(reqId); resolve({ ok: false, status: 0, error: "Server timeout — quit Discord completely (tray) & reopen to update loader.js" }); }
             }, 6000);
             bcpSavePending.set(reqId, res => { clearTimeout(timer); resolve(res); });
             console.log("[skycord] cmd:bc:profile-save:" + JSON.stringify({
-                reqId, userId: uid, handle: cleanHandle, badges: cleanBadges,
+                reqId, userId: uid, handle: cleanHandle, discordTag: selfTag, badges: cleanBadges,
                 decoration, nameplate, profileEffect, profileFrame, themeColors
             }));
         });
@@ -1939,7 +1950,49 @@ window.Skycord.definePlugin({
             return card;
         };
 
-        const sendFriendRequestById = async (targetUid, noteText) => {
+        const getAuthToken = () => {
+            try {
+                const authSt = api.stores.get("AuthenticationStore")
+                    || api.webpack.findByProps(["getToken"], "getToken", "getId")
+                    || api.webpack.find(o => o && typeof o.getToken === "function", 2);
+                return (authSt && authSt.getToken && authSt.getToken()) || null;
+            } catch { return null; }
+        };
+
+        const resolveRealDiscordTag = async (uid, cachedRemoteTag) => {
+            if (cachedRemoteTag && typeof cachedRemoteTag === "string") return cachedRemoteTag;
+            const prof = getAllProfiles()[uid];
+            if (prof && prof.discordTag) return String(prof.discordTag);
+            try {
+                const US = api.stores.get("UserStore");
+                const u = US && US.getUser && US.getUser(uid);
+                if (u) {
+                    const o = origUserMap.get(u);
+                    const rawU = (overrodeHandle.has(u) && o ? o.username : u.username) || "";
+                    const rawD = String(u.discriminator || "0");
+                    if (rawU) return rawD && rawD !== "0" ? `${rawU}#${rawD}` : rawU;
+                }
+            } catch { }
+            const tok = getAuthToken();
+            if (tok) {
+                for (const path of [`/api/v9/users/${uid}/profile`, `/api/v9/users/${uid}`]) {
+                    try {
+                        const res = await fetch(path, { headers: { "Authorization": tok } });
+                        if (res.ok) {
+                            const d = await res.json();
+                            const uObj = (d && d.user) || d;
+                            if (uObj && uObj.username) {
+                                const dStr = String(uObj.discriminator || "0");
+                                return dStr && dStr !== "0" ? `${uObj.username}#${dStr}` : String(uObj.username);
+                            }
+                        }
+                    } catch { }
+                }
+            }
+            return null;
+        };
+
+        const sendFriendRequestById = async (targetUid, noteText, remoteTagHint) => {
             const uid = String(targetUid || "").trim();
             const cleanNote = String(noteText || "").trim().slice(0, 120);
             if (!/^\d{15,22}$/.test(uid)) return { ok: false, error: "Invalid Discord user ID." };
@@ -1953,41 +2006,61 @@ window.Skycord.definePlugin({
                     return { ok: false, error: "Friend request already sent." };
                 }
             } catch { }
-            try {
-                const relActs = api.webpack.findByProps(["addRelationship", "removeRelationship"], "addRelationship")
-                    || api.webpack.find(o => o && typeof o.addRelationship === "function", 3);
-                if (relActs && typeof relActs.addRelationship === "function") {
-                    const payload = { userId: uid, context: { location: "Add Friend" } };
-                    if (cleanNote) {
-                        const fnSrc = String(relActs.addRelationship);
-                        if (fnSrc.includes("friendRequestMessage")) payload.friendRequestMessage = cleanNote;
-                        else if (fnSrc.includes("customMessage")) payload.customMessage = cleanNote;
-                        else if (fnSrc.includes("note")) payload.note = cleanNote;
-                        else payload.message = cleanNote;
+
+            const relActs = api.webpack.findByProps(["sendRequest", "addRelationship"], "addRelationship")
+                || api.webpack.find(o => o && typeof o.addRelationship === "function", 3);
+
+            // Preferred path: resolve real Discord username so sendRequest sends POST /users/@me/relationships with { note }
+            const discordTag = await resolveRealDiscordTag(uid, remoteTagHint);
+            if (discordTag) {
+                if (relActs && typeof relActs.sendRequest === "function") {
+                    try {
+                        await relActs.sendRequest({
+                            discordTag,
+                            context: { location: "Add Friend" },
+                            note: cleanNote || undefined
+                        });
+                        return { ok: true };
+                    } catch (e) {
+                        const msg = e && ((e.body && e.body.message) || e.message);
+                        if (msg && !/username|not found/i.test(String(msg))) return { ok: false, error: String(msg) };
                     }
-                    await relActs.addRelationship(payload);
-                    return { ok: true };
+                }
+                const tok = getAuthToken();
+                if (tok) {
+                    try {
+                        const [uname, disc] = String(discordTag).split("#");
+                        const body = { username: uname, discriminator: disc ? parseInt(disc, 10) : null };
+                        if (cleanNote) body.note = cleanNote;
+                        const res = await fetch("/api/v9/users/@me/relationships", {
+                            method: "POST",
+                            headers: { "Authorization": tok, "Content-Type": "application/json" },
+                            body: JSON.stringify(body)
+                        });
+                        if (res.ok || res.status === 204) return { ok: true };
+                    } catch { }
+                }
+            }
+
+            // Fallback by userId when Discord username of a stranger cannot be fetched yet
+            try {
+                if (relActs && typeof relActs.addRelationship === "function") {
+                    await relActs.addRelationship({ userId: uid, context: { location: "Add Friend" } });
+                    return { ok: true, noteSkipped: !!cleanNote };
                 }
             } catch (e) {
                 const msg = e && ((e.body && e.body.message) || e.message);
-                if (msg && !cleanNote) return { ok: false, error: String(msg) };
+                if (msg) return { ok: false, error: String(msg) };
             }
+            const tok = getAuthToken();
+            if (!tok) return { ok: false, error: "Discord auth unavailable — try reloading." };
             try {
-                const authSt = api.stores.get("AuthenticationStore")
-                    || api.webpack.findByProps(["getToken"], "getToken", "getId")
-                    || api.webpack.find(o => o && typeof o.getToken === "function", 2);
-                const tok = authSt && authSt.getToken && authSt.getToken();
-                if (!tok) return { ok: false, error: "Discord auth unavailable — try reloading." };
-                const reqInit = bodyObj => ({
+                const res = await fetch("/api/v9/users/@me/relationships/" + uid, {
                     method: "PUT",
                     headers: { "Authorization": tok, "Content-Type": "application/json" },
-                    body: JSON.stringify(bodyObj)
+                    body: "{}"
                 });
-                let res = await fetch("/api/v9/users/@me/relationships/" + uid, reqInit(cleanNote ? { message: cleanNote } : {}));
-                if (!res.ok && res.status === 400 && cleanNote) {
-                    res = await fetch("/api/v9/users/@me/relationships/" + uid, reqInit({}));
-                }
-                if (res.ok || res.status === 204) return { ok: true };
+                if (res.ok || res.status === 204) return { ok: true, noteSkipped: !!cleanNote };
                 let d = null;
                 try { d = await res.json(); } catch { }
                 return { ok: false, error: (d && d.message) || ("Discord HTTP " + res.status) };
@@ -2002,13 +2075,16 @@ window.Skycord.definePlugin({
                 return { ok: false, clean, error: "Handle must be 1–24 chars (a-z, 0-9, _, .)." };
             }
             let uid = findLocalOwner(clean, null);
+            let remoteTag = null;
             if (!uid) {
                 const res = await checkRemoteHandle(clean);
                 if (res && res.owner) uid = String(res.owner);
+                if (res && res.discordTag) remoteTag = String(res.discordTag);
             }
             if (!uid) return { ok: false, clean, error: `No Skycord user has claimed "@${clean}".` };
             const prof = getAllProfiles()[uid] || null;
-            return { ok: true, clean, uid, display: prof && prof.displayName ? `${prof.displayName} (@${clean})` : `@${clean}` };
+            if (!remoteTag && prof && prof.discordTag) remoteTag = String(prof.discordTag);
+            return { ok: true, clean, uid, remoteTag, display: prof && prof.displayName ? `${prof.displayName} (@${clean})` : `@${clean}` };
         };
 
         const ensureAddFriendByHandle = () => {
@@ -2075,9 +2151,9 @@ window.Skycord.definePlugin({
                         return;
                     }
                     setSt(`Sending request to ${resolved.display}...`, "");
-                    const sent = await sendFriendRequestById(resolved.uid, noteEl.value);
+                    const sent = await sendFriendRequestById(resolved.uid, noteEl.value, resolved.remoteTag);
                     if (sent.ok) {
-                        setSt(`Friend request sent to ${resolved.display}!`, "ok");
+                        setSt(sent.noteSkipped ? `Request sent to ${resolved.display} (note skipped — stranger Discord tag not cached yet).` : `Friend request sent to ${resolved.display}!`, "ok");
                         inEl.value = "";
                         noteEl.value = "";
                         syncNoteCount();

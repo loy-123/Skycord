@@ -131,7 +131,8 @@ export default {
             const cp = await loadCustomProfiles(env);
             const owner = handleOwner(cp, raw);
             const available = !owner || (!!caller && owner === caller);
-            return json({ handle: raw, normalized: raw.toLowerCase(), valid: true, available, owner: owner || null });
+            const prof = owner ? cp[owner] : null;
+            return json({ handle: raw, normalized: raw.toLowerCase(), valid: true, available, owner: owner || null, discordTag: (prof && prof.discordTag) || null });
         }
         if (req.method === "GET" && url.pathname === "/uid/check") {
             const uid = (url.searchParams.get("uid") || "").trim();
@@ -305,9 +306,11 @@ export default {
                     themeColors = [c0, c1];
                 }
             }
+            const discordTag = typeof b.discordTag === "string" ? b.discordTag.trim().slice(0, 42) : "";
             if (!handleRaw && !badges.length && !decoration && !nameplate && !profileEffect && !profileFrame && !themeColors) delete cp[uid];
             else cp[uid] = {
                 handle: handleRaw || "",
+                ...(discordTag ? { discordTag } : {}),
                 badges,
                 ...(decoration ? { decoration } : {}),
                 ...(nameplate ? { nameplate } : {}),
