@@ -1,6 +1,6 @@
 // Highlight Mentions: makes messages that ping you (or reply to you) stand out more, with an accent bar.
 // Purely local styling.
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "highlight-mentions",
     name: "Highlight Mentions",
     description: "Gives messages that mention you a clearer accent bar and glow so you don't miss them.",

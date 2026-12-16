@@ -4,7 +4,7 @@
 //  - Supports slash commands (/cmd) and plain phrases/prefix commands (!cmd) in background via Discord API & Slate.
 //  - Automatically clicks matching bot component buttons (e.g. "krolewska" -> "👑 Królewska (300k)") both on-screen and in background.
 //  - Right-click the robot icon in the chat bar for an inline settings & control popover.
-(window.Skycord || window.beecord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "auto-command",
     name: "Auto Command & Clicker",
     description: "Repeats a command/phrase and clicks bot popup buttons on a locked channel (keeps working in background when you switch channels). Right-click the robot icon in chat for settings.",
@@ -334,7 +334,7 @@
         // ---------- Slate Chat Box Sender (when in open channel & user prefers UI typing) ----------
         const getEditor = () => {
             const boxes = [...document.querySelectorAll('[role="textbox"][data-slate-editor="true"]')];
-            return boxes.find(b => !b.closest("#beecord-panel, #blxstncord-panel, #bc-ac-popover, [role='dialog'] [class*='modal']")) || boxes[0] || null;
+            return boxes.find(b => !b.closest("#skycord-panel, #bc-ac-popover, [role='dialog'] [class*='modal']")) || boxes[0] || null;
         };
         const isBoxEmpty = box => !box || !(box.innerText || "").replace(/[\u200B\uFEFF\s]/g, "");
 
@@ -421,7 +421,7 @@
             }
 
             if (prevActive && prevActive !== box && typeof prevActive.focus === "function" &&
-                prevActive.closest && prevActive.closest("#beecord-panel, #blxstncord-panel, #bc-ac-popover")) {
+                prevActive.closest && prevActive.closest("#skycord-panel, #bc-ac-popover")) {
                 try { prevActive.focus(); } catch { }
             }
             return { ok: true };
@@ -665,7 +665,7 @@
             const li = document.getElementById("chat-messages-" + cid + "-" + mid);
             if (!li) return null;
             const compBtns = [...li.querySelectorAll('[id^="message-accessories-"] button, [class*="accessories"] button, [class*="components"] button, [class*="actionRow"] button, [class*="buttons_"] button')]
-                .filter(b => !b.closest('[class*="buttonContainer"], [class*="reactions"], #beecord-panel, #blxstncord-panel, #bc-ac-popover') &&
+                .filter(b => !b.closest('[class*="buttonContainer"], [class*="reactions"], #skycord-panel, #bc-ac-popover') &&
                     !b.hasAttribute("data-bc-ac"));
             const tn = norm(labelTarget);
             return compBtns.find(b => !b.disabled && b.getAttribute("aria-disabled") !== "true" &&
@@ -831,7 +831,7 @@
                     if (!isBotMessageEl(li, channelId, messageId)) continue;
 
                     const compBtns = [...li.querySelectorAll('[id^="message-accessories-"] button, [class*="accessories"] button, [class*="components"] button, [class*="actionRow"] button, [class*="buttons_"] button')]
-                        .filter(b => !b.closest('[class*="buttonContainer"], [class*="reactions"], #beecord-panel, #blxstncord-panel, #bc-ac-popover') &&
+                        .filter(b => !b.closest('[class*="buttonContainer"], [class*="reactions"], #skycord-panel, #bc-ac-popover') &&
                             !b.hasAttribute("data-bc-ac"));
                     if (!compBtns.length) continue;
 
@@ -855,7 +855,7 @@
             // 2. Optional Discord interaction modals — only if viewing lockedCid
             if (api.settings.get("clickDialogs", false) && activeCid === lockedCid) {
                 for (const dlg of document.querySelectorAll('[role="dialog"][aria-modal="true"]')) {
-                    if (dlg.closest("#beecord-panel, #blxstncord-panel, #bc-ac-popover")) continue;
+                    if (dlg.closest("#skycord-panel, #bc-ac-popover")) continue;
                     const dlgNorm = norm(dlg.innerText || dlg.textContent || "");
                     if (filters.length && !filters.some(f => dlgNorm.includes(f))) continue;
                     const btns = [...dlg.querySelectorAll("button")].filter(b => !b.hasAttribute("data-bc-ac"));
@@ -892,15 +892,15 @@
             else fluxBound = bindFlux();
         }, 3000);
 
-        api.dom.observe(scanPopupsDom, { throttle: 160 });
+        api.dom.observe(scanPopupsDom, { throttle: 300 });
 
         // ---------- Shared Styles for Chat Button, Right-Click Popover & Settings GUI ----------
         api.addStyle(`
             .bc-ac-chatbtn{
                 all:unset;box-sizing:border-box;
-                display:inline-flex;align-items:center;justify-content:center;
-                width:32px;height:32px;margin:0 2px;border-radius:6px;
-                cursor:pointer;flex:none;position:relative;
+                display:inline-flex;align-items:center;justify-content:center;align-self:center;
+                width:32px;height:32px;margin:0;padding:0;border-radius:8px;
+                cursor:pointer;flex:none;position:relative;vertical-align:middle;
                 color:var(--interactive-normal,#b5bac1);
                 transition:background .15s ease,color .15s ease,transform .1s ease;
             }
@@ -912,7 +912,7 @@
             .bc-ac-chatbtn.bg:hover{background:rgba(126,182,255,.24)}
             .bc-ac-chatbtn svg{width:20px;height:20px;display:block;pointer-events:none}
             .bc-ac-chatbtn .bc-ac-dot{
-                position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;
+                position:absolute;top:5px;right:5px;width:5px;height:5px;border-radius:50%;
                 background:#67d691;box-shadow:0 0 6px rgba(103,214,145,.9);display:none;pointer-events:none;
             }
             .bc-ac-chatbtn.bg .bc-ac-dot{background:#7eb6ff;box-shadow:0 0 6px rgba(126,182,255,.9)}
@@ -1246,13 +1246,12 @@
                 if (chatBtn) { chatBtn.remove(); chatBtn = null; chatDot = null; }
                 return;
             }
-            const form = document.querySelector('form[class*="form_"] [class*="channelTextArea"], [class*="channelTextArea_"]');
-            const bar = form && form.querySelector('[class*="buttons_"]');
-            if (!bar || bar.closest("#beecord-panel, #blxstncord-panel, #bc-ac-popover")) return;
-            if (chatBtn && chatBtn.isConnected && chatBtn.parentElement === bar) {
-                paintChatBtn();
+            if (chatBtn && chatBtn.isConnected && chatBtn.parentElement && chatBtn.parentElement.isConnected) {
                 return;
             }
+            const form = document.querySelector('form[class*="form_"] [class*="channelTextArea"], [class*="channelTextArea_"]');
+            const bar = form && form.querySelector('[class*="buttons_"]');
+            if (!bar || bar.closest("#skycord-panel, #bc-ac-popover")) return;
             if (!chatBtn) {
                 chatBtn = document.createElement("button");
                 chatBtn.type = "button";
@@ -1272,21 +1271,23 @@
                     openPopover(chatBtn);
                 });
             }
-            bar.prepend(chatBtn);
+            const trBtn = bar.querySelector(".bc-at-chatbtn");
+            if (trBtn) bar.insertBefore(chatBtn, trBtn);
+            else bar.prepend(chatBtn);
             paintChatBtn();
         };
 
-        api.dom.observe(ensureChatButton, { throttle: 350 });
+        api.dom.observe(ensureChatButton, { throttle: 1200 });
         try { ensureChatButton(); } catch { }
 
         // Keep button/popover updated when switching channels
         let lastPath = location.pathname;
         const navWatcher = setInterval(() => {
-            if (location.pathname !== lastPath) {
+            if (!document.hidden && location.pathname !== lastPath) {
                 lastPath = location.pathname;
                 refreshViews();
             }
-        }, 450);
+        }, 1500);
 
         api.on(window, "keydown", e => {
             if (e.key === "Escape" && popover) { closePopover(); return; }

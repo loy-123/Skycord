@@ -15,7 +15,7 @@
 
 let blxDevScan = null;
 
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "device-detector",
     name: "Device Detector",
     description: "Shows each user's device (PC, phone, browser, console) on their avatar. Detects devices even when users set their status to offline / invisible.",
@@ -43,7 +43,7 @@ let blxDevScan = null;
         const STATUS_SEL = 'rect[mask*="status" i], rect[mask*="Status" i], rect[mask*="offline" i]';
         const LIST_CTX = '[class*="member_"],[class*="members_"],[data-list-id^="members"],[data-list-id^="private-channels"],[class*="privateChannels"],[class*="userProfile"],[class*="userPopout"]';
         const NOT_CTX = '[class*="message_"],[id^="chat-messages"],[class*="reply_"]';
-        const LS_KEY = "beecord_devdet_v2";
+        const LS_KEY = "skycord_devdet_v2";
         const getS = (k, d) => api.settings.get(k, d);
 
         const presence = new Map();   // user id -> { status, cs }
@@ -71,7 +71,7 @@ let blxDevScan = null;
 
         const idb = fn => new Promise((res, rej) => {
             try {
-                const r = indexedDB.open("beecord_devdet", 1);
+                const r = indexedDB.open("skycord_devdet", 1);
                 r.onupgradeneeded = () => r.result.createObjectStore("kv");
                 r.onerror = () => rej(r.error);
                 r.onsuccess = () => {
@@ -698,11 +698,11 @@ let blxDevScan = null;
             timer = setTimeout(() => {
                 timer = null;
                 try { scan(); } catch (e) { api.log("scan error: " + (e && e.message || e)); }
-            }, 220);
+            }, 260);
         }
         blxDevScan = schedule;
 
-        api.dom.observe(schedule, { throttle: 450 });   // shared core watcher
+        api.dom.observe(schedule, { throttle: 650 });   // shared core watcher
 
         let sweepTick = 0;
         const iv = setInterval(() => {

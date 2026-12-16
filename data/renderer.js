@@ -1,10 +1,10 @@
 // Skycord renderer (core): runs inside Discord's web page.
 // It provides the plugin system and the Skycord window.
-// Plugins are separate files in %APPDATA%\beecord\plugins\*.js (detected by loader.js).
+// Plugins are separate files in %APPDATA%\skycord\plugins\*.js (detected by loader.js).
 // Console helpers (Ctrl+Shift+I): Skycord.plugins(), Skycord.status(), Skycord.open(), Skycord.rescan()
 
 (() => {
-    if (window.Skycord || window.beecord || window.blxstncord) return;
+    if (window.Skycord || window.skycord) return;
     // never run in Discord's in-game overlay (Skycord HUDs & themes would cover the game you're playing)
     let overlayDisabled = false;
     const isOverlayRuntime = () => {
@@ -25,12 +25,12 @@
     if (isOverlayRuntime()) return;
 
     // ---------- config ----------
-    const KEY = "beecord_config_v1";
-    const LEGACY_KEY = "blxstncord_config_v2";
-    const OLD_KEY = "fakecord_config_v2";
+    const KEY = "skycord_config_v1";
+    const LEGACY_KEY = "beecord_config_v1";
+    const OLD_KEY = "blxstncord_config_v2";
 
     function loadConfig() {
-        let saved = window.__beecordDiskConfig || null;
+        let saved = window.__skycordDiskConfig || null;
         if (!saved) {
             try { saved = JSON.parse(localStorage.getItem(KEY) || "null"); } catch { }
         }
@@ -71,14 +71,14 @@
         if (!saveTimer) return;
         clearTimeout(saveTimer);
         saveTimer = 0;
-        try { console.log("[beecord] cmd:save-config:" + JSON.stringify(config)); } catch { }
+        try { console.log("[skycord] cmd:save-config:" + JSON.stringify(config)); } catch { }
     };
     const save = () => {
         try { localStorage.setItem(KEY, JSON.stringify(config)); } catch { }
         clearTimeout(saveTimer);
         saveTimer = setTimeout(() => {
             saveTimer = 0;
-            try { console.log("[beecord] cmd:save-config:" + JSON.stringify(config)); } catch { }
+            try { console.log("[skycord] cmd:save-config:" + JSON.stringify(config)); } catch { }
         }, 250);
     };
     try { window.addEventListener("beforeunload", flushSave); } catch { }
@@ -88,13 +88,13 @@
     const PROBLEM_RE = /\b(error|errors?:|failed|failure|not found|cannot|could not|couldn't|gave up|exception)\b/i;
     const log = (...a) => {
         const line = a.map(x => typeof x === "string" ? x : JSON.stringify(x)).join(" ");
-        console.log("[beecord] " + line);
+        console.log("[skycord] " + line);
         if (PROBLEM_RE.test(line) && !/^cmd:/.test(line) && !/errors=0\b|0 load error/.test(line)) {
             problems.push({ t: Date.now(), line: line.slice(0, 400) });
             if (problems.length > 60) problems.shift();
         }
     };
-    const INFO = window.__beecordInfo || {};
+    const INFO = window.__skycordInfo || {};
     const SAFE_MODE = INFO.safeMode || null; // "manual" | "crash" | null
     log("renderer injected" + (SAFE_MODE ? " in SAFE MODE (" + SAFE_MODE + ")" : "") + ", waiting for Discord to finish loading");
 
@@ -102,7 +102,7 @@
     // Skycord's own UI animations are short and purposeful. By default we keep them smooth even when the
     // OS "reduce motion" setting is on (that setting otherwise flattens every transition to an instant snap).
     // "on" = always animate Skycord's UI; "system" = obey the OS reduce-motion setting. Stored per device.
-    const MOTION_KEY = "beecord_motion";
+    const MOTION_KEY = "skycord_motion";
     const getMotionPref = () => { try { return localStorage.getItem(MOTION_KEY) === "system" ? "system" : "on"; } catch { return "on"; } };
     function applyMotion(pref) {
         const p = pref || getMotionPref();
@@ -133,7 +133,7 @@
         const chunk = window.webpackChunkdiscord_app;
         if (!Array.isArray(chunk)) return null;
         const all = [];
-        try { chunk.push([[Symbol("beecord")], {}, x => { if (x && x.m) all.push(x); }]); chunk.pop(); } catch { }
+        try { chunk.push([[Symbol("skycord")], {}, x => { if (x && x.m) all.push(x); }]); chunk.pop(); } catch { }
         const size = r => { try { return r.c ? Object.keys(r.c).length : 0; } catch { return 0; } };
         all.sort((a, b) => size(b) - size(a));
         if (all[0]) all[0].__bcRuntimes = all.length;
@@ -296,7 +296,7 @@
         if (fluxMain) return fluxMain;
         if (!req) return null;
         const isDisp = o => !!o && typeof o.dispatch === "function" && typeof o.subscribe === "function" && typeof o.unsubscribe === "function";
-        const probe = c => { const t = "BEECORD_PROBE_" + Math.random().toString(36).slice(2); let hit = false; const f = () => { hit = true; };
+        const probe = c => { const t = "SKYCORD_PROBE_" + Math.random().toString(36).slice(2); let hit = false; const f = () => { hit = true; };
             try { c.subscribe(t, f); c.dispatch({ type: t }); } catch { } try { c.unsubscribe(t, f); } catch { } return hit; };
         // stores keep a reference to the real dispatcher; that is the most reliable way to find it
         for (const n of ["UserStore", "ChannelStore", "GuildStore", "RelationshipStore"]) {
@@ -391,7 +391,7 @@
             patch(obj, name, make) { const un = patch(obj, name, make); rec.cleanups.push(un); return un; },
             cleanup(fn) { rec.cleanups.push(fn); },
             addStyle(css) {
-                const s = h("style", { "data-blxstncord-plugin": id });
+                const s = h("style", { "data-skycord-plugin": id });
                 s.textContent = css;
                 (document.head || document.documentElement).append(s);
                 rec.cleanups.push(() => s.remove());
@@ -415,6 +415,7 @@
                     ensureSendPatch();
                     const hk = { fn, order, name: rec.name };
                     sendHooks.push(hk);
+                    sendHooks.sort((a, b) => a.order - b.order);
                     rec.cleanups.push(() => { const i = sendHooks.indexOf(hk); if (i >= 0) sendHooks.splice(i, 1); });
                 }
             },
@@ -465,7 +466,7 @@
             throw new Error("definePlugin needs an object with { id, start() }");
         }
         const id = String(def.id);
-        const file = (window.blxstncord && window.blxstncord.__file) || "?";
+        const file = (window.Skycord && window.Skycord.__file) || "?";
         const old = plugins.get(id);
         if (old) stopPlugin(old); // same id again = hot reload
         const rec = {
@@ -680,18 +681,36 @@
     // Before, about ten plugins each watched the whole page; now one observer collects changes and
     // runs every watcher once per animation frame (or at most every `throttle` ms).
     const domWatchers = new Set();
-    let domQueued = false, domMO = null, domFlushes = 0;
+    let domQueued = false, domMO = null, domFlushes = 0, deferredFlushTimer = 0;
+    function scheduleDeferredFlush(waitMs) {
+        if (deferredFlushTimer) return;
+        deferredFlushTimer = setTimeout(() => {
+            deferredFlushTimer = 0;
+            if (!domQueued && !document.hidden && domWatchers.size) {
+                domQueued = true;
+                requestAnimationFrame(domFlush);
+            }
+        }, Math.max(80, waitMs));
+    }
     function domFlush() {
         domQueued = false;
         domFlushes++;
-        const now = performance.now();
+        const start = performance.now();
+        let minWait = Infinity;
         for (const w of [...domWatchers]) {
+            const now = performance.now();
+            if (now - start > 4) {
+                minWait = Math.min(minWait, 35);
+                break;
+            }
             if (w.throttle && now - w.last < w.throttle) {
-                if (!w.pending) { w.pending = true; setTimeout(() => { w.pending = false; runWatcher(w); }, w.throttle - (now - w.last)); }
+                const rem = w.throttle - (now - w.last);
+                if (rem < minWait) minWait = rem;
                 continue;
             }
             runWatcher(w);
         }
+        if (minWait < Infinity) scheduleDeferredFlush(minWait);
     }
     function runWatcher(w) {
         if (!domWatchers.has(w)) return;
@@ -701,14 +720,33 @@
         w.cost += performance.now() - t0; w.runs++;
     }
     // Discord mutates the DOM continuously, so a watcher with no throttle would run on every animation
-    // frame (~60/s). Default to 200ms (≈5/s) unless a plugin explicitly asks for a different rate.
-    const DEFAULT_DOM_THROTTLE = 200;
+    // frame (~60/s). Default to 450ms unless a plugin explicitly asks for a different rate.
+    const DEFAULT_DOM_THROTTLE = 450;
+    const isIgnoredDomTarget = t => {
+        if (!t) return false;
+        if (t.nodeType === 3) return !!(t.parentElement && t.parentElement.closest('[role="textbox"], #skycord-panel, .bcc-pill, [class*="typing_"]'));
+        if (t.nodeType !== 1) return false;
+        if (t.isContentEditable || t.hasAttribute("data-slate-string") || t.hasAttribute("data-slate-leaf") || t.hasAttribute("data-slate-node")) return true;
+        if (t.id === "skycord-panel" || t.classList?.contains("bcc-pill") || t.classList?.contains("bc-rank-badge")) return true;
+        return !!(t.closest && t.closest('[role="textbox"], #skycord-panel, #bc-at-popover, #bc-ac-popover, #skycord-spotify, .bsp-card, .bsp-anim-stage, [data-blx-svg], [class*="typing_"], [class*="tooltip_"], [class*="reactions_"], [class*="buttonContainer_"], [class*="slateTextArea_"]'));
+    };
     function addDomWatcher(fn, opts, owner) {
         const throttle = opts && opts.throttle != null ? Math.max(0, Number(opts.throttle) || 0) : DEFAULT_DOM_THROTTLE;
         const w = { fn, throttle, last: 0, pending: false, owner: owner || "?", errors: 0, cost: 0, runs: 0 };
         domWatchers.add(w);
         if (!domMO && document.documentElement) {
-            domMO = new MutationObserver(() => { if (domQueued || document.hidden || !domWatchers.size) return; domQueued = true; requestAnimationFrame(domFlush); });
+            domMO = new MutationObserver(recs => {
+                if (domQueued || document.hidden || !domWatchers.size) return;
+                if (recs && recs.length) {
+                    let dirty = false;
+                    for (let i = 0; i < recs.length; i++) {
+                        if (!isIgnoredDomTarget(recs[i].target)) { dirty = true; break; }
+                    }
+                    if (!dirty) return;
+                }
+                domQueued = true;
+                requestAnimationFrame(domFlush);
+            });
             domMO.observe(document.documentElement, { childList: true, subtree: true });
         }
         if (opts && opts.interval) w.timer = setInterval(() => runWatcher(w), Math.max(250, opts.interval));
@@ -721,30 +759,52 @@
         setTimeout(() => {
             try {
                 const f = getFlux();
-                if (f) f.dispatch({ type: "MESSAGE_DELETE", id: String(nonce), channelId: String(channelId), mlDeleted: true, beecord: true });
+                if (f) f.dispatch({ type: "MESSAGE_DELETE", id: String(nonce), channelId: String(channelId), mlDeleted: true, skycord: true });
             } catch (e) { log("could not remove cancelled message: " + (e && e.message || e)); }
         }, 350);
     }
-    async function runSendHooks(body, ctx) {
+    function runSendHooks(body, ctx) {
         const d = decodeBody(body);
         if (!d) return body;
         const nonce = d.msg && d.msg.nonce ? String(d.msg.nonce) : null;
-        const now = Date.now();
-        for (const [n, t] of cancelledNonces) if (now - t > 30 * 60 * 1000) cancelledNonces.delete(n);
-        if (nonce && cancelledNonces.has(nonce)) { removeLocalMessage(ctx.channelId, nonce); return false; } // Discord retrying a cancelled message
-        ctx.originalContent = typeof d.msg.content === "string" ? d.msg.content : ""; // what the user typed, before any hook changed it
-        for (const hk of [...sendHooks].sort((a, b) => a.order - b.order)) {
-            let r;
-            try { r = await hk.fn(d.msg, ctx); }
-            catch (e) { log("send hook error in " + hk.name + ": " + (e && e.message || e)); continue; }
-            if (r === false) {
-                log(hk.name + " cancelled a message");
-                if (nonce) { cancelledNonces.set(nonce, Date.now()); if (!ctx.edit) removeLocalMessage(ctx.channelId, nonce); }
-                return false;
-            }
-            if (r && typeof r === "object") d.msg = r;
+        if (cancelledNonces.size) {
+            const now = Date.now();
+            for (const [n, t] of cancelledNonces) if (now - t > 30 * 60 * 1000) cancelledNonces.delete(n);
+            if (nonce && cancelledNonces.has(nonce)) { removeLocalMessage(ctx.channelId, nonce); return false; }
         }
-        return encodeBody(d);
+        ctx.originalContent = typeof d.msg.content === "string" ? d.msg.content : "";
+        let modified = false;
+        const step = idx => {
+            for (let i = idx; i < sendHooks.length; i++) {
+                const hk = sendHooks[i];
+                let r;
+                try { r = hk.fn(d.msg, ctx); }
+                catch (e) { log("send hook error in " + hk.name + ": " + (e && e.message || e)); continue; }
+                if (r && typeof r.then === "function") {
+                    return r.then(resolved => {
+                        if (resolved === false) {
+                            log(hk.name + " cancelled a message");
+                            if (nonce) { cancelledNonces.set(nonce, Date.now()); if (!ctx.edit) removeLocalMessage(ctx.channelId, nonce); }
+                            return false;
+                        }
+                        if (resolved && typeof resolved === "object") { d.msg = resolved; modified = true; }
+                        return step(i + 1);
+                    }, e => {
+                        log("send hook error in " + hk.name + ": " + (e && e.message || e));
+                        return step(i + 1);
+                    });
+                }
+                if (r === false) {
+                    log(hk.name + " cancelled a message");
+                    if (nonce) { cancelledNonces.set(nonce, Date.now()); if (!ctx.edit) removeLocalMessage(ctx.channelId, nonce); }
+                    return false;
+                }
+                if (r && typeof r === "object") { d.msg = r; modified = true; }
+            }
+            if (!modified && d.msg.content === ctx.originalContent) return body;
+            return encodeBody(d);
+        };
+        return step(0);
     }
     // finish a not-yet-sent XHR with a local "400 Cancelled" answer (Discord does not retry 4xx)
     function failXhr(xhr) {
@@ -766,12 +826,20 @@
                     : null;
             } catch { }
             if (!ctx) return of.call(this, input, init);
-            return runSendHooks(init.body, ctx).then(body => {
-                if (body === false) return new Response(CANCEL_BODY, { status: 400, statusText: "Bad Request", headers: { "content-type": "application/json" } });
-                return of.call(this, input, Object.assign({}, init, { body })).then(res => {
-                    if (ctx.after.length && res && res.ok) res.clone().text().then(t => runAfter(ctx, t), () => { });
-                    return res;
+            const r = runSendHooks(init.body, ctx);
+            if (r && typeof r.then === "function") {
+                return r.then(body => {
+                    if (body === false) return new Response(CANCEL_BODY, { status: 400, statusText: "Bad Request", headers: { "content-type": "application/json" } });
+                    return of.call(this, input, Object.assign({}, init, { body })).then(res => {
+                        if (ctx.after.length && res && res.ok) res.clone().text().then(t => runAfter(ctx, t), () => { });
+                        return res;
+                    });
                 });
+            }
+            if (r === false) return Promise.resolve(new Response(CANCEL_BODY, { status: 400, statusText: "Bad Request", headers: { "content-type": "application/json" } }));
+            return of.call(this, input, r === init.body ? init : Object.assign({}, init, { body: r })).then(res => {
+                if (ctx.after.length && res && res.ok) res.clone().text().then(t => runAfter(ctx, t), () => { });
+                return res;
             });
         };
         const xo = XMLHttpRequest.prototype.open, xs = XMLHttpRequest.prototype.send;
@@ -783,13 +851,21 @@
             const ctx = this.__bcSend;
             if (!ctx || !sendHooks.length || body == null) return xs.call(this, body);
             const xhr = this;
-            xhr.addEventListener("load", () => {
-                if (!ctx.after.length || xhr.status < 200 || xhr.status >= 300) return;
-                try { runAfter(ctx, xhr.responseType === "json" ? xhr.response : xhr.responseText); } catch { }
-            });
-            runSendHooks(body, ctx).then(b => {
-                if (b === false) failXhr(xhr); else xs.call(xhr, b);
-            }, () => xs.call(xhr, body));
+            if (ctx.after.length) {
+                xhr.addEventListener("load", () => {
+                    if (xhr.status < 200 || xhr.status >= 300) return;
+                    try { runAfter(ctx, xhr.responseType === "json" ? xhr.response : xhr.responseText); } catch { }
+                });
+            }
+            let r;
+            try { r = runSendHooks(body, ctx); } catch { return xs.call(xhr, body); }
+            if (r && typeof r.then === "function") {
+                r.then(b => {
+                    if (b === false) failXhr(xhr); else xs.call(xhr, b);
+                }, () => xs.call(xhr, body));
+            } else {
+                if (r === false) failXhr(xhr); else xs.call(xhr, r);
+            }
         };
         log("message send hook installed");
     }
@@ -808,180 +884,180 @@
 
     // ---------- settings panel ----------
     const CSS = `
-    #blxstncord-panel{--bc-accent:#5865f2;--bc-line:rgba(255,255,255,.08);--bc-surface:rgba(255,255,255,.035);--bc-surface-2:rgba(255,255,255,.07);--bc-inset:rgba(0,0,0,.3);
+    #skycord-panel{--bc-accent:#5865f2;--bc-line:rgba(255,255,255,.08);--bc-surface:rgba(255,255,255,.035);--bc-surface-2:rgba(255,255,255,.07);--bc-inset:rgba(0,0,0,.3);
         --bc-dim:var(--text-muted,#949ba4);--bc-text:var(--text-default,var(--text-normal,#dbdee1));--bc-head:var(--header-primary,#f2f3f5);
         position:fixed;top:0;right:0;bottom:0;z-index:99990;overflow-y:auto;padding:64px 40px 72px;box-sizing:border-box;
         background:var(--background-base-low,var(--background-primary,#313338));color:var(--bc-text);scrollbar-width:thin;
         font-family:var(--font-primary,"gg sans","Noto Sans",sans-serif);font-size:14px;line-height:1.4}
-    #blxstncord-panel[data-light]{--bc-line:rgba(0,0,0,.1);--bc-surface:rgba(0,0,0,.03);--bc-surface-2:rgba(0,0,0,.06);--bc-inset:rgba(0,0,0,.05)}
-    #blxstncord-panel *{box-sizing:border-box}
-    #blxstncord-panel button{all:unset;box-sizing:border-box;cursor:pointer}
-    #blxstncord-panel :focus-visible{outline:2px solid var(--bc-accent);outline-offset:2px}
-    #blxstncord-panel .fc-wrap{max-width:720px;margin:0 auto}
-    #blxstncord-panel .fc-close{position:fixed;top:22px;right:30px;width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+    #skycord-panel[data-light]{--bc-line:rgba(0,0,0,.1);--bc-surface:rgba(0,0,0,.03);--bc-surface-2:rgba(0,0,0,.06);--bc-inset:rgba(0,0,0,.05)}
+    #skycord-panel *{box-sizing:border-box}
+    #skycord-panel button{all:unset;box-sizing:border-box;cursor:pointer}
+    #skycord-panel :focus-visible{outline:2px solid var(--bc-accent);outline-offset:2px}
+    #skycord-panel .fc-wrap{max-width:720px;margin:0 auto}
+    #skycord-panel .fc-close{position:fixed;top:22px;right:30px;width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;
         color:var(--bc-dim);border:2px solid var(--bc-line);transition:color .15s,background .15s}
-    #blxstncord-panel .fc-close:hover{color:var(--bc-head);background:var(--bc-surface-2)}
-    #blxstncord-panel svg{width:18px;height:18px;fill:currentColor;flex:none}
+    #skycord-panel .fc-close:hover{color:var(--bc-head);background:var(--bc-surface-2)}
+    #skycord-panel svg{width:18px;height:18px;fill:currentColor;flex:none}
 
     /* plugins page */
-    #blxstncord-panel .fc-top h1{margin:0;font:800 30px/1.1 var(--font-display,var(--font-primary,sans-serif));letter-spacing:-.025em;color:var(--bc-head)}
-    #blxstncord-panel .fc-sub{margin:6px 0 22px;color:var(--bc-dim);font-size:14px}
-    #blxstncord-panel .fc-toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-    #blxstncord-panel .fc-searchwrap{position:relative;flex:1 1 220px;color:var(--bc-dim)}
-    #blxstncord-panel .fc-searchwrap svg{position:absolute;left:13px;top:11px}
-    #blxstncord-panel .fc-search{width:100%;height:40px;padding:0 14px 0 40px;border-radius:10px;border:1px solid var(--bc-line);background:var(--bc-surface);
+    #skycord-panel .fc-top h1{margin:0;font:800 30px/1.1 var(--font-display,var(--font-primary,sans-serif));letter-spacing:-.025em;color:var(--bc-head)}
+    #skycord-panel .fc-sub{margin:6px 0 22px;color:var(--bc-dim);font-size:14px}
+    #skycord-panel .fc-toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+    #skycord-panel .fc-searchwrap{position:relative;flex:1 1 220px;color:var(--bc-dim)}
+    #skycord-panel .fc-searchwrap svg{position:absolute;left:13px;top:11px}
+    #skycord-panel .fc-search{width:100%;height:40px;padding:0 14px 0 40px;border-radius:10px;border:1px solid var(--bc-line);background:var(--bc-surface);
         color:var(--bc-text);font:inherit;outline:none;transition:border-color .15s,box-shadow .15s}
-    #blxstncord-panel .fc-search:focus{border-color:var(--bc-accent);box-shadow:0 0 0 3px rgba(88,101,242,.28)}
-    #blxstncord-panel .fc-btn{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px;border-radius:10px;font-weight:600;
+    #skycord-panel .fc-search:focus{border-color:var(--bc-accent);box-shadow:0 0 0 3px rgba(88,101,242,.28)}
+    #skycord-panel .fc-btn{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px;border-radius:10px;font-weight:600;
         background:var(--bc-accent);color:#fff;transition:filter .15s,background .15s}
-    #blxstncord-panel .fc-btn:hover{filter:brightness(1.12)}
-    #blxstncord-panel .fc-btn.sec{background:var(--bc-surface-2);color:var(--bc-text)}
-    #blxstncord-panel .fc-btn.sec:hover{filter:none;background:var(--bc-line);color:var(--bc-head)}
-    #blxstncord-panel .fc-path{display:flex;align-items:center;gap:8px;margin:12px 0 22px;color:var(--bc-dim);font:12px Consolas,monospace;word-break:break-all}
-    #blxstncord-panel .fc-list{border:1px solid var(--bc-line);border-radius:14px;overflow:hidden;background:var(--bc-surface)}
-    #blxstncord-panel .fc-item{padding:16px 18px 14px;border-top:1px solid var(--bc-line);transition:background .15s}
-    #blxstncord-panel .fc-item:first-child{border-top:0}
-    #blxstncord-panel .fc-item:hover{background:var(--bc-surface)}
-    #blxstncord-panel .fc-item.fc-err{box-shadow:inset 3px 0 0 #f23f42}
-    #blxstncord-panel .fc-head{display:flex;align-items:flex-start;gap:14px}
-    #blxstncord-panel .fc-tile{flex:none;width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:16px;
+    #skycord-panel .fc-btn:hover{filter:brightness(1.12)}
+    #skycord-panel .fc-btn.sec{background:var(--bc-surface-2);color:var(--bc-text)}
+    #skycord-panel .fc-btn.sec:hover{filter:none;background:var(--bc-line);color:var(--bc-head)}
+    #skycord-panel .fc-path{display:flex;align-items:center;gap:8px;margin:12px 0 22px;color:var(--bc-dim);font:12px Consolas,monospace;word-break:break-all}
+    #skycord-panel .fc-list{border:1px solid var(--bc-line);border-radius:14px;overflow:hidden;background:var(--bc-surface)}
+    #skycord-panel .fc-item{padding:16px 18px 14px;border-top:1px solid var(--bc-line);transition:background .15s}
+    #skycord-panel .fc-item:first-child{border-top:0}
+    #skycord-panel .fc-item:hover{background:var(--bc-surface)}
+    #skycord-panel .fc-item.fc-err{box-shadow:inset 3px 0 0 #f23f42}
+    #skycord-panel .fc-head{display:flex;align-items:flex-start;gap:14px}
+    #skycord-panel .fc-tile{flex:none;width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:16px;
         letter-spacing:-.02em;background:hsl(var(--h,235) 55% 50% / .2);color:hsl(var(--h,235) 85% 74%)}
-    #blxstncord-panel .fc-tile.bad{background:rgba(242,63,66,.18);color:#f87578}
-    #blxstncord-panel .fc-title{flex:1;min-width:0}
-    #blxstncord-panel .fc-line{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;min-height:24px}
-    #blxstncord-panel .fc-name{font-size:16px;font-weight:700;color:var(--bc-head)}
-    #blxstncord-panel .fc-ver{font-size:12px;color:var(--bc-dim)}
-    #blxstncord-panel .fc-status{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--bc-dim)}
-    #blxstncord-panel .fc-status i{width:8px;height:8px;border-radius:50%;background:#80848e}
-    #blxstncord-panel .fc-status.ok{color:#2dc770}
-    #blxstncord-panel .fc-status.ok i{background:#23a559;box-shadow:0 0 0 3px rgba(35,165,89,.22)}
-    #blxstncord-panel .fc-status.wait i{background:#f0b232}
-    #blxstncord-panel .fc-status.bad{color:#f23f42}
-    #blxstncord-panel .fc-status.bad i{background:#f23f42}
-    #blxstncord-panel .fc-desc{margin-top:3px;color:var(--bc-dim);font-size:13.5px;max-width:60ch}
-    #blxstncord-panel .fc-foot{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin:10px 0 0 58px;font-size:12px;color:var(--bc-dim)}
-    #blxstncord-panel .fc-foot code{font:12px Consolas,monospace;padding:1px 6px;border-radius:5px;background:var(--bc-surface-2)}
-    #blxstncord-panel .fc-morebtn{display:inline-flex;align-items:center;gap:2px;padding:2px 6px 2px 8px;margin-left:-8px;border-radius:7px;font-weight:600;color:var(--bc-dim)}
-    #blxstncord-panel .fc-morebtn:hover{color:var(--bc-head);background:var(--bc-surface-2)}
-    #blxstncord-panel .fc-morebtn svg{width:20px;height:20px;transition:transform .2s}
-    #blxstncord-panel .fc-item.open .fc-morebtn svg{transform:rotate(180deg)}
-    #blxstncord-panel .fc-optwrap{display:grid;grid-template-rows:0fr;margin-left:58px;transition:grid-template-rows .22s ease}
-    #blxstncord-panel .fc-item.open .fc-optwrap{grid-template-rows:1fr}
-    #blxstncord-panel .fc-optin{overflow:hidden;min-height:0}
-    #blxstncord-panel .fc-opts{margin-top:12px;padding:4px 16px 10px;border-radius:10px;background:var(--bc-inset)}
-    #blxstncord-panel .fc-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:11px 0;border-bottom:1px solid var(--bc-line)}
-    #blxstncord-panel .fc-row:last-of-type{border-bottom:0}
-    #blxstncord-panel .fc-note{margin-top:8px;font-size:12px;line-height:1.5;color:var(--bc-dim)}
-    #blxstncord-panel .fc-empty{padding:48px 0;text-align:center;color:var(--bc-dim)}
-    #blxstncord-panel .fc-switch{width:42px;height:26px;border-radius:13px;background:rgba(128,132,142,.5);position:relative;cursor:pointer;flex:none;transition:background .2s}
-    #blxstncord-panel .fc-switch.on{background:#23a559}
-    #blxstncord-panel .fc-knob{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:left .2s cubic-bezier(.4,0,.2,1)}
-    #blxstncord-panel .fc-switch.on .fc-knob{left:19px}
-    #blxstncord-panel .fc-chips{display:flex;flex-wrap:wrap;gap:6px}
-    #blxstncord-panel .fc-chip{cursor:pointer;padding:5px 13px;border-radius:999px;font-size:12.5px;font-weight:600;border:1px solid var(--bc-line);color:var(--bc-dim);user-select:none;transition:background .15s,color .15s}
-    #blxstncord-panel .fc-chip:hover{color:var(--bc-head)}
-    #blxstncord-panel .fc-chip.on{background:var(--bc-accent);border-color:var(--bc-accent);color:#fff}
-    #blxstncord-panel .fc-textarea{width:100%;min-height:150px;resize:vertical;padding:10px 12px;border-radius:8px;border:1px solid var(--bc-line);background:rgba(0,0,0,.25);color:inherit;
+    #skycord-panel .fc-tile.bad{background:rgba(242,63,66,.18);color:#f87578}
+    #skycord-panel .fc-title{flex:1;min-width:0}
+    #skycord-panel .fc-line{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;min-height:24px}
+    #skycord-panel .fc-name{font-size:16px;font-weight:700;color:var(--bc-head)}
+    #skycord-panel .fc-ver{font-size:12px;color:var(--bc-dim)}
+    #skycord-panel .fc-status{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--bc-dim)}
+    #skycord-panel .fc-status i{width:8px;height:8px;border-radius:50%;background:#80848e}
+    #skycord-panel .fc-status.ok{color:#2dc770}
+    #skycord-panel .fc-status.ok i{background:#23a559;box-shadow:0 0 0 3px rgba(35,165,89,.22)}
+    #skycord-panel .fc-status.wait i{background:#f0b232}
+    #skycord-panel .fc-status.bad{color:#f23f42}
+    #skycord-panel .fc-status.bad i{background:#f23f42}
+    #skycord-panel .fc-desc{margin-top:3px;color:var(--bc-dim);font-size:13.5px;max-width:60ch}
+    #skycord-panel .fc-foot{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin:10px 0 0 58px;font-size:12px;color:var(--bc-dim)}
+    #skycord-panel .fc-foot code{font:12px Consolas,monospace;padding:1px 6px;border-radius:5px;background:var(--bc-surface-2)}
+    #skycord-panel .fc-morebtn{display:inline-flex;align-items:center;gap:2px;padding:2px 6px 2px 8px;margin-left:-8px;border-radius:7px;font-weight:600;color:var(--bc-dim)}
+    #skycord-panel .fc-morebtn:hover{color:var(--bc-head);background:var(--bc-surface-2)}
+    #skycord-panel .fc-morebtn svg{width:20px;height:20px;transition:transform .2s}
+    #skycord-panel .fc-item.open .fc-morebtn svg{transform:rotate(180deg)}
+    #skycord-panel .fc-optwrap{display:grid;grid-template-rows:0fr;margin-left:58px;transition:grid-template-rows .22s ease}
+    #skycord-panel .fc-item.open .fc-optwrap{grid-template-rows:1fr}
+    #skycord-panel .fc-optin{overflow:hidden;min-height:0}
+    #skycord-panel .fc-opts{margin-top:12px;padding:4px 16px 10px;border-radius:10px;background:var(--bc-inset)}
+    #skycord-panel .fc-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:11px 0;border-bottom:1px solid var(--bc-line)}
+    #skycord-panel .fc-row:last-of-type{border-bottom:0}
+    #skycord-panel .fc-note{margin-top:8px;font-size:12px;line-height:1.5;color:var(--bc-dim)}
+    #skycord-panel .fc-empty{padding:48px 0;text-align:center;color:var(--bc-dim)}
+    #skycord-panel .fc-switch{width:42px;height:26px;border-radius:13px;background:rgba(128,132,142,.5);position:relative;cursor:pointer;flex:none;transition:background .2s}
+    #skycord-panel .fc-switch.on{background:#23a559}
+    #skycord-panel .fc-knob{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:left .2s cubic-bezier(.4,0,.2,1)}
+    #skycord-panel .fc-switch.on .fc-knob{left:19px}
+    #skycord-panel .fc-chips{display:flex;flex-wrap:wrap;gap:6px}
+    #skycord-panel .fc-chip{cursor:pointer;padding:5px 13px;border-radius:999px;font-size:12.5px;font-weight:600;border:1px solid var(--bc-line);color:var(--bc-dim);user-select:none;transition:background .15s,color .15s}
+    #skycord-panel .fc-chip:hover{color:var(--bc-head)}
+    #skycord-panel .fc-chip.on{background:var(--bc-accent);border-color:var(--bc-accent);color:#fff}
+    #skycord-panel .fc-textarea{width:100%;min-height:150px;resize:vertical;padding:10px 12px;border-radius:8px;border:1px solid var(--bc-line);background:rgba(0,0,0,.25);color:inherit;
         font:13px Consolas,monospace;outline:none}
-    #blxstncord-panel .fc-textarea:focus{border-color:var(--bc-accent)}
+    #skycord-panel .fc-textarea:focus{border-color:var(--bc-accent)}
 
     /* credits page */
-    #blxstncord-panel .fc-hero{position:relative;overflow:hidden;padding:56px 44px 48px;border-radius:22px;border:1px solid var(--bc-line);
+    #skycord-panel .fc-hero{position:relative;overflow:hidden;padding:56px 44px 48px;border-radius:22px;border:1px solid var(--bc-line);
         background:radial-gradient(70% 120% at 0% 0%,rgba(88,101,242,.42),transparent 62%),var(--bc-surface)}
-    #blxstncord-panel .fc-logo{width:56px;height:56px;border-radius:16px;display:flex;align-items:center;justify-content:center;margin-bottom:28px;
+    #skycord-panel .fc-logo{width:56px;height:56px;border-radius:16px;display:flex;align-items:center;justify-content:center;margin-bottom:28px;
         background:var(--bc-accent);box-shadow:0 10px 30px rgba(88,101,242,.45);color:#fff}
-    #blxstncord-panel .fc-logo svg{width:30px;height:30px}
-    #blxstncord-panel .fc-word{margin:0;font:800 clamp(40px,8vw,68px)/.95 var(--font-display,var(--font-primary,sans-serif));letter-spacing:-.05em;color:var(--bc-head)}
-    #blxstncord-panel .fc-tag{margin:14px 0 0;font-size:16px;color:var(--bc-text);opacity:.8}
-    #blxstncord-panel .fc-by{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;padding:28px 6px 26px;border-bottom:1px solid var(--bc-line)}
-    #blxstncord-panel .fc-bylabel{font-size:13px;color:var(--bc-dim)}
-    #blxstncord-panel .fc-handle{margin:2px 0;font:800 30px/1.1 var(--font-display,var(--font-primary,sans-serif));letter-spacing:-.03em;color:var(--bc-head)}
-    #blxstncord-panel .fc-bysub{font-size:13px;color:var(--bc-dim)}
-    #blxstncord-panel .fc-facts{margin:0;padding:0 6px}
-    #blxstncord-panel .fc-fact{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:14px 0;border-bottom:1px solid var(--bc-line)}
-    #blxstncord-panel .fc-fact dt{color:var(--bc-dim)}
-    #blxstncord-panel .fc-fact dd{margin:0;display:flex;align-items:center;gap:12px;min-width:0;font-weight:600;color:var(--bc-head)}
-    #blxstncord-panel .fc-fact dd span{font:12px Consolas,monospace;font-weight:400;color:var(--bc-dim);word-break:break-all}
-    #blxstncord-panel .fc-fact .fc-btn{height:32px;padding:0 12px;font-size:13px}
-    #blxstncord-panel .fc-fine{margin:22px 6px 0;font-size:12px;color:var(--bc-dim);max-width:52ch}
-    #blxstncord-panel.bc-anim .fc-hero{animation:bc-rise .55s cubic-bezier(.2,.7,.2,1) both}
-    #blxstncord-panel.bc-anim .fc-handle{animation:bc-rise .55s .12s cubic-bezier(.2,.7,.2,1) both}
+    #skycord-panel .fc-logo svg{width:30px;height:30px}
+    #skycord-panel .fc-word{margin:0;font:800 clamp(40px,8vw,68px)/.95 var(--font-display,var(--font-primary,sans-serif));letter-spacing:-.05em;color:var(--bc-head)}
+    #skycord-panel .fc-tag{margin:14px 0 0;font-size:16px;color:var(--bc-text);opacity:.8}
+    #skycord-panel .fc-by{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;padding:28px 6px 26px;border-bottom:1px solid var(--bc-line)}
+    #skycord-panel .fc-bylabel{font-size:13px;color:var(--bc-dim)}
+    #skycord-panel .fc-handle{margin:2px 0;font:800 30px/1.1 var(--font-display,var(--font-primary,sans-serif));letter-spacing:-.03em;color:var(--bc-head)}
+    #skycord-panel .fc-bysub{font-size:13px;color:var(--bc-dim)}
+    #skycord-panel .fc-facts{margin:0;padding:0 6px}
+    #skycord-panel .fc-fact{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:14px 0;border-bottom:1px solid var(--bc-line)}
+    #skycord-panel .fc-fact dt{color:var(--bc-dim)}
+    #skycord-panel .fc-fact dd{margin:0;display:flex;align-items:center;gap:12px;min-width:0;font-weight:600;color:var(--bc-head)}
+    #skycord-panel .fc-fact dd span{font:12px Consolas,monospace;font-weight:400;color:var(--bc-dim);word-break:break-all}
+    #skycord-panel .fc-fact .fc-btn{height:32px;padding:0 12px;font-size:13px}
+    #skycord-panel .fc-fine{margin:22px 6px 0;font-size:12px;color:var(--bc-dim);max-width:52ch}
+    #skycord-panel.bc-anim .fc-hero{animation:bc-rise .55s cubic-bezier(.2,.7,.2,1) both}
+    #skycord-panel.bc-anim .fc-handle{animation:bc-rise .55s .12s cubic-bezier(.2,.7,.2,1) both}
     @keyframes bc-rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 
     /* ===== animated UI (settings / plugins / credits) ===== */
-    #blxstncord-panel a{color:inherit;text-decoration:none}
-    #blxstncord-panel{background:radial-gradient(60% 50% at 15% 10%,rgba(88,101,242,.16),transparent 70%),radial-gradient(50% 45% at 90% 85%,rgba(235,69,158,.11),transparent 70%),var(--background-base-low,var(--background-primary,#313338));
+    #skycord-panel a{color:inherit;text-decoration:none}
+    #skycord-panel{background:radial-gradient(60% 50% at 15% 10%,rgba(88,101,242,.16),transparent 70%),radial-gradient(50% 45% at 90% 85%,rgba(235,69,158,.11),transparent 70%),var(--background-base-low,var(--background-primary,#313338));
         background-size:160% 160%,160% 160%,auto;background-attachment:fixed,fixed,scroll;animation:bc-aurora 16s ease-in-out infinite alternate}
-    #blxstncord-panel.bc-anim{animation:bc-aurora 16s ease-in-out infinite alternate,bc-fade .35s ease backwards}
-    #blxstncord-panel.bc-anim .fc-top,#blxstncord-panel.bc-anim .fc-toolbar,#blxstncord-panel.bc-anim .fc-path{animation:bc-rise .5s cubic-bezier(.2,.7,.2,1) backwards}
-    #blxstncord-panel.bc-anim .fc-toolbar{animation-delay:.06s}
-    #blxstncord-panel.bc-anim .fc-path{animation-delay:.1s}
-    #blxstncord-panel.bc-anim .fc-item,#blxstncord-panel.bc-anim .fc-fact,#blxstncord-panel.bc-anim .fc-social,#blxstncord-panel.bc-anim .fc-project,#blxstncord-panel.bc-anim .fc-fine{
+    #skycord-panel.bc-anim{animation:bc-aurora 16s ease-in-out infinite alternate,bc-fade .35s ease backwards}
+    #skycord-panel.bc-anim .fc-top,#skycord-panel.bc-anim .fc-toolbar,#skycord-panel.bc-anim .fc-path{animation:bc-rise .5s cubic-bezier(.2,.7,.2,1) backwards}
+    #skycord-panel.bc-anim .fc-toolbar{animation-delay:.06s}
+    #skycord-panel.bc-anim .fc-path{animation-delay:.1s}
+    #skycord-panel.bc-anim .fc-item,#skycord-panel.bc-anim .fc-fact,#skycord-panel.bc-anim .fc-social,#skycord-panel.bc-anim .fc-project,#skycord-panel.bc-anim .fc-fine{
         animation:bc-rise .5s calc(.14s + var(--i,0) * .06s) cubic-bezier(.2,.7,.2,1) backwards}
-    #blxstncord-panel .fc-close{transition:color .15s,background .15s,transform .3s cubic-bezier(.3,1.5,.5,1)}
-    #blxstncord-panel .fc-close:hover{transform:rotate(90deg)}
-    #blxstncord-panel .fc-btn{transition:filter .15s,background .15s,transform .15s}
-    #blxstncord-panel .fc-btn:hover{transform:translateY(-1px)}
-    #blxstncord-panel .fc-btn:active{transform:scale(.95)}
-    #blxstncord-panel .fc-tile{transition:transform .3s cubic-bezier(.3,1.6,.5,1)}
-    #blxstncord-panel .fc-item:hover .fc-tile{transform:rotate(-7deg) scale(1.1)}
-    #blxstncord-panel .fc-status.ok i{animation:bc-pulse 2s ease-out infinite}
-    #blxstncord-panel .fc-switch:active .fc-knob{width:26px}
-    #blxstncord-panel .fc-switch.on:active .fc-knob{left:13px}
-    #blxstncord-panel .fc-chip{transition:background .15s,color .15s,transform .15s}
-    #blxstncord-panel .fc-chip:active{transform:scale(.93)}
-    #blxstncord-panel .fc-opts{opacity:0;translate:0 -8px;transition:opacity .28s .04s,translate .28s .04s}
-    #blxstncord-panel .fc-item.open .fc-opts{opacity:1;translate:0 0}
-    #blxstncord-panel .fc-morebtn svg{transition:transform .3s cubic-bezier(.3,1.4,.5,1)}
+    #skycord-panel .fc-close{transition:color .15s,background .15s,transform .3s cubic-bezier(.3,1.5,.5,1)}
+    #skycord-panel .fc-close:hover{transform:rotate(90deg)}
+    #skycord-panel .fc-btn{transition:filter .15s,background .15s,transform .15s}
+    #skycord-panel .fc-btn:hover{transform:translateY(-1px)}
+    #skycord-panel .fc-btn:active{transform:scale(.95)}
+    #skycord-panel .fc-tile{transition:transform .3s cubic-bezier(.3,1.6,.5,1)}
+    #skycord-panel .fc-item:hover .fc-tile{transform:rotate(-7deg) scale(1.1)}
+    #skycord-panel .fc-status.ok i{animation:bc-pulse 2s ease-out infinite}
+    #skycord-panel .fc-switch:active .fc-knob{width:26px}
+    #skycord-panel .fc-switch.on:active .fc-knob{left:13px}
+    #skycord-panel .fc-chip{transition:background .15s,color .15s,transform .15s}
+    #skycord-panel .fc-chip:active{transform:scale(.93)}
+    #skycord-panel .fc-opts{opacity:0;translate:0 -8px;transition:opacity .28s .04s,translate .28s .04s}
+    #skycord-panel .fc-item.open .fc-opts{opacity:1;translate:0 0}
+    #skycord-panel .fc-morebtn svg{transition:transform .3s cubic-bezier(.3,1.4,.5,1)}
 
     /* credits: profile card */
-    #blxstncord-panel .fc-hero{--mx:50%;--my:0%;text-align:center;padding:52px 32px 44px;
+    #skycord-panel .fc-hero{--mx:50%;--my:0%;text-align:center;padding:52px 32px 44px;
         background:radial-gradient(420px circle at var(--mx) var(--my),rgba(255,255,255,.09),transparent 60%),
             radial-gradient(70% 120% at 0% 0%,rgba(88,101,242,.42),transparent 62%),
             radial-gradient(60% 100% at 100% 100%,rgba(235,69,158,.28),transparent 60%),var(--bc-surface)}
-    #blxstncord-panel .fc-cardin{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;
+    #skycord-panel .fc-cardin{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;
         transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform .18s ease-out}
-    #blxstncord-panel .fc-parts{position:absolute;inset:0;pointer-events:none;overflow:hidden}
-    #blxstncord-panel .fc-parts i{position:absolute;bottom:-12px;left:var(--x);width:var(--s);height:var(--s);border-radius:50%;background:rgba(255,255,255,.55);opacity:0;
+    #skycord-panel .fc-parts{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+    #skycord-panel .fc-parts i{position:absolute;bottom:-12px;left:var(--x);width:var(--s);height:var(--s);border-radius:50%;background:rgba(255,255,255,.55);opacity:0;
         animation:bc-up var(--d) var(--dl) linear infinite}
-    #blxstncord-panel .fc-avatar{position:relative;width:var(--s,120px);height:var(--s,120px);border-radius:50%;flex:none;animation:bc-float 5s ease-in-out infinite}
-    #blxstncord-panel.bc-anim .fc-avatar{animation:bc-pop .8s .08s cubic-bezier(.3,1.5,.5,1) backwards,bc-float 5s .9s ease-in-out infinite}
-    #blxstncord-panel .fc-avatar::before,#blxstncord-panel .fc-avatar::after{content:"";position:absolute;inset:-5px;border-radius:50%;
+    #skycord-panel .fc-avatar{position:relative;width:var(--s,120px);height:var(--s,120px);border-radius:50%;flex:none;animation:bc-float 5s ease-in-out infinite}
+    #skycord-panel.bc-anim .fc-avatar{animation:bc-pop .8s .08s cubic-bezier(.3,1.5,.5,1) backwards,bc-float 5s .9s ease-in-out infinite}
+    #skycord-panel .fc-avatar::before,#skycord-panel .fc-avatar::after{content:"";position:absolute;inset:-5px;border-radius:50%;
         background:conic-gradient(#5865f2,#eb459e,#f0b232,#23a559,#5865f2);animation:bc-spin 5s linear infinite}
-    #blxstncord-panel .fc-avatar::after{filter:blur(16px);opacity:.6;inset:-8px}
-    #blxstncord-panel .fc-avatar img{position:relative;z-index:1;display:block;width:100%;height:100%;border-radius:50%;object-fit:cover;
+    #skycord-panel .fc-avatar::after{filter:blur(16px);opacity:.6;inset:-8px}
+    #skycord-panel .fc-avatar img{position:relative;z-index:1;display:block;width:100%;height:100%;border-radius:50%;object-fit:cover;
         border:5px solid var(--background-base-low,var(--background-primary,#313338));transition:transform .35s cubic-bezier(.3,1.5,.5,1)}
-    #blxstncord-panel .fc-avatar:hover img{transform:scale(1.06)}
-    #blxstncord-panel .fc-eyebrow{margin:26px 0 6px;font-size:12px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--bc-dim)}
-    #blxstncord-panel .fc-pname{display:inline-block;margin:0;padding:.06em .08em .26em;
+    #skycord-panel .fc-avatar:hover img{transform:scale(1.06)}
+    #skycord-panel .fc-eyebrow{margin:26px 0 6px;font-size:12px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--bc-dim)}
+    #skycord-panel .fc-pname{display:inline-block;margin:0;padding:.06em .08em .26em;
         font-family:Bahnschrift,"Segoe UI Variable Display","Segoe UI Black","Arial Black",var(--font-display,sans-serif);
         font-weight:700;font-variation-settings:"wght" 700,"wdth" 100;font-size:clamp(28px,5.4vw,42px);line-height:1.2;letter-spacing:.045em;
         background:linear-gradient(90deg,var(--bc-head) 0,#8ea1ff 100px,#eb459e 200px,var(--bc-head) 300px);background-size:300px 100%;
         -webkit-background-clip:text;background-clip:text;color:transparent;animation:bc-shimmer 5s linear infinite;
         filter:drop-shadow(0 0 16px rgba(139,120,255,.4))}
-    #blxstncord-panel .fc-role{margin:10px 0 0;color:var(--bc-text);opacity:.75;font-size:15px}
-    #blxstncord-panel .fc-socials{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:28px}
-    #blxstncord-panel .fc-social{display:inline-flex;align-items:center;gap:12px;min-width:230px;padding:10px 14px 10px 10px;border-radius:14px;
+    #skycord-panel .fc-role{margin:10px 0 0;color:var(--bc-text);opacity:.75;font-size:15px}
+    #skycord-panel .fc-socials{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:28px}
+    #skycord-panel .fc-social{display:inline-flex;align-items:center;gap:12px;min-width:230px;padding:10px 14px 10px 10px;border-radius:14px;
         border:1px solid var(--bc-line);background:var(--bc-surface-2);color:var(--bc-head);text-align:left;cursor:pointer;
         transition:translate .22s cubic-bezier(.3,1.5,.5,1),box-shadow .2s,border-color .2s,background .2s}
-    #blxstncord-panel .fc-social:hover{translate:0 -4px;box-shadow:0 12px 28px rgba(0,0,0,.3);border-color:rgba(255,255,255,.25)}
-    #blxstncord-panel .fc-social:active{translate:0 -1px}
-    #blxstncord-panel .fc-sico{width:40px;height:40px;border-radius:11px;display:flex;align-items:center;justify-content:center;color:#fff;flex:none}
-    #blxstncord-panel .fc-sico svg{width:22px;height:22px}
-    #blxstncord-panel .fc-social.dc .fc-sico{background:var(--bc-accent)}
-    #blxstncord-panel .fc-social.ig .fc-sico{background:linear-gradient(45deg,#f09433,#e6683c 30%,#dc2743 55%,#cc2366 75%,#bc1888)}
-    #blxstncord-panel .fc-social.dc:hover{border-color:var(--bc-accent);box-shadow:0 12px 30px rgba(88,101,242,.35)}
-    #blxstncord-panel .fc-social.ig:hover{border-color:#dc2743;box-shadow:0 12px 30px rgba(220,39,67,.32)}
-    #blxstncord-panel .fc-stxt{display:flex;flex-direction:column;flex:1;min-width:0}
-    #blxstncord-panel .fc-stxt b{font-weight:700;font-size:15px}
-    #blxstncord-panel .fc-stxt small{font-size:12px;color:var(--bc-dim)}
-    #blxstncord-panel .fc-social>svg{width:18px;height:18px;color:var(--bc-dim);transition:translate .2s,color .2s}
-    #blxstncord-panel .fc-social:hover>svg{translate:3px 0;color:var(--bc-head)}
-    #blxstncord-panel .fc-project{display:flex;align-items:center;gap:16px;margin:22px 0 8px;padding:18px 20px;border-radius:16px;border:1px solid var(--bc-line);background:var(--bc-surface)}
-    #blxstncord-panel .fc-project .fc-logo{width:46px;height:46px;border-radius:13px;margin:0}
-    #blxstncord-panel .fc-project .fc-logo svg{width:26px;height:26px}
-    #blxstncord-panel .fc-project b{display:block;font-size:17px;color:var(--bc-head);letter-spacing:-.02em}
-    #blxstncord-panel .fc-project span{font-size:13px;color:var(--bc-dim)}
+    #skycord-panel .fc-social:hover{translate:0 -4px;box-shadow:0 12px 28px rgba(0,0,0,.3);border-color:rgba(255,255,255,.25)}
+    #skycord-panel .fc-social:active{translate:0 -1px}
+    #skycord-panel .fc-sico{width:40px;height:40px;border-radius:11px;display:flex;align-items:center;justify-content:center;color:#fff;flex:none}
+    #skycord-panel .fc-sico svg{width:22px;height:22px}
+    #skycord-panel .fc-social.dc .fc-sico{background:var(--bc-accent)}
+    #skycord-panel .fc-social.ig .fc-sico{background:linear-gradient(45deg,#f09433,#e6683c 30%,#dc2743 55%,#cc2366 75%,#bc1888)}
+    #skycord-panel .fc-social.dc:hover{border-color:var(--bc-accent);box-shadow:0 12px 30px rgba(88,101,242,.35)}
+    #skycord-panel .fc-social.ig:hover{border-color:#dc2743;box-shadow:0 12px 30px rgba(220,39,67,.32)}
+    #skycord-panel .fc-stxt{display:flex;flex-direction:column;flex:1;min-width:0}
+    #skycord-panel .fc-stxt b{font-weight:700;font-size:15px}
+    #skycord-panel .fc-stxt small{font-size:12px;color:var(--bc-dim)}
+    #skycord-panel .fc-social>svg{width:18px;height:18px;color:var(--bc-dim);transition:translate .2s,color .2s}
+    #skycord-panel .fc-social:hover>svg{translate:3px 0;color:var(--bc-head)}
+    #skycord-panel .fc-project{display:flex;align-items:center;gap:16px;margin:22px 0 8px;padding:18px 20px;border-radius:16px;border:1px solid var(--bc-line);background:var(--bc-surface)}
+    #skycord-panel .fc-project .fc-logo{width:46px;height:46px;border-radius:13px;margin:0}
+    #skycord-panel .fc-project .fc-logo svg{width:26px;height:26px}
+    #skycord-panel .fc-project b{display:block;font-size:17px;color:var(--bc-head);letter-spacing:-.02em}
+    #skycord-panel .fc-project span{font-size:13px;color:var(--bc-dim)}
 
     @keyframes bc-fade{from{opacity:0}to{opacity:1}}
     @keyframes bc-aurora{from{background-position:0% 0%,100% 100%,0 0}to{background-position:100% 60%,0% 20%,0 0}}
@@ -1014,18 +1090,18 @@
         mask-image:linear-gradient(90deg,transparent 0%,rgba(0,0,0,.3) 44%,#000 88%),linear-gradient(180deg,transparent 0%,#000 38%);
         mask-composite:intersect
     }
-    @media (prefers-reduced-motion:reduce){:root:not([data-bc-motion="on"]) #blxstncord-panel *{animation:none!important;transition:none!important}}`;
+    @media (prefers-reduced-motion:reduce){:root:not([data-bc-motion="on"]) #skycord-panel *{animation:none!important;transition:none!important}}`;
 
     function ensureStyle() {
-        if (document.getElementById("blxstncord-style")) return;
-        const s = h("style", { id: "blxstncord-style" });
+        if (document.getElementById("skycord-style")) return;
+        const s = h("style", { id: "skycord-style" });
         s.textContent = CSS + LOGS_CSS + THEMES_CSS + IMGUI_CSS + XMAS_CSS;
         (document.head || document.documentElement).append(s);
     }
 
     // ---------- UI font: JetBrains Mono (OFL), bytes come from loader.js ----------
     (function loadUiFont() {
-        const b64 = window.__beecordFont;
+        const b64 = window.__skycordFont;
         if (!b64 || !window.FontFace || !document.fonts) return;
         try {
             const bin = atob(b64), buf = new Uint8Array(bin.length);
@@ -1034,7 +1110,7 @@
             document.fonts.add(face);
             face.load().catch(e => log("ui font failed: " + (e && e.message || e)));
         } catch (e) { log("ui font failed: " + (e && e.message || e)); }
-        delete window.__beecordFont;
+        delete window.__skycordFont;
     })();
 
     // ---------- imgui look (celestial palette) ----------
@@ -1047,279 +1123,280 @@
         --ig-accent:#9dbfea;--ig-accent-rgb:157,191,234;--ig-pink:#f2a9bc;--ig-danger:#e88080;--ig-success:#80d09c;--ig-caution:#e8c478;
         --ig-r-s:4px;--ig-r:6px;--ig-r-p:8px;--ig-r-card:10px;
         --ig-font:"BC Mono","JetBrains Mono",ui-monospace,"Cascadia Mono",Consolas,monospace}
-    #blxstncord-panel{--bc-accent:var(--ig-accent);--bc-line:var(--ig-child-border);--bc-surface:var(--ig-child);--bc-surface-2:var(--ig-input);--bc-inset:#0b0b0b;
+    #skycord-panel{--bc-accent:var(--ig-accent);--bc-line:var(--ig-child-border);--bc-surface:var(--ig-child);--bc-surface-2:var(--ig-input);--bc-inset:#0b0b0b;
         --bc-dim:var(--ig-secondary);--bc-text:var(--ig-feature);--bc-head:var(--ig-bright);
         padding:0!important;overflow:hidden!important;animation:none!important;background:transparent!important;
         font-family:var(--ig-font)!important;font-size:12.5px!important;line-height:1.45;color:var(--ig-feature);-webkit-font-smoothing:antialiased}
-    #blxstncord-panel[data-light]{--bc-line:var(--ig-child-border)}
-    #blxstncord-panel.bc-anim .ig-window{animation:ig-open .3s cubic-bezier(.2,1.2,.4,1) both}
+    #skycord-panel[data-light]{--bc-line:var(--ig-child-border)}
+    #skycord-panel.bc-anim .ig-window{animation:ig-open .3s cubic-bezier(.2,1.2,.4,1) both}
     @keyframes ig-open{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:none}}
-    #blxstncord-panel .ig-window{position:relative;display:grid;grid-template-columns:168px 1fr;height:100%;width:100%;max-width:none;margin:0;
+    #skycord-panel .ig-window{position:relative;display:grid;grid-template-columns:168px 1fr;height:100%;width:100%;max-width:none;margin:0;
         border:0;border-left:1px solid var(--ig-border);border-radius:0;background:var(--ig-bg);box-shadow:none;overflow:hidden;contain:strict}
-    #blxstncord-panel .ig-stars{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
-    #blxstncord-panel .ig-side{position:relative;z-index:1;display:flex;flex-direction:column;padding:18px 8px 8px;border-right:1px solid var(--ig-border);min-height:0}
-    #blxstncord-panel .ig-brand{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 0 18px;height:26px;color:var(--ig-bright);
+    #skycord-panel .ig-stars{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+    #skycord-panel .ig-side{position:relative;z-index:1;display:flex;flex-direction:column;padding:18px 8px 8px;border-right:1px solid var(--ig-border);min-height:0}
+    #skycord-panel .ig-brand{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 0 18px;height:26px;color:var(--ig-bright);
         font:800 17px var(--ig-font);letter-spacing:.02em}
-    #blxstncord-panel .ig-brand i{width:8px;height:8px;border-radius:2px;background:var(--ig-accent);box-shadow:0 0 10px rgba(var(--ig-accent-rgb),.8)}
-    #blxstncord-panel .ig-brand b{color:var(--ig-accent);font-weight:800}
-    #blxstncord-panel .ig-sec{height:22px;padding:0 0 6px 8px;display:flex;align-items:flex-end;color:var(--ig-subtle);font-size:10.5px;font-weight:600}
-    #blxstncord-panel .ig-sec+.ig-tab{margin-top:0}
-    #blxstncord-panel .ig-gap{height:6px}
-    #blxstncord-panel .ig-tab{position:relative;display:flex;align-items:center;gap:10px;height:28px;padding:0 10px 0 8px;margin-bottom:2px;border-radius:var(--ig-r);
+    #skycord-panel .ig-brand i{width:8px;height:8px;border-radius:2px;background:var(--ig-accent);box-shadow:0 0 10px rgba(var(--ig-accent-rgb),.8)}
+    #skycord-panel .ig-brand .ig-logo{width:22px;height:16px;object-fit:contain;flex:none;filter:drop-shadow(0 0 8px rgba(var(--ig-accent-rgb),.7))}
+    #skycord-panel .ig-brand b{color:var(--ig-accent);font-weight:800}
+    #skycord-panel .ig-sec{height:22px;padding:0 0 6px 8px;display:flex;align-items:flex-end;color:var(--ig-subtle);font-size:10.5px;font-weight:600}
+    #skycord-panel .ig-sec+.ig-tab{margin-top:0}
+    #skycord-panel .ig-gap{height:6px}
+    #skycord-panel .ig-tab{position:relative;display:flex;align-items:center;gap:10px;height:28px;padding:0 10px 0 8px;margin-bottom:2px;border-radius:var(--ig-r);
         color:var(--ig-feature2);font-weight:500;cursor:pointer;transition:color .15s,background .15s,padding .18s cubic-bezier(.2,.8,.2,1)}
-    #blxstncord-panel .ig-tab svg{width:15px;height:15px;transition:transform .18s}
-    #blxstncord-panel .ig-tab:hover{color:var(--ig-feature);padding-left:14px;background:rgba(15,15,15,.6);box-shadow:inset 0 0 0 1px rgba(22,22,22,.6)}
-    #blxstncord-panel .ig-tab.on{color:var(--ig-accent);padding-left:14px;background:rgba(var(--ig-accent-rgb),.14);box-shadow:none}
-    #blxstncord-panel .ig-tab .ig-count{margin-left:auto;font-size:10.5px;color:var(--ig-subtle)}
-    #blxstncord-panel .ig-tab.on .ig-count{color:rgba(var(--ig-accent-rgb),.7)}
-    #blxstncord-panel .ig-user{margin-top:auto;display:flex;align-items:center;gap:10px;padding:6px;border-radius:calc(var(--ig-r) + 2px);
+    #skycord-panel .ig-tab svg{width:15px;height:15px;transition:transform .18s}
+    #skycord-panel .ig-tab:hover{color:var(--ig-feature);padding-left:14px;background:rgba(15,15,15,.6);box-shadow:inset 0 0 0 1px rgba(22,22,22,.6)}
+    #skycord-panel .ig-tab.on{color:var(--ig-accent);padding-left:14px;background:rgba(var(--ig-accent-rgb),.14);box-shadow:none}
+    #skycord-panel .ig-tab .ig-count{margin-left:auto;font-size:10.5px;color:var(--ig-subtle)}
+    #skycord-panel .ig-tab.on .ig-count{color:rgba(var(--ig-accent-rgb),.7)}
+    #skycord-panel .ig-user{margin-top:auto;display:flex;align-items:center;gap:10px;padding:6px;border-radius:calc(var(--ig-r) + 2px);
         background:var(--ig-child);border:1px solid var(--ig-child-border)}
-    #blxstncord-panel .ig-ava{width:28px;height:28px;border-radius:var(--ig-r);flex:none;display:flex;align-items:center;justify-content:center;overflow:hidden;
+    #skycord-panel .ig-ava{width:28px;height:28px;border-radius:var(--ig-r);flex:none;display:flex;align-items:center;justify-content:center;overflow:hidden;
         background:var(--ig-input);color:var(--ig-feature);font-weight:700}
-    #blxstncord-panel .ig-ava img{width:100%;height:100%;object-fit:cover}
-    #blxstncord-panel .ig-utxt{min-width:0;display:flex;flex-direction:column;line-height:1.25}
-    #blxstncord-panel .ig-utxt b{color:var(--ig-bright);font-weight:600;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    #blxstncord-panel .ig-utxt small{font-size:10.5px;color:var(--ig-secondary)}
-    #blxstncord-panel .ig-utxt small em{font-style:normal;color:var(--ig-accent)}
-    #blxstncord-panel .ig-ver{margin-top:6px;display:flex;align-items:center;gap:6px;padding:4px 8px;border-radius:var(--ig-r);cursor:pointer;
+    #skycord-panel .ig-ava img{width:100%;height:100%;object-fit:cover}
+    #skycord-panel .ig-utxt{min-width:0;display:flex;flex-direction:column;line-height:1.25}
+    #skycord-panel .ig-utxt b{color:var(--ig-bright);font-weight:600;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #skycord-panel .ig-utxt small{font-size:10.5px;color:var(--ig-secondary)}
+    #skycord-panel .ig-utxt small em{font-style:normal;color:var(--ig-accent)}
+    #skycord-panel .ig-ver{margin-top:6px;display:flex;align-items:center;gap:6px;padding:4px 8px;border-radius:var(--ig-r);cursor:pointer;
         font:600 10.5px var(--ig-font);color:var(--ig-secondary);background:transparent;border:1px solid transparent;transition:background .15s,color .15s,border-color .15s;user-select:none}
-    #blxstncord-panel .ig-ver:hover{background:var(--ig-child);color:var(--ig-feature);border-color:var(--ig-child-border)}
-    #blxstncord-panel .ig-ver i{width:6px;height:6px;border-radius:50%;flex:none;background:var(--ig-accent);box-shadow:0 0 7px rgba(var(--ig-accent-rgb),.8)}
-    #blxstncord-panel .ig-ver.dev i{background:#d8a24a;box-shadow:0 0 7px rgba(216,162,74,.7)}
-    #blxstncord-panel .ig-ver span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:.3px}
-    #blxstncord-panel .ig-content{position:relative;z-index:1;min-height:0;overflow-y:auto;padding:8px 8px 8px 8px;scrollbar-width:thin;scrollbar-color:#2a2a2a transparent;
+    #skycord-panel .ig-ver:hover{background:var(--ig-child);color:var(--ig-feature);border-color:var(--ig-child-border)}
+    #skycord-panel .ig-ver i{width:6px;height:6px;border-radius:50%;flex:none;background:var(--ig-accent);box-shadow:0 0 7px rgba(var(--ig-accent-rgb),.8)}
+    #skycord-panel .ig-ver.dev i{background:#d8a24a;box-shadow:0 0 7px rgba(216,162,74,.7)}
+    #skycord-panel .ig-ver span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:.3px}
+    #skycord-panel .ig-content{position:relative;z-index:1;min-height:0;overflow-y:auto;padding:8px 8px 8px 8px;scrollbar-width:thin;scrollbar-color:#2a2a2a transparent;
         overscroll-behavior:contain;scrollbar-gutter:stable}
-    #blxstncord-panel .ig-content>.fc-wrap{max-width:none;margin:0;padding:14px 16px 24px;min-height:100%;
+    #skycord-panel .ig-content>.fc-wrap{max-width:none;margin:0;padding:14px 16px 24px;min-height:100%;
         background:var(--ig-child);border:1px solid var(--ig-child-border);border-radius:var(--ig-r-p)}
-    #blxstncord-panel .fc-close{position:absolute!important;top:10px!important;right:12px!important;z-index:3;width:26px!important;height:26px!important;border-radius:var(--ig-r)!important;
+    #skycord-panel .fc-close{position:absolute!important;top:10px!important;right:12px!important;z-index:3;width:26px!important;height:26px!important;border-radius:var(--ig-r)!important;
         border:1px solid var(--ig-input-border)!important;background:var(--ig-input);color:var(--ig-feature2)}
-    #blxstncord-panel .fc-close:hover{transform:none!important;border-color:var(--ig-hover-border)!important;color:var(--ig-bright);background:var(--ig-input-hover)}
-    #blxstncord-panel .fc-close svg{width:14px;height:14px}
-    #blxstncord-panel svg{width:15px;height:15px}
+    #skycord-panel .fc-close:hover{transform:none!important;border-color:var(--ig-hover-border)!important;color:var(--ig-bright);background:var(--ig-input-hover)}
+    #skycord-panel .fc-close svg{width:14px;height:14px}
+    #skycord-panel svg{width:15px;height:15px}
 
     /* page header = celestial card header strip */
-    #blxstncord-panel .fc-top{margin:-14px -16px 14px;padding:0 44px 0 12px;height:34px;display:flex;align-items:center;gap:12px;
+    #skycord-panel .fc-top{margin:-14px -16px 14px;padding:0 44px 0 12px;height:34px;display:flex;align-items:center;gap:12px;
         background:rgba(250,250,250,.035);border-bottom:1px solid var(--ig-child-border);border-radius:var(--ig-r-p) var(--ig-r-p) 0 0}
-    #blxstncord-panel .fc-top h1{font:600 12.5px var(--ig-font)!important;letter-spacing:0!important;color:var(--ig-title)!important;margin:0}
-    #blxstncord-panel .fc-top .fc-sub{margin:0!important;font-size:11px!important;color:var(--ig-secondary)!important}
-    #blxstncord-panel .fc-sub{font-size:11.5px;color:var(--ig-secondary)}
+    #skycord-panel .fc-top h1{font:600 12.5px var(--ig-font)!important;letter-spacing:0!important;color:var(--ig-title)!important;margin:0}
+    #skycord-panel .fc-top .fc-sub{margin:0!important;font-size:11px!important;color:var(--ig-secondary)!important}
+    #skycord-panel .fc-sub{font-size:11.5px;color:var(--ig-secondary)}
 
     /* inputs / buttons */
-    #blxstncord-panel .fc-search,#blxstncord-panel .bt-input,#blxstncord-panel .fc-input,#blxstncord-panel .fc-select,#blxstncord-panel .fc-textarea{
+    #skycord-panel .fc-search,#skycord-panel .bt-input,#skycord-panel .fc-input,#skycord-panel .fc-select,#skycord-panel .fc-textarea{
         height:28px;border-radius:var(--ig-r-s)!important;border:1px solid var(--ig-input-border)!important;background:var(--ig-input)!important;color:var(--ig-bright)!important;
         font:12px var(--ig-font)!important;box-shadow:none!important;transition:border-color .15s,background .15s}
-    #blxstncord-panel .fc-search{height:30px;padding-left:32px}
-    #blxstncord-panel .fc-searchwrap svg{left:10px;top:8px;width:14px;height:14px}
-    #blxstncord-panel .fc-textarea{height:auto;min-height:110px;padding:8px 10px}
-    #blxstncord-panel .fc-search:hover,#blxstncord-panel .bt-input:hover,#blxstncord-panel .fc-input:hover,#blxstncord-panel .fc-textarea:hover{background:var(--ig-input-hover)!important;border-color:var(--ig-hover-border)!important}
-    #blxstncord-panel .fc-search:focus,#blxstncord-panel .bt-input:focus,#blxstncord-panel .fc-input:focus,#blxstncord-panel .fc-textarea:focus{border-color:rgba(var(--ig-accent-rgb),.6)!important}
-    #blxstncord-panel input[type=range]{accent-color:var(--ig-accent)}
-    #blxstncord-panel .fc-btn{height:28px!important;padding:0 12px!important;gap:7px!important;border-radius:var(--ig-r-s)!important;font:600 12px var(--ig-font)!important;
+    #skycord-panel .fc-search{height:30px;padding-left:32px}
+    #skycord-panel .fc-searchwrap svg{left:10px;top:8px;width:14px;height:14px}
+    #skycord-panel .fc-textarea{height:auto;min-height:110px;padding:8px 10px}
+    #skycord-panel .fc-search:hover,#skycord-panel .bt-input:hover,#skycord-panel .fc-input:hover,#skycord-panel .fc-textarea:hover{background:var(--ig-input-hover)!important;border-color:var(--ig-hover-border)!important}
+    #skycord-panel .fc-search:focus,#skycord-panel .bt-input:focus,#skycord-panel .fc-input:focus,#skycord-panel .fc-textarea:focus{border-color:rgba(var(--ig-accent-rgb),.6)!important}
+    #skycord-panel input[type=range]{accent-color:var(--ig-accent)}
+    #skycord-panel .fc-btn{height:28px!important;padding:0 12px!important;gap:7px!important;border-radius:var(--ig-r-s)!important;font:600 12px var(--ig-font)!important;
         background:var(--ig-accent)!important;color:#0f1216!important;transform:none!important;filter:none!important;transition:box-shadow .15s,background .15s!important}
-    #blxstncord-panel .fc-btn:hover{background:var(--ig-accent-hover,#b0cbee)!important;box-shadow:0 0 12px rgba(var(--ig-accent-rgb),.3)}
-    #blxstncord-panel .fc-btn:active{background:var(--ig-accent-active,#8aa8ce)!important}
-    #blxstncord-panel .fc-btn.sec{background:var(--ig-input)!important;color:var(--ig-feature)!important;box-shadow:inset 0 0 0 1px var(--ig-input-border)}
-    #blxstncord-panel .fc-btn.sec:hover{background:var(--ig-input-hover)!important;color:var(--ig-bright)!important;box-shadow:inset 0 0 0 1px var(--ig-hover-border)}
-    #blxstncord-panel .fc-btn:disabled{opacity:.45}
-    #blxstncord-panel .fc-btn svg{width:13px;height:13px}
-    #blxstncord-panel .fc-btn.danger{background:var(--ig-danger)!important;color:#140b0b!important}
-    #blxstncord-panel .fc-toolbar{gap:7px}
-    #blxstncord-panel .fc-path{margin:10px 0 12px;font:11px var(--ig-font);color:var(--ig-subtle)}
-    #blxstncord-panel .fc-path svg{width:12px;height:12px}
+    #skycord-panel .fc-btn:hover{background:var(--ig-accent-hover,#b0cbee)!important;box-shadow:0 0 12px rgba(var(--ig-accent-rgb),.3)}
+    #skycord-panel .fc-btn:active{background:var(--ig-accent-active,#8aa8ce)!important}
+    #skycord-panel .fc-btn.sec{background:var(--ig-input)!important;color:var(--ig-feature)!important;box-shadow:inset 0 0 0 1px var(--ig-input-border)}
+    #skycord-panel .fc-btn.sec:hover{background:var(--ig-input-hover)!important;color:var(--ig-bright)!important;box-shadow:inset 0 0 0 1px var(--ig-hover-border)}
+    #skycord-panel .fc-btn:disabled{opacity:.45}
+    #skycord-panel .fc-btn svg{width:13px;height:13px}
+    #skycord-panel .fc-btn.danger{background:var(--ig-danger)!important;color:#140b0b!important}
+    #skycord-panel .fc-toolbar{gap:7px}
+    #skycord-panel .fc-path{margin:10px 0 12px;font:11px var(--ig-font);color:var(--ig-subtle)}
+    #skycord-panel .fc-path svg{width:12px;height:12px}
 
     /* toggle = celestial checkbox (square, accent fill, check mark, glow) */
-    #blxstncord-panel .fc-switch{width:16px!important;height:16px!important;border-radius:calc(var(--ig-r-s) - 1px)!important;background:var(--ig-input)!important;
+    #skycord-panel .fc-switch{width:16px!important;height:16px!important;border-radius:calc(var(--ig-r-s) - 1px)!important;background:var(--ig-input)!important;
         box-shadow:inset 0 0 0 1px var(--ig-input-border);transition:background .15s,box-shadow .15s}
-    #blxstncord-panel .fc-switch:hover{background:var(--ig-input-hover)!important;box-shadow:inset 0 0 0 1px var(--ig-hover-border)}
-    #blxstncord-panel .fc-switch.on{background:var(--ig-accent)!important;box-shadow:inset 0 0 0 1px var(--ig-accent),0 0 8px rgba(var(--ig-accent-rgb),.35);animation:ig-pop .25s ease}
-    #blxstncord-panel .fc-switch.on:hover{background:var(--ig-accent-hover,#b0cbee)!important}
-    #blxstncord-panel .fc-knob{all:unset;position:absolute;left:4px;top:1px;width:5px;height:9px;border:solid #0c0c0c;border-width:0 2px 2px 0;transform:rotate(45deg) scale(0);
+    #skycord-panel .fc-switch:hover{background:var(--ig-input-hover)!important;box-shadow:inset 0 0 0 1px var(--ig-hover-border)}
+    #skycord-panel .fc-switch.on{background:var(--ig-accent)!important;box-shadow:inset 0 0 0 1px var(--ig-accent),0 0 8px rgba(var(--ig-accent-rgb),.35);animation:ig-pop .25s ease}
+    #skycord-panel .fc-switch.on:hover{background:var(--ig-accent-hover,#b0cbee)!important}
+    #skycord-panel .fc-knob{all:unset;position:absolute;left:4px;top:1px;width:5px;height:9px;border:solid #0c0c0c;border-width:0 2px 2px 0;transform:rotate(45deg) scale(0);
         transition:transform .15s cubic-bezier(.3,1.6,.5,1)}
-    #blxstncord-panel .fc-switch.on .fc-knob{transform:rotate(45deg) scale(1);left:5px!important}
+    #skycord-panel .fc-switch.on .fc-knob{transform:rotate(45deg) scale(1);left:5px!important}
     @keyframes ig-pop{50%{transform:scale(1.18)}}
 
     /* plugin rows */
-    #blxstncord-panel .fc-list{margin-top:4px;border:0!important;background:none!important;border-radius:0;display:flex;flex-direction:column;gap:4px;overflow:visible}
-    #blxstncord-panel .fc-item{padding:9px 10px 8px!important;border:1px solid transparent!important;border-radius:var(--ig-r);background:none;transition:background .15s,border-color .15s;content-visibility:auto;contain-intrinsic-size:auto 66px;contain:layout style}
-    #blxstncord-panel .fc-item.open{content-visibility:visible}
-    #blxstncord-panel .fc-item:hover{background:rgba(24,24,24,.6)!important;border-color:rgba(38,38,38,.6)!important}
-    #blxstncord-panel .fc-item.open{background:rgba(250,250,250,.03)!important;border-color:var(--ig-child-border)!important}
-    #blxstncord-panel .fc-head{align-items:center;gap:10px}
-    #blxstncord-panel .fc-tile{width:26px!important;height:26px!important;border-radius:var(--ig-r)!important;font-size:10.5px!important;font-weight:700!important;transform:none!important;
+    #skycord-panel .fc-list{margin-top:4px;border:0!important;background:none!important;border-radius:0;display:flex;flex-direction:column;gap:4px;overflow:visible}
+    #skycord-panel .fc-item{padding:9px 10px 8px!important;border:1px solid transparent!important;border-radius:var(--ig-r);background:none;transition:background .15s,border-color .15s;content-visibility:auto;contain-intrinsic-size:auto 66px;contain:layout style}
+    #skycord-panel .fc-item.open{content-visibility:visible}
+    #skycord-panel .fc-item:hover{background:rgba(24,24,24,.6)!important;border-color:rgba(38,38,38,.6)!important}
+    #skycord-panel .fc-item.open{background:rgba(250,250,250,.03)!important;border-color:var(--ig-child-border)!important}
+    #skycord-panel .fc-head{align-items:center;gap:10px}
+    #skycord-panel .fc-tile{width:26px!important;height:26px!important;border-radius:var(--ig-r)!important;font-size:10.5px!important;font-weight:700!important;transform:none!important;
         background:var(--ig-input)!important;color:hsl(var(--h,215) 60% 78%)!important;box-shadow:inset 0 0 0 1px var(--ig-input-border)}
-    #blxstncord-panel .fc-tile.bad{color:var(--ig-danger)!important}
-    #blxstncord-panel .fc-line{min-height:0;gap:2px 8px}
-    #blxstncord-panel .fc-name{font-size:12.5px!important;font-weight:600!important;color:var(--ig-bright)!important}
-    #blxstncord-panel .fc-ver{font-size:10.5px;color:var(--ig-subtle)}
-    #blxstncord-panel .fc-desc{font-size:11.5px!important;color:var(--ig-secondary)!important;margin-top:1px}
-    #blxstncord-panel .fc-status{font-size:10.5px;font-weight:600;color:var(--ig-subtle)}
-    #blxstncord-panel .fc-status i{width:6px;height:6px;border-radius:2px;background:var(--ig-subtle);animation:none!important;box-shadow:none!important}
-    #blxstncord-panel .fc-status.ok{color:var(--ig-success)} #blxstncord-panel .fc-status.ok i{background:var(--ig-success);box-shadow:0 0 6px rgba(128,208,156,.6)!important}
-    #blxstncord-panel .fc-status.wait{color:var(--ig-caution)} #blxstncord-panel .fc-status.wait i{background:var(--ig-caution)}
-    #blxstncord-panel .fc-status.bad{color:var(--ig-danger)} #blxstncord-panel .fc-status.bad i{background:var(--ig-danger)}
-    #blxstncord-panel .fc-foot{margin:6px 0 0 36px;font-size:10.5px;color:var(--ig-subtle);gap:4px 12px}
-    #blxstncord-panel .fc-foot code{font:10.5px var(--ig-font);background:var(--ig-input);color:var(--ig-secondary);border-radius:var(--ig-r-s);padding:1px 5px}
-    #blxstncord-panel .fc-morebtn{font-size:11px;color:var(--ig-feature2);border-radius:var(--ig-r-s)}
-    #blxstncord-panel .fc-morebtn:hover{background:var(--ig-input);color:var(--ig-bright)}
-    #blxstncord-panel .fc-morebtn svg{width:15px;height:15px}
-    #blxstncord-panel .fc-optwrap{margin-left:36px}
-    #blxstncord-panel .fc-opts{margin-top:8px;padding:2px 10px 8px;border-radius:var(--ig-r);background:#0b0b0b;border:1px solid var(--ig-child-border)}
-    #blxstncord-panel .fc-row{padding:7px 0;gap:12px;border-bottom:1px solid var(--ig-child-border);color:var(--ig-feature);font-size:12px}
-    #blxstncord-panel .fc-note{font-size:11px;color:var(--ig-secondary)}
-    #blxstncord-panel .fc-chip{border-radius:var(--ig-r-s);padding:3px 9px;font-size:11px;background:var(--ig-input);border-color:var(--ig-input-border);color:var(--ig-feature2)}
-    #blxstncord-panel .fc-chip.on{background:rgba(var(--ig-accent-rgb),.14);border-color:rgba(var(--ig-accent-rgb),.5);color:var(--ig-accent)}
-    #blxstncord-panel .fc-empty{color:var(--ig-subtle)}
+    #skycord-panel .fc-tile.bad{color:var(--ig-danger)!important}
+    #skycord-panel .fc-line{min-height:0;gap:2px 8px}
+    #skycord-panel .fc-name{font-size:12.5px!important;font-weight:600!important;color:var(--ig-bright)!important}
+    #skycord-panel .fc-ver{font-size:10.5px;color:var(--ig-subtle)}
+    #skycord-panel .fc-desc{font-size:11.5px!important;color:var(--ig-secondary)!important;margin-top:1px}
+    #skycord-panel .fc-status{font-size:10.5px;font-weight:600;color:var(--ig-subtle)}
+    #skycord-panel .fc-status i{width:6px;height:6px;border-radius:2px;background:var(--ig-subtle);animation:none!important;box-shadow:none!important}
+    #skycord-panel .fc-status.ok{color:var(--ig-success)} #skycord-panel .fc-status.ok i{background:var(--ig-success);box-shadow:0 0 6px rgba(128,208,156,.6)!important}
+    #skycord-panel .fc-status.wait{color:var(--ig-caution)} #skycord-panel .fc-status.wait i{background:var(--ig-caution)}
+    #skycord-panel .fc-status.bad{color:var(--ig-danger)} #skycord-panel .fc-status.bad i{background:var(--ig-danger)}
+    #skycord-panel .fc-foot{margin:6px 0 0 36px;font-size:10.5px;color:var(--ig-subtle);gap:4px 12px}
+    #skycord-panel .fc-foot code{font:10.5px var(--ig-font);background:var(--ig-input);color:var(--ig-secondary);border-radius:var(--ig-r-s);padding:1px 5px}
+    #skycord-panel .fc-morebtn{font-size:11px;color:var(--ig-feature2);border-radius:var(--ig-r-s)}
+    #skycord-panel .fc-morebtn:hover{background:var(--ig-input);color:var(--ig-bright)}
+    #skycord-panel .fc-morebtn svg{width:15px;height:15px}
+    #skycord-panel .fc-optwrap{margin-left:36px}
+    #skycord-panel .fc-opts{margin-top:8px;padding:2px 10px 8px;border-radius:var(--ig-r);background:#0b0b0b;border:1px solid var(--ig-child-border)}
+    #skycord-panel .fc-row{padding:7px 0;gap:12px;border-bottom:1px solid var(--ig-child-border);color:var(--ig-feature);font-size:12px}
+    #skycord-panel .fc-note{font-size:11px;color:var(--ig-secondary)}
+    #skycord-panel .fc-chip{border-radius:var(--ig-r-s);padding:3px 9px;font-size:11px;background:var(--ig-input);border-color:var(--ig-input-border);color:var(--ig-feature2)}
+    #skycord-panel .fc-chip.on{background:rgba(var(--ig-accent-rgb),.14);border-color:rgba(var(--ig-accent-rgb),.5);color:var(--ig-accent)}
+    #skycord-panel .fc-empty{color:var(--ig-subtle)}
 
     /* logs */
-    #blxstncord-panel .bl-cats{margin:4px 0 10px;gap:4px}
-    #blxstncord-panel .bl-cat-pill{height:26px;padding:0 10px;gap:7px;border-radius:var(--ig-r);font-size:11.5px;font-weight:500;transform:none!important;animation:none!important;
+    #skycord-panel .bl-cats{margin:4px 0 10px;gap:4px}
+    #skycord-panel .bl-cat-pill{height:26px;padding:0 10px;gap:7px;border-radius:var(--ig-r);font-size:11.5px;font-weight:500;transform:none!important;animation:none!important;
         background:transparent;border:1px solid transparent;color:var(--ig-feature2)}
-    #blxstncord-panel .bl-cat-pill svg{width:13px;height:13px}
-    #blxstncord-panel .bl-cat-pill:hover{background:rgba(24,24,24,.7);border-color:rgba(38,38,38,.7);color:var(--ig-feature)}
-    #blxstncord-panel .bl-cat-pill.active{background:rgba(var(--ig-accent-rgb),.14);border-color:transparent;color:var(--ig-accent)}
-    #blxstncord-panel .bl-cat-count{padding:0 5px;border-radius:var(--ig-r-s);font-size:10px;background:var(--ig-input);border:1px solid var(--ig-input-border);color:var(--ig-secondary)}
-    #blxstncord-panel .bl-cat-pill.active .bl-cat-count{background:rgba(var(--ig-accent-rgb),.12);border-color:transparent;color:var(--ig-accent)}
-    #blxstncord-panel .bl-srv-dd{position:relative;margin-left:auto;flex:none}
-    #blxstncord-panel .bl-srv-btn{display:inline-flex;align-items:center;gap:7px;height:26px;max-width:240px;padding:0 9px;border-radius:var(--ig-r);
+    #skycord-panel .bl-cat-pill svg{width:13px;height:13px}
+    #skycord-panel .bl-cat-pill:hover{background:rgba(24,24,24,.7);border-color:rgba(38,38,38,.7);color:var(--ig-feature)}
+    #skycord-panel .bl-cat-pill.active{background:rgba(var(--ig-accent-rgb),.14);border-color:transparent;color:var(--ig-accent)}
+    #skycord-panel .bl-cat-count{padding:0 5px;border-radius:var(--ig-r-s);font-size:10px;background:var(--ig-input);border:1px solid var(--ig-input-border);color:var(--ig-secondary)}
+    #skycord-panel .bl-cat-pill.active .bl-cat-count{background:rgba(var(--ig-accent-rgb),.12);border-color:transparent;color:var(--ig-accent)}
+    #skycord-panel .bl-srv-dd{position:relative;margin-left:auto;flex:none}
+    #skycord-panel .bl-srv-btn{display:inline-flex;align-items:center;gap:7px;height:26px;max-width:240px;padding:0 9px;border-radius:var(--ig-r);
         font:500 11.5px var(--ig-font);color:var(--ig-feature);background:var(--ig-input);border:1px solid var(--ig-input-border);cursor:pointer;
         transition:border-color .15s,background .15s,color .15s}
-    #blxstncord-panel .bl-srv-btn:hover,#blxstncord-panel .bl-srv-dd.open .bl-srv-btn{background:var(--ig-input-hover);border-color:var(--ig-hover-border);color:var(--ig-bright)}
-    #blxstncord-panel .bl-srv-dd.filtered .bl-srv-btn{border-color:rgba(var(--ig-accent-rgb),.45);background:rgba(var(--ig-accent-rgb),.12);color:var(--ig-accent)}
-    #blxstncord-panel .bl-srv-btn svg.bl-srv-chev{width:14px;height:14px;margin-left:2px;transition:transform .18s ease}
-    #blxstncord-panel .bl-srv-dd.open .bl-srv-btn svg.bl-srv-chev{transform:rotate(180deg)}
-    #blxstncord-panel .bl-srv-menu{position:absolute;top:calc(100% + 5px);right:0;z-index:30;min-width:235px;max-width:300px;max-height:270px;
+    #skycord-panel .bl-srv-btn:hover,#skycord-panel .bl-srv-dd.open .bl-srv-btn{background:var(--ig-input-hover);border-color:var(--ig-hover-border);color:var(--ig-bright)}
+    #skycord-panel .bl-srv-dd.filtered .bl-srv-btn{border-color:rgba(var(--ig-accent-rgb),.45);background:rgba(var(--ig-accent-rgb),.12);color:var(--ig-accent)}
+    #skycord-panel .bl-srv-btn svg.bl-srv-chev{width:14px;height:14px;margin-left:2px;transition:transform .18s ease}
+    #skycord-panel .bl-srv-dd.open .bl-srv-btn svg.bl-srv-chev{transform:rotate(180deg)}
+    #skycord-panel .bl-srv-menu{position:absolute;top:calc(100% + 5px);right:0;z-index:30;min-width:235px;max-width:300px;max-height:270px;
         overflow-y:auto;padding:5px;border-radius:var(--ig-r-p);background:var(--ig-popup);border:1px solid var(--ig-border);
         box-shadow:0 12px 32px rgba(0,0,0,.6);display:none;flex-direction:column;gap:2px;scrollbar-width:thin}
-    #blxstncord-panel .bl-srv-dd.open .bl-srv-menu{display:flex}
-    #blxstncord-panel .bl-srv-opt{display:flex;align-items:center;gap:8px;width:100%;height:26px;padding:0 8px;border-radius:var(--ig-r-s);
+    #skycord-panel .bl-srv-dd.open .bl-srv-menu{display:flex}
+    #skycord-panel .bl-srv-opt{display:flex;align-items:center;gap:8px;width:100%;height:26px;padding:0 8px;border-radius:var(--ig-r-s);
         font:500 11.5px var(--ig-font);color:var(--ig-feature);cursor:pointer;text-align:left;transition:background .12s,color .12s}
-    #blxstncord-panel .bl-srv-opt:hover{background:rgba(255,255,255,.06);color:var(--ig-bright)}
-    #blxstncord-panel .bl-srv-opt.active{background:rgba(var(--ig-accent-rgb),.15);color:var(--ig-accent)}
-    #blxstncord-panel .bl-srv-opt .bl-cat-count{margin-left:auto;flex:none}
-    #blxstncord-panel .bl-srv-opt.active .bl-cat-count{background:rgba(var(--ig-accent-rgb),.12);border-color:transparent;color:var(--ig-accent)}
-    #blxstncord-panel .bl-srv-ico{width:15px;height:15px;border-radius:4px;flex:none;object-fit:cover}
-    #blxstncord-panel .bl-srv-txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    #blxstncord-panel .bl-where.click{cursor:pointer;transition:border-color .15s,color .15s}
-    #blxstncord-panel .bl-where.click:hover{border-color:rgba(var(--ig-accent-rgb),.45);color:var(--ig-bright)}
-    #blxstncord-panel .bl-list{margin-top:8px;gap:4px;border:0;background:none;border-radius:0;overflow:visible}
-    #blxstncord-panel .bl-item{padding:9px 46px 9px 12px;gap:10px;border:1px solid var(--ig-child-border)!important;border-radius:var(--ig-r);
+    #skycord-panel .bl-srv-opt:hover{background:rgba(255,255,255,.06);color:var(--ig-bright)}
+    #skycord-panel .bl-srv-opt.active{background:rgba(var(--ig-accent-rgb),.15);color:var(--ig-accent)}
+    #skycord-panel .bl-srv-opt .bl-cat-count{margin-left:auto;flex:none}
+    #skycord-panel .bl-srv-opt.active .bl-cat-count{background:rgba(var(--ig-accent-rgb),.12);border-color:transparent;color:var(--ig-accent)}
+    #skycord-panel .bl-srv-ico{width:15px;height:15px;border-radius:4px;flex:none;object-fit:cover}
+    #skycord-panel .bl-srv-txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #skycord-panel .bl-where.click{cursor:pointer;transition:border-color .15s,color .15s}
+    #skycord-panel .bl-where.click:hover{border-color:rgba(var(--ig-accent-rgb),.45);color:var(--ig-bright)}
+    #skycord-panel .bl-list{margin-top:8px;gap:4px;border:0;background:none;border-radius:0;overflow:visible}
+    #skycord-panel .bl-item{padding:9px 46px 9px 12px;gap:10px;border:1px solid var(--ig-child-border)!important;border-radius:var(--ig-r);
         background:#0d0d0d;box-shadow:inset 2px 0 0 var(--ig-danger);content-visibility:auto;contain-intrinsic-size:auto 44px}
-    #blxstncord-panel .bl-item:hover{background:#121212;transform:none}
-    #blxstncord-panel .bl-av{width:28px;height:28px;border-radius:var(--ig-r);opacity:1}
-    #blxstncord-panel .bl-name{font-size:12px;font-weight:600;color:var(--ig-bright)}
-    #blxstncord-panel .bl-where,#blxstncord-panel .bl-cat-tag{font-size:10px;border-radius:var(--ig-r-s);padding:0 6px;background:var(--ig-input);border:1px solid var(--ig-input-border);color:var(--ig-secondary)}
-    #blxstncord-panel .bl-tag{border-radius:var(--ig-r-s);font-size:9.5px;background:rgba(232,128,128,.16);color:var(--ig-danger)}
-    #blxstncord-panel .bl-text{font-size:12px;color:var(--ig-feature)}
-    #blxstncord-panel .bl-time,#blxstncord-panel .bl-note{font-size:10.5px;color:var(--ig-subtle)}
-    #blxstncord-panel .bl-att a{color:var(--ig-accent)}
-    #blxstncord-panel .bl-x{top:8px;right:8px;width:26px;height:26px;border-radius:var(--ig-r)}
-    #blxstncord-panel .bl-x:hover{background:rgba(232,128,128,.16);color:var(--ig-danger);transform:none}
-    #blxstncord-panel .fc-empty-wrap{margin-top:10px;padding:36px 20px;border-radius:var(--ig-r-p);border:1px dashed var(--ig-input-border);background:#0d0d0d}
-    #blxstncord-panel .fc-empty-title{font-size:12.5px;color:var(--ig-title)}
-    #blxstncord-panel .fc-empty-desc{font-size:11.5px;color:var(--ig-secondary)}
+    #skycord-panel .bl-item:hover{background:#121212;transform:none}
+    #skycord-panel .bl-av{width:28px;height:28px;border-radius:var(--ig-r);opacity:1}
+    #skycord-panel .bl-name{font-size:12px;font-weight:600;color:var(--ig-bright)}
+    #skycord-panel .bl-where,#skycord-panel .bl-cat-tag{font-size:10px;border-radius:var(--ig-r-s);padding:0 6px;background:var(--ig-input);border:1px solid var(--ig-input-border);color:var(--ig-secondary)}
+    #skycord-panel .bl-tag{border-radius:var(--ig-r-s);font-size:9.5px;background:rgba(232,128,128,.16);color:var(--ig-danger)}
+    #skycord-panel .bl-text{font-size:12px;color:var(--ig-feature)}
+    #skycord-panel .bl-time,#skycord-panel .bl-note{font-size:10.5px;color:var(--ig-subtle)}
+    #skycord-panel .bl-att a{color:var(--ig-accent)}
+    #skycord-panel .bl-x{top:8px;right:8px;width:26px;height:26px;border-radius:var(--ig-r)}
+    #skycord-panel .bl-x:hover{background:rgba(232,128,128,.16);color:var(--ig-danger);transform:none}
+    #skycord-panel .fc-empty-wrap{margin-top:10px;padding:36px 20px;border-radius:var(--ig-r-p);border:1px dashed var(--ig-input-border);background:#0d0d0d}
+    #skycord-panel .fc-empty-title{font-size:12.5px;color:var(--ig-title)}
+    #skycord-panel .fc-empty-desc{font-size:11.5px;color:var(--ig-secondary)}
 
     /* themes */
-    #blxstncord-panel .bt-add{margin-top:2px;gap:7px}
-    #blxstncord-panel .bt-input{height:30px}
-    #blxstncord-panel .bt-bar{gap:7px;margin-top:7px}
-    #blxstncord-panel .bt-list{gap:4px;margin-top:12px}
-    #blxstncord-panel .bt-item{padding:9px 10px;gap:10px;border-radius:var(--ig-r);border:1px solid var(--ig-child-border);background:#0d0d0d}
-    #blxstncord-panel .bt-item:hover{border-color:var(--ig-input-border)}
-    #blxstncord-panel .bt-item.on{border-color:rgba(var(--ig-accent-rgb),.35);background:rgba(var(--ig-accent-rgb),.05);box-shadow:inset 2px 0 0 var(--ig-accent)}
-    #blxstncord-panel .bt-name{font-size:12.5px;font-weight:600;color:var(--ig-bright)}
-    #blxstncord-panel .bt-tag{font-size:9.5px;border-radius:var(--ig-r-s);background:var(--ig-input);color:var(--ig-secondary)}
-    #blxstncord-panel .bt-desc{font-size:11.5px;color:var(--ig-feature2)}
-    #blxstncord-panel .bt-sub{font-size:10.5px;color:var(--ig-subtle)}
-    #blxstncord-panel .bt-sm{height:24px!important;padding:0 9px!important;font-size:11px!important}
-    #blxstncord-panel .bt-del.armed{background:rgba(232,128,128,.18)!important;color:var(--ig-danger)!important;box-shadow:inset 0 0 0 1px rgba(232,128,128,.5)!important}
-    #blxstncord-panel .bt-status{font-size:11.5px}
-    #blxstncord-panel .bt-status.ok{color:var(--ig-success)} #blxstncord-panel .bt-status.err{color:var(--ig-danger)}
-    #blxstncord-panel .bt-empty{border-radius:var(--ig-r-p);border-color:var(--ig-input-border);background:#0d0d0d;font-size:11.5px}
+    #skycord-panel .bt-add{margin-top:2px;gap:7px}
+    #skycord-panel .bt-input{height:30px}
+    #skycord-panel .bt-bar{gap:7px;margin-top:7px}
+    #skycord-panel .bt-list{gap:4px;margin-top:12px}
+    #skycord-panel .bt-item{padding:9px 10px;gap:10px;border-radius:var(--ig-r);border:1px solid var(--ig-child-border);background:#0d0d0d}
+    #skycord-panel .bt-item:hover{border-color:var(--ig-input-border)}
+    #skycord-panel .bt-item.on{border-color:rgba(var(--ig-accent-rgb),.35);background:rgba(var(--ig-accent-rgb),.05);box-shadow:inset 2px 0 0 var(--ig-accent)}
+    #skycord-panel .bt-name{font-size:12.5px;font-weight:600;color:var(--ig-bright)}
+    #skycord-panel .bt-tag{font-size:9.5px;border-radius:var(--ig-r-s);background:var(--ig-input);color:var(--ig-secondary)}
+    #skycord-panel .bt-desc{font-size:11.5px;color:var(--ig-feature2)}
+    #skycord-panel .bt-sub{font-size:10.5px;color:var(--ig-subtle)}
+    #skycord-panel .bt-sm{height:24px!important;padding:0 9px!important;font-size:11px!important}
+    #skycord-panel .bt-del.armed{background:rgba(232,128,128,.18)!important;color:var(--ig-danger)!important;box-shadow:inset 0 0 0 1px rgba(232,128,128,.5)!important}
+    #skycord-panel .bt-status{font-size:11.5px}
+    #skycord-panel .bt-status.ok{color:var(--ig-success)} #skycord-panel .bt-status.err{color:var(--ig-danger)}
+    #skycord-panel .bt-empty{border-radius:var(--ig-r-p);border-color:var(--ig-input-border);background:#0d0d0d;font-size:11.5px}
 
     /* credits */
-    #blxstncord-panel .fc-hero{margin-top:2px;padding:30px 20px 26px!important;border-radius:var(--ig-r-p)!important;border:1px solid var(--ig-child-border)!important;
+    #skycord-panel .fc-hero{margin-top:2px;padding:30px 20px 26px!important;border-radius:var(--ig-r-p)!important;border:1px solid var(--ig-child-border)!important;
         background:radial-gradient(380px circle at var(--mx) var(--my),rgba(var(--ig-accent-rgb),.07),transparent 60%),#0d0d0d!important}
-    #blxstncord-panel .fc-parts{display:none}
-    #blxstncord-panel .fc-avatar{--s:84px!important;animation:none!important}
-    #blxstncord-panel .fc-avatar::before{inset:-3px;border-radius:calc(var(--ig-r-card) + 3px);background:conic-gradient(var(--ig-accent),var(--ig-pink),var(--ig-accent))}
-    #blxstncord-panel .fc-avatar::after{display:none}
-    #blxstncord-panel .fc-avatar img{border-radius:var(--ig-r-card);border:3px solid #0d0d0d}
-    #blxstncord-panel .fc-eyebrow{margin:16px 0 4px;font-size:10px;letter-spacing:.18em;color:var(--ig-subtle)}
-    #blxstncord-panel .fc-pname{font:800 26px var(--ig-font)!important;letter-spacing:.02em!important;filter:none!important;
+    #skycord-panel .fc-parts{display:none}
+    #skycord-panel .fc-avatar{--s:84px!important;animation:none!important}
+    #skycord-panel .fc-avatar::before{inset:-3px;border-radius:calc(var(--ig-r-card) + 3px);background:conic-gradient(var(--ig-accent),var(--ig-pink),var(--ig-accent))}
+    #skycord-panel .fc-avatar::after{display:none}
+    #skycord-panel .fc-avatar img{border-radius:var(--ig-r-card);border:3px solid #0d0d0d}
+    #skycord-panel .fc-eyebrow{margin:16px 0 4px;font-size:10px;letter-spacing:.18em;color:var(--ig-subtle)}
+    #skycord-panel .fc-pname{font:800 26px var(--ig-font)!important;letter-spacing:.02em!important;filter:none!important;
         background:linear-gradient(90deg,var(--ig-bright) 0,var(--ig-accent) 100px,var(--ig-pink) 200px,var(--ig-bright) 300px)!important;background-size:300px 100%!important;
         -webkit-background-clip:text!important;background-clip:text!important}
-    #blxstncord-panel .fc-role{font-size:11.5px;color:var(--ig-secondary);margin-top:4px}
-    #blxstncord-panel .fc-socials{gap:7px;margin-top:18px}
-    #blxstncord-panel .fc-social{min-width:200px;padding:6px 10px 6px 6px;gap:10px;border-radius:var(--ig-r);background:var(--ig-input);border:1px solid var(--ig-input-border);translate:none!important}
-    #blxstncord-panel .fc-social:hover{border-color:var(--ig-hover-border)!important;background:var(--ig-input-hover);box-shadow:none!important}
-    #blxstncord-panel .fc-sico{width:28px;height:28px;border-radius:var(--ig-r)}
-    #blxstncord-panel .fc-sico svg{width:15px;height:15px}
-    #blxstncord-panel .fc-social.dc .fc-sico{background:rgba(var(--ig-accent-rgb),.16);color:var(--ig-accent)}
-    #blxstncord-panel .fc-social.ig .fc-sico{background:rgba(242,169,188,.16);color:var(--ig-pink)}
-    #blxstncord-panel .fc-stxt b{font-size:12px;color:var(--ig-bright)}
-    #blxstncord-panel .fc-stxt small{font-size:10.5px;color:var(--ig-secondary)}
-    #blxstncord-panel .fc-project{margin:8px 0 4px;padding:10px 12px;gap:12px;border-radius:var(--ig-r-p);border:1px solid var(--ig-child-border);background:#0d0d0d}
-    #blxstncord-panel .fc-project .fc-logo{width:30px;height:30px;border-radius:var(--ig-r);background:rgba(var(--ig-accent-rgb),.14);color:var(--ig-accent);box-shadow:none}
-    #blxstncord-panel .fc-project .fc-logo svg{width:16px;height:16px}
-    #blxstncord-panel .fc-project b{font-size:12.5px;color:var(--ig-bright)}
-    #blxstncord-panel .fc-project span{font-size:11px}
-    #blxstncord-panel .fc-facts{padding:0}
-    #blxstncord-panel .fc-fact{padding:8px 2px;border-bottom:1px solid var(--ig-child-border);font-size:12px}
-    #blxstncord-panel .fc-fact dt{color:var(--ig-secondary)}
-    #blxstncord-panel .fc-fact dd{color:var(--ig-bright);font-weight:600}
-    #blxstncord-panel .fc-fact dd span{font:10.5px var(--ig-font);color:var(--ig-subtle)}
-    #blxstncord-panel .fc-fact .fc-btn{height:24px!important}
-    #blxstncord-panel .fc-fine{font-size:10.5px;color:var(--ig-subtle);margin:14px 2px 0}
+    #skycord-panel .fc-role{font-size:11.5px;color:var(--ig-secondary);margin-top:4px}
+    #skycord-panel .fc-socials{gap:7px;margin-top:18px}
+    #skycord-panel .fc-social{min-width:200px;padding:6px 10px 6px 6px;gap:10px;border-radius:var(--ig-r);background:var(--ig-input);border:1px solid var(--ig-input-border);translate:none!important}
+    #skycord-panel .fc-social:hover{border-color:var(--ig-hover-border)!important;background:var(--ig-input-hover);box-shadow:none!important}
+    #skycord-panel .fc-sico{width:28px;height:28px;border-radius:var(--ig-r)}
+    #skycord-panel .fc-sico svg{width:15px;height:15px}
+    #skycord-panel .fc-social.dc .fc-sico{background:rgba(var(--ig-accent-rgb),.16);color:var(--ig-accent)}
+    #skycord-panel .fc-social.ig .fc-sico{background:rgba(242,169,188,.16);color:var(--ig-pink)}
+    #skycord-panel .fc-stxt b{font-size:12px;color:var(--ig-bright)}
+    #skycord-panel .fc-stxt small{font-size:10.5px;color:var(--ig-secondary)}
+    #skycord-panel .fc-project{margin:8px 0 4px;padding:10px 12px;gap:12px;border-radius:var(--ig-r-p);border:1px solid var(--ig-child-border);background:#0d0d0d}
+    #skycord-panel .fc-project .fc-logo{width:30px;height:30px;border-radius:var(--ig-r);background:rgba(var(--ig-accent-rgb),.14);color:var(--ig-accent);box-shadow:none}
+    #skycord-panel .fc-project .fc-logo svg{width:16px;height:16px}
+    #skycord-panel .fc-project b{font-size:12.5px;color:var(--ig-bright)}
+    #skycord-panel .fc-project span{font-size:11px}
+    #skycord-panel .fc-facts{padding:0}
+    #skycord-panel .fc-fact{padding:8px 2px;border-bottom:1px solid var(--ig-child-border);font-size:12px}
+    #skycord-panel .fc-fact dt{color:var(--ig-secondary)}
+    #skycord-panel .fc-fact dd{color:var(--ig-bright);font-weight:600}
+    #skycord-panel .fc-fact dd span{font:10.5px var(--ig-font);color:var(--ig-subtle)}
+    #skycord-panel .fc-fact .fc-btn{height:24px!important}
+    #skycord-panel .fc-fine{font-size:10.5px;color:var(--ig-subtle);margin:14px 2px 0}
 
     /* plugin categories */
-    #blxstncord-panel .fc-cats{display:flex;flex-wrap:wrap;gap:4px;margin-top:9px}
-    #blxstncord-panel .fc-cat{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:var(--ig-r);font:500 11.5px var(--ig-font);
+    #skycord-panel .fc-cats{display:flex;flex-wrap:wrap;gap:4px;margin-top:9px}
+    #skycord-panel .fc-cat{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:var(--ig-r);font:500 11.5px var(--ig-font);
         color:var(--ig-feature2);border:1px solid transparent;transition:background .15s,color .15s}
-    #blxstncord-panel .fc-cat i{font-style:normal;font-size:10px;padding:0 5px;border-radius:var(--ig-r-s);background:var(--ig-input);color:var(--ig-subtle)}
-    #blxstncord-panel .fc-cat:hover{background:rgba(24,24,24,.7);border-color:rgba(38,38,38,.7);color:var(--ig-feature)}
-    #blxstncord-panel .fc-cat.on{background:rgba(var(--ig-accent-rgb),.14);color:var(--ig-accent)}
-    #blxstncord-panel .fc-cat.on i{background:rgba(var(--ig-accent-rgb),.12);color:var(--ig-accent)}
-    #blxstncord-panel .fc-group{display:flex;align-items:flex-end;justify-content:space-between;height:24px;padding:0 4px 4px 8px;margin-top:8px;
+    #skycord-panel .fc-cat i{font-style:normal;font-size:10px;padding:0 5px;border-radius:var(--ig-r-s);background:var(--ig-input);color:var(--ig-subtle)}
+    #skycord-panel .fc-cat:hover{background:rgba(24,24,24,.7);border-color:rgba(38,38,38,.7);color:var(--ig-feature)}
+    #skycord-panel .fc-cat.on{background:rgba(var(--ig-accent-rgb),.14);color:var(--ig-accent)}
+    #skycord-panel .fc-cat.on i{background:rgba(var(--ig-accent-rgb),.12);color:var(--ig-accent)}
+    #skycord-panel .fc-group{display:flex;align-items:flex-end;justify-content:space-between;height:24px;padding:0 4px 4px 8px;margin-top:8px;
         color:var(--ig-subtle);font-size:10.5px;font-weight:600;border-bottom:1px solid var(--ig-child-border)}
-    #blxstncord-panel .fc-group:first-child{margin-top:0}
-    #blxstncord-panel .fc-group em{font-style:normal;font-weight:500}
+    #skycord-panel .fc-group:first-child{margin-top:0}
+    #skycord-panel .fc-group em{font-style:normal;font-weight:500}
 
     /* banners */
-    #blxstncord-panel .fc-banner{display:flex;align-items:center;gap:10px;margin:0 0 10px;padding:7px 8px 7px 12px;border-radius:var(--ig-r);
+    #skycord-panel .fc-banner{display:flex;align-items:center;gap:10px;margin:0 0 10px;padding:7px 8px 7px 12px;border-radius:var(--ig-r);
         border:1px solid var(--ig-child-border);background:#0d0d0d;font-size:11.5px;color:var(--ig-feature)}
-    #blxstncord-panel .fc-banner b{flex:none;font-weight:700}
-    #blxstncord-panel .fc-banner span{flex:1;min-width:0;color:var(--ig-feature2)}
-    #blxstncord-panel .fc-banner .fc-btn{height:24px!important;padding:0 9px!important;font-size:11px!important;flex:none}
-    #blxstncord-panel .fc-banner.warn{box-shadow:inset 2px 0 0 var(--ig-caution)} #blxstncord-panel .fc-banner.warn b{color:var(--ig-caution)}
-    #blxstncord-panel .fc-banner.bad{box-shadow:inset 2px 0 0 var(--ig-danger)} #blxstncord-panel .fc-banner.bad b{color:var(--ig-danger)}
-    #blxstncord-panel .fc-banner.info{box-shadow:inset 2px 0 0 var(--ig-accent)} #blxstncord-panel .fc-banner.info b{color:var(--ig-accent)}
+    #skycord-panel .fc-banner b{flex:none;font-weight:700}
+    #skycord-panel .fc-banner span{flex:1;min-width:0;color:var(--ig-feature2)}
+    #skycord-panel .fc-banner .fc-btn{height:24px!important;padding:0 9px!important;font-size:11px!important;flex:none}
+    #skycord-panel .fc-banner.warn{box-shadow:inset 2px 0 0 var(--ig-caution)} #skycord-panel .fc-banner.warn b{color:var(--ig-caution)}
+    #skycord-panel .fc-banner.bad{box-shadow:inset 2px 0 0 var(--ig-danger)} #skycord-panel .fc-banner.bad b{color:var(--ig-danger)}
+    #skycord-panel .fc-banner.info{box-shadow:inset 2px 0 0 var(--ig-accent)} #skycord-panel .fc-banner.info b{color:var(--ig-accent)}
 
     /* status tab */
-    #blxstncord-panel .st-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:8px;margin-bottom:8px}
-    #blxstncord-panel .st-card{border:1px solid var(--ig-child-border);border-radius:var(--ig-r-p);background:#0d0d0d;min-width:0}
-    #blxstncord-panel .st-card>header{height:28px;display:flex;align-items:center;padding:0 10px;font-weight:600;color:var(--ig-title);
+    #skycord-panel .st-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:8px;margin-bottom:8px}
+    #skycord-panel .st-card{border:1px solid var(--ig-child-border);border-radius:var(--ig-r-p);background:#0d0d0d;min-width:0}
+    #skycord-panel .st-card>header{height:28px;display:flex;align-items:center;padding:0 10px;font-weight:600;color:var(--ig-title);
         background:rgba(250,250,250,.035);border-bottom:1px solid var(--ig-child-border);border-radius:var(--ig-r-p) var(--ig-r-p) 0 0}
-    #blxstncord-panel .st-body{padding:6px 10px 10px}
-    #blxstncord-panel .st-kv{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid var(--ig-child-border);font-size:11.5px}
-    #blxstncord-panel .st-kv span{color:var(--ig-secondary)}
-    #blxstncord-panel .st-kv b{font-weight:600;color:var(--ig-bright);text-align:right;word-break:break-all}
-    #blxstncord-panel .st-kv b.ok{color:var(--ig-success)} #blxstncord-panel .st-kv b.bad{color:var(--ig-danger)} #blxstncord-panel .st-kv b.warn{color:var(--ig-caution)}
-    #blxstncord-panel .st-list{display:flex;flex-direction:column;gap:3px;margin-top:6px}
-    #blxstncord-panel .st-plug{display:flex;align-items:center;gap:8px;font-size:11.5px;min-width:0}
-    #blxstncord-panel .st-plug span{flex:none;color:var(--ig-feature)}
-    #blxstncord-panel .st-plug em{flex:1;min-width:0;font-style:normal;color:var(--ig-subtle);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    #blxstncord-panel .st-none{margin-top:6px;font-size:11px;color:var(--ig-subtle)}
-    #blxstncord-panel .st-none.ok{color:var(--ig-success)} #blxstncord-panel .st-none.bad{color:var(--ig-danger)}
-    #blxstncord-panel .st-log{max-height:220px;overflow:auto;font-size:10.5px;line-height:1.5;margin-top:4px}
-    #blxstncord-panel .st-log div{display:flex;gap:10px;padding:2px 0;border-bottom:1px solid rgba(22,22,22,.7)}
-    #blxstncord-panel .st-log time{flex:none;color:var(--ig-subtle)}
-    #blxstncord-panel .st-log span{color:var(--ig-feature2);word-break:break-word}
-    #blxstncord-panel .st-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
-    #blxstncord-panel .st-sm{height:24px!important;padding:0 9px!important;font-size:11px!important}
-    #blxstncord-panel .ig-tab .ig-count:empty{display:none}
+    #skycord-panel .st-body{padding:6px 10px 10px}
+    #skycord-panel .st-kv{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid var(--ig-child-border);font-size:11.5px}
+    #skycord-panel .st-kv span{color:var(--ig-secondary)}
+    #skycord-panel .st-kv b{font-weight:600;color:var(--ig-bright);text-align:right;word-break:break-all}
+    #skycord-panel .st-kv b.ok{color:var(--ig-success)} #skycord-panel .st-kv b.bad{color:var(--ig-danger)} #skycord-panel .st-kv b.warn{color:var(--ig-caution)}
+    #skycord-panel .st-list{display:flex;flex-direction:column;gap:3px;margin-top:6px}
+    #skycord-panel .st-plug{display:flex;align-items:center;gap:8px;font-size:11.5px;min-width:0}
+    #skycord-panel .st-plug span{flex:none;color:var(--ig-feature)}
+    #skycord-panel .st-plug em{flex:1;min-width:0;font-style:normal;color:var(--ig-subtle);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #skycord-panel .st-none{margin-top:6px;font-size:11px;color:var(--ig-subtle)}
+    #skycord-panel .st-none.ok{color:var(--ig-success)} #skycord-panel .st-none.bad{color:var(--ig-danger)}
+    #skycord-panel .st-log{max-height:220px;overflow:auto;font-size:10.5px;line-height:1.5;margin-top:4px}
+    #skycord-panel .st-log div{display:flex;gap:10px;padding:2px 0;border-bottom:1px solid rgba(22,22,22,.7)}
+    #skycord-panel .st-log time{flex:none;color:var(--ig-subtle)}
+    #skycord-panel .st-log span{color:var(--ig-feature2);word-break:break-word}
+    #skycord-panel .st-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+    #skycord-panel .st-sm{height:24px!important;padding:0 9px!important;font-size:11px!important}
+    #skycord-panel .ig-tab .ig-count:empty{display:none}
 
     /* toasts + confirm dialog in the same style */
-    .beecord-toast{font-family:var(--ig-font)!important;font-size:12px!important;font-weight:500!important;border-radius:var(--ig-r-p)!important;
+    .skycord-toast{font-family:var(--ig-font)!important;font-size:12px!important;font-weight:500!important;border-radius:var(--ig-r-p)!important;
         border:1px solid var(--ig-border);box-shadow:0 2px 12px rgba(0,0,0,.4)!important;color:var(--ig-bright)!important}
     `;
 
@@ -1332,78 +1409,83 @@
         --ig-accent:#e86472;--ig-accent-rgb:232,100,114;--ig-accent-hover:#f27e8a;--ig-accent-active:#cf5260;
         --ig-pink:#f4a4be;--ig-danger:#f0757c;--ig-success:#67d691;--ig-caution:#f4ca6c;--ig-frost:#9bd0ff
     }
-    [data-bc-xmas="on"] #blxstncord-panel{--bc-inset:#080c12}
-    [data-bc-xmas="on"] #blxstncord-panel .ig-window{
+    [data-bc-xmas="on"] #skycord-panel{--bc-inset:#080c12}
+    [data-bc-xmas="on"] #skycord-panel .ig-window{
         background:radial-gradient(65% 45% at 12% 0%,rgba(232,100,114,.10),transparent 62%),
             radial-gradient(55% 45% at 92% 95%,rgba(103,214,145,.08),transparent 62%),
             radial-gradient(48% 36% at 55% 18%,rgba(155,208,255,.06),transparent 68%),var(--ig-bg);
         border-left-color:var(--ig-border)
     }
-    [data-bc-xmas="on"] #blxstncord-panel .ig-snow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
-    [data-bc-xmas="on"] #blxstncord-panel .ig-side{padding:26px 8px 8px;border-right-color:rgba(155,208,255,.11);background:linear-gradient(180deg,rgba(155,208,255,.025),transparent 28%)}
-    [data-bc-xmas="on"] #blxstncord-panel .ig-content{padding:24px 8px 8px 8px;scrollbar-color:#253447 transparent}
-    [data-bc-xmas="on"] #blxstncord-panel .ig-content>.fc-wrap{background:rgba(11,16,24,.88);border-color:rgba(155,208,255,.11);box-shadow:inset 0 1px 0 rgba(225,240,255,.05)}
-    [data-bc-xmas="on"] #blxstncord-panel .fc-close{top:29px!important;right:14px!important;z-index:4;background:rgba(19,27,39,.92);border-color:var(--ig-input-border)!important}
-    [data-bc-xmas="on"] #blxstncord-panel .fc-top{
+    [data-bc-xmas="on"] #skycord-panel .ig-snow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
+    [data-bc-xmas="on"] #skycord-panel .ig-side{padding:26px 8px 8px;border-right-color:rgba(155,208,255,.11);background:linear-gradient(180deg,rgba(155,208,255,.025),transparent 28%)}
+    [data-bc-xmas="on"] #skycord-panel .ig-content{padding:24px 8px 8px 8px;scrollbar-color:#253447 transparent}
+    [data-bc-xmas="on"] #skycord-panel .ig-content>.fc-wrap{background:rgba(11,16,24,.88);border-color:rgba(155,208,255,.11);box-shadow:inset 0 1px 0 rgba(225,240,255,.05)}
+    [data-bc-xmas="on"] #skycord-panel .fc-close{top:29px!important;right:14px!important;z-index:4;background:rgba(19,27,39,.92);border-color:var(--ig-input-border)!important}
+    [data-bc-xmas="on"] #skycord-panel .fc-top{
         background:linear-gradient(90deg,rgba(232,100,114,.10),rgba(103,214,145,.06) 52%,rgba(244,202,108,.09)),rgba(240,248,255,.025);
         border-bottom-color:rgba(155,208,255,.12)
     }
-    [data-bc-xmas="on"] #blxstncord-panel .ig-brand{position:relative;margin-bottom:14px}
-    [data-bc-xmas="on"] #blxstncord-panel .ig-brand i{background:var(--ig-accent);box-shadow:0 0 10px rgba(var(--ig-accent-rgb),.85),0 0 4px #f4ca6c}
-    [data-bc-xmas="on"] #blxstncord-panel .ig-xmas-hat{width:17px;height:14px;flex:none;margin:-5px -4px 0 -2px;filter:drop-shadow(0 1px 3px rgba(0,0,0,.45))}
-    [data-bc-xmas="on"] #blxstncord-panel .ig-tab:hover{background:rgba(19,27,39,.72);box-shadow:inset 0 0 0 1px rgba(155,208,255,.12)}
-    [data-bc-xmas="on"] #blxstncord-panel .ig-tab.on{background:rgba(var(--ig-accent-rgb),.15);box-shadow:inset 2px 0 0 var(--ig-accent),0 0 14px rgba(var(--ig-accent-rgb),.10)}
-    [data-bc-xmas="on"] #blxstncord-panel .ig-group{color:var(--ig-feature2)}
-    [data-bc-xmas="on"] #blxstncord-panel .fc-group{border-bottom-color:rgba(155,208,255,.12)}
-    [data-bc-xmas="on"] #blxstncord-panel .fc-group>span::before{content:"❄ ";color:var(--ig-frost);opacity:.65;font-size:10px}
-    [data-bc-xmas="on"] #blxstncord-panel .fc-item:hover{background:rgba(19,27,39,.65)!important;border-color:rgba(155,208,255,.16)!important}
-    [data-bc-xmas="on"] #blxstncord-panel .fc-item.open{background:rgba(232,100,114,.045)!important;border-color:rgba(var(--ig-accent-rgb),.28)!important}
-    [data-bc-xmas="on"] #blxstncord-panel .fc-opts{background:rgba(8,12,18,.92);border-color:rgba(155,208,255,.13)}
-    [data-bc-xmas="on"] #blxstncord-panel .fc-row{border-bottom-color:rgba(155,208,255,.09)}
-    [data-bc-xmas="on"] #blxstncord-panel .fc-input,[data-bc-xmas="on"] #blxstncord-panel .fc-select,[data-bc-xmas="on"] #blxstncord-panel .fc-textarea{background:var(--ig-input)!important;border-color:var(--ig-input-border)!important;color:var(--ig-bright)!important}
-    [data-bc-xmas="on"] #blxstncord-panel .fc-cat:hover,[data-bc-xmas="on"] #blxstncord-panel .bl-cat-pill:hover{background:rgba(19,27,39,.75);border-color:rgba(155,208,255,.16)}
-    [data-bc-xmas="on"] #blxstncord-panel .fc-cat.on,[data-bc-xmas="on"] #blxstncord-panel .bl-cat-pill.active{background:rgba(var(--ig-accent-rgb),.16);color:var(--ig-accent)}
-    [data-bc-xmas="on"] #blxstncord-panel .bl-srv-menu{background:rgba(12,18,27,.98);border-color:rgba(155,208,255,.16)}
-    [data-bc-xmas="on"] #blxstncord-panel .bl-srv-opt:hover{background:rgba(155,208,255,.08)}
-    [data-bc-xmas="on"] #blxstncord-panel .bl-item{background:rgba(13,18,27,.9);border-color:rgba(155,208,255,.1)!important;box-shadow:inset 2px 0 0 var(--ig-danger)}
-    [data-bc-xmas="on"] #blxstncord-panel .bl-item:hover{background:rgba(19,27,39,.95)}
-    [data-bc-xmas="on"] #blxstncord-panel .bt-item{background:rgba(13,18,27,.9);border-color:rgba(155,208,255,.11)}
-    [data-bc-xmas="on"] #blxstncord-panel .bt-item.on{background:rgba(var(--ig-accent-rgb),.07);border-color:rgba(var(--ig-accent-rgb),.36)}
-    [data-bc-xmas="on"] #blxstncord-panel .st-card,[data-bc-xmas="on"] #blxstncord-panel .fc-empty-wrap,[data-bc-xmas="on"] #blxstncord-panel .bt-empty,[data-bc-xmas="on"] #blxstncord-panel .fc-banner{
+    [data-bc-xmas="on"] #skycord-panel .ig-brand{position:relative;margin-bottom:14px}
+    [data-bc-xmas="on"] #skycord-panel .ig-brand i{background:var(--ig-accent);box-shadow:0 0 10px rgba(var(--ig-accent-rgb),.85),0 0 4px #f4ca6c}
+    [data-bc-xmas="on"] #skycord-panel .ig-xmas-hat{width:17px;height:14px;flex:none;margin:-5px -4px 0 -2px;filter:drop-shadow(0 1px 3px rgba(0,0,0,.45))}
+    [data-bc-xmas="on"] #skycord-panel .ig-tab:hover{background:rgba(19,27,39,.72);box-shadow:inset 0 0 0 1px rgba(155,208,255,.12)}
+    [data-bc-xmas="on"] #skycord-panel .ig-tab.on{background:rgba(var(--ig-accent-rgb),.15);box-shadow:inset 2px 0 0 var(--ig-accent),0 0 14px rgba(var(--ig-accent-rgb),.10)}
+    [data-bc-xmas="on"] #skycord-panel .ig-group{color:var(--ig-feature2)}
+    [data-bc-xmas="on"] #skycord-panel .fc-group{border-bottom-color:rgba(155,208,255,.12)}
+    [data-bc-xmas="on"] #skycord-panel .fc-group>span::before{content:"❄ ";color:var(--ig-frost);opacity:.65;font-size:10px}
+    [data-bc-xmas="on"] #skycord-panel .fc-item:hover{background:rgba(19,27,39,.65)!important;border-color:rgba(155,208,255,.16)!important}
+    [data-bc-xmas="on"] #skycord-panel .fc-item.open{background:rgba(232,100,114,.045)!important;border-color:rgba(var(--ig-accent-rgb),.28)!important}
+    [data-bc-xmas="on"] #skycord-panel .fc-opts{background:rgba(8,12,18,.92);border-color:rgba(155,208,255,.13)}
+    [data-bc-xmas="on"] #skycord-panel .fc-row{border-bottom-color:rgba(155,208,255,.09)}
+    [data-bc-xmas="on"] #skycord-panel .fc-input,[data-bc-xmas="on"] #skycord-panel .fc-select,[data-bc-xmas="on"] #skycord-panel .fc-textarea{background:var(--ig-input)!important;border-color:var(--ig-input-border)!important;color:var(--ig-bright)!important}
+    [data-bc-xmas="on"] #skycord-panel .fc-cat:hover,[data-bc-xmas="on"] #skycord-panel .bl-cat-pill:hover{background:rgba(19,27,39,.75);border-color:rgba(155,208,255,.16)}
+    [data-bc-xmas="on"] #skycord-panel .fc-cat.on,[data-bc-xmas="on"] #skycord-panel .bl-cat-pill.active{background:rgba(var(--ig-accent-rgb),.16);color:var(--ig-accent)}
+    [data-bc-xmas="on"] #skycord-panel .bl-srv-menu{background:rgba(12,18,27,.98);border-color:rgba(155,208,255,.16)}
+    [data-bc-xmas="on"] #skycord-panel .bl-srv-opt:hover{background:rgba(155,208,255,.08)}
+    [data-bc-xmas="on"] #skycord-panel .bl-item{background:rgba(13,18,27,.9);border-color:rgba(155,208,255,.1)!important;box-shadow:inset 2px 0 0 var(--ig-danger)}
+    [data-bc-xmas="on"] #skycord-panel .bl-item:hover{background:rgba(19,27,39,.95)}
+    [data-bc-xmas="on"] #skycord-panel .bt-item{background:rgba(13,18,27,.9);border-color:rgba(155,208,255,.11)}
+    [data-bc-xmas="on"] #skycord-panel .bt-item.on{background:rgba(var(--ig-accent-rgb),.07);border-color:rgba(var(--ig-accent-rgb),.36)}
+    [data-bc-xmas="on"] #skycord-panel .st-card,[data-bc-xmas="on"] #skycord-panel .fc-empty-wrap,[data-bc-xmas="on"] #skycord-panel .bt-empty,[data-bc-xmas="on"] #skycord-panel .fc-banner{
         background:rgba(13,18,27,.88);border-color:rgba(155,208,255,.11);box-shadow:inset 0 1px 0 rgba(225,240,255,.04)
     }
-    [data-bc-xmas="on"] #blxstncord-panel .st-card>header{
+    [data-bc-xmas="on"] #skycord-panel .st-card>header{
         background:linear-gradient(90deg,rgba(232,100,114,.08),rgba(103,214,145,.05) 55%,rgba(244,202,108,.07)),rgba(255,255,255,.02);
         border-bottom-color:rgba(155,208,255,.11)
     }
-    [data-bc-xmas="on"] #blxstncord-panel .st-kv{border-bottom-color:rgba(155,208,255,.08)}
-    [data-bc-xmas="on"] #blxstncord-panel .fc-hero{
+    [data-bc-xmas="on"] #skycord-panel .st-kv{border-bottom-color:rgba(155,208,255,.08)}
+    [data-bc-xmas="on"] #skycord-panel .fc-hero{
         background:radial-gradient(380px circle at var(--mx) var(--my),rgba(244,202,108,.09),transparent 60%),
             radial-gradient(70% 100% at 10% 0%,rgba(232,100,114,.14),transparent 62%),
             radial-gradient(70% 100% at 90% 100%,rgba(103,214,145,.11),transparent 62%),#0c111a!important;
         border-color:rgba(155,208,255,.14)!important
     }
-    [data-bc-xmas="on"] #blxstncord-panel .fc-parts{display:block!important}
-    [data-bc-xmas="on"] #blxstncord-panel .fc-parts i{background:radial-gradient(circle,#fff,rgba(244,202,108,.55) 70%,transparent);box-shadow:0 0 6px rgba(244,202,108,.4)}
-    [data-bc-xmas="on"] #blxstncord-panel .fc-avatar::before{background:conic-gradient(#e86472,#f4ca6c,#67d691,#9bd0ff,#e86472)}
-    [data-bc-xmas="on"] #blxstncord-panel .fc-avatar img{border-color:#0c111a}
-    [data-bc-xmas="on"] #blxstncord-panel .fc-pname{
+    [data-bc-xmas="on"] #skycord-panel .fc-parts{display:block!important}
+    [data-bc-xmas="on"] #skycord-panel .fc-parts i{background:radial-gradient(circle,#fff,rgba(244,202,108,.55) 70%,transparent);box-shadow:0 0 6px rgba(244,202,108,.4)}
+    [data-bc-xmas="on"] #skycord-panel .fc-avatar::before{background:conic-gradient(#e86472,#f4ca6c,#67d691,#9bd0ff,#e86472)}
+    [data-bc-xmas="on"] #skycord-panel .fc-avatar img{border-color:#0c111a}
+    [data-bc-xmas="on"] #skycord-panel .fc-pname{
         background:linear-gradient(90deg,var(--ig-bright) 0,#e86472 95px,#f4ca6c 180px,#67d691 245px,var(--ig-bright) 300px)!important;
         background-size:300px 100%!important;-webkit-background-clip:text!important;background-clip:text!important
     }
-    [data-bc-xmas="on"] #blxstncord-panel .fc-project{background:rgba(13,18,27,.88);border-color:rgba(155,208,255,.11)}
-    [data-bc-xmas="on"] #blxstncord-panel .fc-fact{border-bottom-color:rgba(155,208,255,.09)}
-    [data-bc-xmas="on"] #blxstncord-panel .fc-btn{color:#160a0c!important}
-    [data-bc-xmas="on"] #blxstncord-panel .fc-switch.on .fc-knob{border-color:#160a0c}
-    [data-bc-xmas="on"] #blxstncord-panel .ig-user{margin-top:0;border-color:rgba(155,208,255,.14);border-top-color:rgba(225,242,255,.28);background:rgba(13,18,27,.92);box-shadow:inset 0 1px 0 rgba(235,246,255,.12)}
+    [data-bc-xmas="on"] #skycord-panel .fc-project{background:rgba(13,18,27,.88);border-color:rgba(155,208,255,.11)}
+    [data-bc-xmas="on"] #skycord-panel .fc-fact{border-bottom-color:rgba(155,208,255,.09)}
+    [data-bc-xmas="on"] #skycord-panel .fc-btn{color:#160a0c!important}
+    [data-bc-xmas="on"] #skycord-panel .fc-switch.on .fc-knob{border-color:#160a0c}
+    [data-bc-xmas="on"] #skycord-panel .ig-user{margin-top:0;border-color:rgba(155,208,255,.14);border-top-color:rgba(225,242,255,.28);background:rgba(13,18,27,.92);box-shadow:inset 0 1px 0 rgba(235,246,255,.12)}
 
     /* Christmas string lights along top edge (both inside the panel and across Discord's top frame) */
-    #blxstncord-panel .ig-xmas-lights,#bc-global-lights{position:absolute;top:0;left:0;right:0;height:24px;pointer-events:none;z-index:3;overflow:hidden}
+    #skycord-panel .ig-xmas-lights,#bc-global-lights{position:absolute;top:0;left:0;right:0;height:24px;pointer-events:none;z-index:3;overflow:hidden}
     #bc-global-lights{position:fixed;top:0;left:72px;right:148px;height:22px;z-index:9991;contain:strict}
     #bc-global-snow,#bc-hover-snow{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:9990;display:block;contain:strict}
     #bc-hover-snow{z-index:9992}
-    #bc-home-cloud{width:32px;height:24px;display:block;pointer-events:none;object-fit:contain;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}
-    [data-list-item-id="guildsnav___home"],[data-list-item-id="guildsnav___home"]:hover,[data-list-item-id="guildsnav___home"] [class*="childWrapper"],[data-list-item-id="guildsnav___home"]:hover [class*="childWrapper"],[data-list-item-id="guildsnav___home"] [class*="wrapper"],[class*="listItem_"]:has([data-list-item-id="guildsnav___home"]) [class*="childWrapper"]{background:transparent!important;background-color:transparent!important;box-shadow:none!important}
+    #bc-home-cloud{width:32px;height:24px;display:block;pointer-events:none;object-fit:contain;filter:drop-shadow(0 1px 3px rgba(0,0,0,.45));transition:filter .18s ease,transform .16s cubic-bezier(.22,1,.36,1)}
+    #bc-title-cloud{width:19px;height:14px;display:block;flex:none;pointer-events:none;object-fit:contain;filter:drop-shadow(0 0 6px color-mix(in srgb,var(--bc-user-accent,var(--brand-500,#9dbfea)) 40%,transparent))}
+    nav[class*="guilds_"] [class*="listItem_"]:has([data-list-item-id="guildsnav___home"]) > [class*="wrapper_"][class*="overlay_"],nav[class*="guilds_"] [class*="listItem_"]:has([data-list-item-id="guildsnav___home"]) > [class*="pill_"],nav[class*="guilds_"] [class*="listItem_"]:has([data-list-item-id="guildsnav___home"]) [class*="pill_"] span{display:none!important}
+    nav[class*="guilds_"] [class*="listItem_"]:has([data-list-item-id="guildsnav___home"]):hover #bc-home-cloud{transform:scale(1.06);filter:drop-shadow(0 0 8px rgba(255,255,255,.55)) drop-shadow(0 0 14px color-mix(in srgb,var(--bc-user-accent,var(--brand-500,#9dbfea)) 60%,transparent))}
+    [data-list-item-id="guildsnav___home"][class*="selected_"] #bc-home-cloud,nav[class*="guilds_"] [class*="listItem_"]:has([data-list-item-id="guildsnav___home"] [class*="selected_"]) #bc-home-cloud{filter:drop-shadow(0 0 10px rgba(255,255,255,.72)) drop-shadow(0 0 20px color-mix(in srgb,var(--bc-user-accent,var(--brand-500,#9dbfea)) 82%,transparent))}
+    [data-list-item-id="guildsnav___home"]:active #bc-home-cloud,nav[class*="guilds_"] [class*="listItem_"]:has([data-list-item-id="guildsnav___home"]):active #bc-home-cloud{transform:scale(.95);filter:drop-shadow(0 0 14px rgba(255,255,255,.95)) drop-shadow(0 0 26px var(--bc-user-accent,var(--brand-500,#9dbfea)))!important}
+    [data-list-item-id="guildsnav___home"],[data-list-item-id="guildsnav___home"]:hover,[data-list-item-id="guildsnav___home"] [class*="childWrapper"],[data-list-item-id="guildsnav___home"]:hover [class*="childWrapper"],[data-list-item-id="guildsnav___home"] [class*="wrapper"],nav[class*="guilds_"] [class*="listItem_"]:has([data-list-item-id="guildsnav___home"]) [class*="childWrapper"]{background:transparent!important;background-color:transparent!important;box-shadow:none!important}
     #bc-home-santa-hat{position:absolute;top:2px;left:50%;margin-left:-3px;width:18px;height:15px;pointer-events:none;z-index:4;transform:rotate(15deg);filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}
     [data-bc-xmas="off"] #bc-global-lights,[data-bc-xmas="off"] #bc-global-snow,[data-bc-xmas="off"] #bc-hover-snow,[data-bc-xmas="off"] #bc-home-santa-hat{display:none!important}
     @keyframes bc-snow-gather{from{opacity:0;transform:scaleY(.15)}to{opacity:1;transform:scaleY(1)}}
@@ -1415,9 +1497,9 @@
         [data-bc-xmas="on"] [class*="invite_"],
         [data-bc-xmas="on"] .bc-poll-card,
         [data-bc-xmas="on"] [class*="searchBarComponent_"],
-        [data-bc-xmas="on"] #blxstncord-panel .fc-item,
-        [data-bc-xmas="on"] #blxstncord-panel .bt-item,
-        [data-bc-xmas="on"] #blxstncord-panel .st-card):not(.bdf-drop-combine){position:relative}
+        [data-bc-xmas="on"] #skycord-panel .fc-item,
+        [data-bc-xmas="on"] #skycord-panel .bt-item,
+        [data-bc-xmas="on"] #skycord-panel .st-card):not(.bdf-drop-combine){position:relative}
     :is([data-bc-xmas="on"] [class*="tile_"],
         [data-bc-xmas="on"] .bdf-folder-header,
         [data-bc-xmas="on"] [class*="channelTextArea_"] > [class*="scrollableContainer_"],
@@ -1428,9 +1510,9 @@
         [data-bc-xmas="on"] [class*="userPopoutOuter_"],
         [data-bc-xmas="on"] [class*="userProfileModalOuter_"],
         [data-bc-xmas="on"] [class*="accountProfilePopoutWrapper_"],
-        [data-bc-xmas="on"] #blxstncord-panel .fc-item,
-        [data-bc-xmas="on"] #blxstncord-panel .bt-item,
-        [data-bc-xmas="on"] #blxstncord-panel .st-card):not(.bdf-drop-combine):not(.bc-snow-shed)::after{
+        [data-bc-xmas="on"] #skycord-panel .fc-item,
+        [data-bc-xmas="on"] #skycord-panel .bt-item,
+        [data-bc-xmas="on"] #skycord-panel .st-card):not(.bdf-drop-combine):not(.bc-snow-shed)::after{
         content:"";position:absolute;top:0;left:8px;right:8px;height:3px;pointer-events:none;z-index:6;
         border-radius:3px 3px 2px 2px;transform-origin:top center;
         background-image:
@@ -1460,49 +1542,49 @@
         [data-bc-xmas="on"] [class*="userPopoutOuter_"],
         [data-bc-xmas="on"] [class*="userProfileModalOuter_"],
         [data-bc-xmas="on"] [class*="accountProfilePopoutWrapper_"],
-        [data-bc-xmas="on"] #blxstncord-panel .fc-item,
-        [data-bc-xmas="on"] #blxstncord-panel .bt-item,
-        [data-bc-xmas="on"] #blxstncord-panel .st-card):not(.bdf-drop-combine).bc-snow-shed::after{
+        [data-bc-xmas="on"] #skycord-panel .fc-item,
+        [data-bc-xmas="on"] #skycord-panel .bt-item,
+        [data-bc-xmas="on"] #skycord-panel .st-card):not(.bdf-drop-combine).bc-snow-shed::after{
         content:"";position:absolute;top:0;left:8px;right:8px;height:3px;pointer-events:none;z-index:6;
         opacity:0;transform:translateY(4px) scaleY(.35);
         background-image:linear-gradient(to bottom,rgba(225,241,255,.18),transparent);
         transition:opacity .26s ease-out,transform .26s ease-out
     }
     .bsp-anim-wrap .bsp-card::after{display:none!important}
-    #blxstncord-panel .ig-xmas-wire,#bc-global-lights .ig-xmas-wire{position:absolute;top:0;left:0;width:100%;height:18px;display:block}
-    #blxstncord-panel .ig-xmas-bulb,#bc-global-lights .ig-xmas-bulb{position:absolute;transform:translateX(-50%);width:7px;height:11px;display:flex;flex-direction:column;align-items:center}
+    #skycord-panel .ig-xmas-wire,#bc-global-lights .ig-xmas-wire{position:absolute;top:0;left:0;width:100%;height:18px;display:block}
+    #skycord-panel .ig-xmas-bulb,#bc-global-lights .ig-xmas-bulb{position:absolute;transform:translateX(-50%);width:7px;height:11px;display:flex;flex-direction:column;align-items:center}
     #bc-global-lights .ig-xmas-bulb{transform:translateX(-50%) scale(.88)}
-    #blxstncord-panel .ig-xmas-bulb::before,#bc-global-lights .ig-xmas-bulb::before{content:"";width:5px;height:3px;border-radius:1px 1px 0 0;background:#263241;border:1px solid rgba(255,255,255,.14);border-bottom:0;flex:none}
-    #blxstncord-panel .ig-xmas-bulb i{display:block;width:6px;height:8px;border-radius:3px 3px 4px 4px;background:var(--c,#ffd166);
+    #skycord-panel .ig-xmas-bulb::before,#bc-global-lights .ig-xmas-bulb::before{content:"";width:5px;height:3px;border-radius:1px 1px 0 0;background:#263241;border:1px solid rgba(255,255,255,.14);border-bottom:0;flex:none}
+    #skycord-panel .ig-xmas-bulb i{display:block;width:6px;height:8px;border-radius:3px 3px 4px 4px;background:var(--c,#ffd166);
         box-shadow:0 0 6px var(--c,#ffd166);will-change:opacity;
         animation:xmas-twinkle var(--d,2.8s) var(--dl,0s) ease-in-out infinite}
     #bc-global-lights .ig-xmas-bulb i{display:block;width:6px;height:8px;border-radius:3px 3px 4px 4px;background:var(--c,#ffd166);opacity:.9}
     @keyframes xmas-twinkle{0%,100%{opacity:.48}50%{opacity:1}}
 
     /* cute interactive sidebar reindeer peeking above the user card */
-    #blxstncord-panel .ig-reindeer-wrap{position:relative;margin-top:auto;display:flex;flex-direction:column;align-items:center;margin-bottom:-4px;z-index:2;user-select:none}
-    #blxstncord-panel .ig-reindeer{position:relative;display:flex;align-items:center;justify-content:center;width:104px;height:60px;cursor:pointer;
+    #skycord-panel .ig-reindeer-wrap{position:relative;margin-top:auto;display:flex;flex-direction:column;align-items:center;margin-bottom:-4px;z-index:2;user-select:none}
+    #skycord-panel .ig-reindeer{position:relative;display:flex;align-items:center;justify-content:center;width:104px;height:60px;cursor:pointer;
         transition:transform .24s cubic-bezier(.3,1.5,.5,1)}
-    #blxstncord-panel .ig-reindeer:hover{transform:translateY(-2px) rotate(-2deg)}
-    #blxstncord-panel .ig-reindeer:active{transform:translateY(0) scale(.96)}
-    #blxstncord-panel .ig-reindeer svg{width:96px;height:60px;overflow:visible}
-    #blxstncord-panel .ig-reindeer-eye{transform-box:fill-box;transform-origin:center;animation:xmas-blink 5.2s ease-in-out infinite}
-    #blxstncord-panel .ig-reindeer-nose{will-change:opacity;animation:xmas-nose 2.2s ease-in-out infinite}
-    #blxstncord-panel .ig-reindeer-say{position:absolute;top:-16px;left:50%;transform:translateX(-50%) translateY(4px);padding:2px 7px;border-radius:999px;
+    #skycord-panel .ig-reindeer:hover{transform:translateY(-2px) rotate(-2deg)}
+    #skycord-panel .ig-reindeer:active{transform:translateY(0) scale(.96)}
+    #skycord-panel .ig-reindeer svg{width:96px;height:60px;overflow:visible}
+    #skycord-panel .ig-reindeer-eye{transform-box:fill-box;transform-origin:center;animation:xmas-blink 5.2s ease-in-out infinite}
+    #skycord-panel .ig-reindeer-nose{will-change:opacity;animation:xmas-nose 2.2s ease-in-out infinite}
+    #skycord-panel .ig-reindeer-say{position:absolute;top:-16px;left:50%;transform:translateX(-50%) translateY(4px);padding:2px 7px;border-radius:999px;
         background:var(--ig-popup);border:1px solid rgba(232,100,114,.42);color:var(--ig-bright);font:600 9.5px var(--ig-font);white-space:nowrap;
         opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;box-shadow:0 4px 12px rgba(0,0,0,.45)}
-    #blxstncord-panel .ig-reindeer-wrap.say .ig-reindeer-say,#blxstncord-panel .ig-reindeer-wrap:hover .ig-reindeer-say{opacity:1;transform:translateX(-50%) translateY(0)}
-    #blxstncord-panel .ig-reindeer-puff{position:absolute;left:50%;top:22px;width:4px;height:4px;border-radius:50%;background:#eef6ff;pointer-events:none;
+    #skycord-panel .ig-reindeer-wrap.say .ig-reindeer-say,#skycord-panel .ig-reindeer-wrap:hover .ig-reindeer-say{opacity:1;transform:translateX(-50%) translateY(0)}
+    #skycord-panel .ig-reindeer-puff{position:absolute;left:50%;top:22px;width:4px;height:4px;border-radius:50%;background:#eef6ff;pointer-events:none;
         animation:xmas-puff .75s ease-out forwards}
     @keyframes xmas-blink{0%,92%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
     @keyframes xmas-nose{0%,100%{opacity:.78}50%{opacity:1}}
     @keyframes xmas-puff{from{opacity:.95;transform:translate(0,0) scale(1)}to{opacity:0;transform:translate(var(--px,12px),var(--py,-18px)) scale(.3)}}
 
     @media (prefers-reduced-motion:reduce){
-        :root:not([data-bc-motion="on"]) #blxstncord-panel .ig-xmas-bulb i,
+        :root:not([data-bc-motion="on"]) #skycord-panel .ig-xmas-bulb i,
         :root:not([data-bc-motion="on"]) #bc-global-lights .ig-xmas-bulb i,
-        :root:not([data-bc-motion="on"]) #blxstncord-panel .ig-reindeer-eye,
-        :root:not([data-bc-motion="on"]) #blxstncord-panel .ig-reindeer-nose{animation:none!important}
+        :root:not([data-bc-motion="on"]) #skycord-panel .ig-reindeer-eye,
+        :root:not([data-bc-motion="on"]) #skycord-panel .ig-reindeer-nose{animation:none!important}
     }
     `;
 
@@ -1711,8 +1793,8 @@
     function igWindow(content) {
         const xmas = isXmasOn();
         const brand = xmas
-            ? h("div", { class: "ig-brand" }, buildSantaHat(), h("i"), h("span", null, "Sky", h("b", null, "cord")))
-            : h("div", { class: "ig-brand" }, h("i"), h("span", null, "Sky", h("b", null, "cord")));
+            ? h("div", { class: "ig-brand" }, buildSantaHat(), h("img", { class: "ig-logo", src: HOME_CLOUD_PNG, alt: "" }), h("span", null, "Sky", h("b", null, "cord")))
+            : h("div", { class: "ig-brand" }, h("img", { class: "ig-logo", src: HOME_CLOUD_PNG, alt: "" }), h("span", null, "Sky", h("b", null, "cord")));
         const side = h("div", { class: "ig-side" }, brand);
         sidebarTabEls = new Map();
         let sec = null;
@@ -1892,9 +1974,62 @@
         else setTimeout(renderStatic, 0);
     }
 
-    const HOME_CLOUD_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAABgCAYAAADVenpJAAAFe0lEQVR42u2d+2scVRTH5y8ILCRCIAg1v5j84iM/dNVCUStSq5VkDVI1/mBLUVGj9KGiKUVaHyQtFR9tI4gKalVsfCCNtRRaS2utjzbWJ9r6aHzURov+AcdznTM62Z3pPjKzufee7xc+bJZNNjtnvrP3zr3nnhsQUaCIgrLjrQqCAAMgCDAAgAEADABgAO9pY3qYhUwfcx5zAVNiepnF8hwG8IQW5jrmaeYtZpKq6zfmAHNIHp9jroYB3GIp8xTzNWWj08xLzMUwgL10MSuYg5SfTokRlsAAdrGKmaLmaq8PTYPrJ/4yZjfNnv5mnnS5aXD55A8xf5AdMkZYBAM0hznMVrJPxozrmQ4YID8uZCbIbo3BAPn18g+TGxp1ZerZpSv/CLmlF2XkEQbIIInjILmpjTDAzDDj8s+T21oBAzTOEXJf5u5gHgxQP/PIH+1nFsAA9c3ijZN/ugYGqI3V5KdugAFq6/Uf89QAT8AA1SmRv/qSaYcB0jmHwkwcnzUEA6RzN/mvAzBAOptJh3phgErmU5iQqUFbYYBK+kiP9sAAlQySLnXCANMZVWaAK2CAkLPlcUyZAe6EAabzmTIDjMIA0zFLsD5XZIB3YYBKFigywPsaDNAmnZ1emQkbYV5mtjGvxNgmr9WS/XPCEwNM2JAzmNcbb5ETmkUun5kb2BF7vtyDNLHouLz6BjALIpYx7+QQrCnpJN7DbPLkG2Af00/h+sLuMpwygEnZfow53qTATZH/+or5lNklneOSXGAtthngEeavWQ7WSSWdxp8ozCd4lTJcdNLoH5rcttctCcyk5A++IJMs4wrM8CHzAIXrJJtqgDYpt2KbdsfaznHSo0k5H8VmGMCkMm23/KpYRzr1g/QTcjPAnJx691C2Ms3y+VkbYC65t0LnY8UmmKin1F21X7iN+RkXlnM6KWMyMzKAudXY6XggNH8TmH7BVY0aYJjC7FXfdFqZCU5Vq2SW9sJ+fIt6ox+Zc+sxQFeNJVVdkpk8ekaxCT5IGytIave3exiAndIz1qxjSXMJ5QYY8TgAW9AaVHYK4086LSq8COWj985kgOsVBMCsPDqq3AQrkwxQ8PS2r1xmbr2VuYv5VqkBzMDeteUGmKvk4L+JzaUXFY4LRHo4boCCJBlo0YAcfL9iA3wS3RGYQFyp7OB3yNT2d8r7ApdHBrhU2YGbQa77cEMQVioxBrgRsVCpXZEBRhQe/BTO/7+zhe3GAM8qPHgzTXyT4k5gpEcDyT/XpjcoTCLVrg2BkgGgpI7gAM4/PWgM8IXSgz+K80+bArSDqjUcIAaqtVZrJxAKdX8g6UKQTt2qdSAICnVzIJsaQTpVjNb4Q6QyXbwQyIDI74iHOr1GMhnUL7tfQ7p0R2SAXsSCNC4e7YoM0C61+35FXNTo7aS08LWIixrdkmSAhYiLCpkSdGclGQDz4zq0OW1lEAxAKhbGFNIMUJAE0cOIk7e6qJb6APMpmyLPEFlXI6Gl1gohHZ7WCdCq9Y0UiWpVmi9IHu5U2tpombhuKVAMkbM1hYszLRQ5aEFFcKh+/Sn9uUxKxY7BBM7poyxrBZumYIPCvf1clTlXPXmUiy/KPDLGCsjK+j9mWv/NZmwYsVyqUEJkRfXTNRQO5PXI7G7uBuiQNfZm5PAh0l2Td7a0l3mcqpSCbdauYWaE6V4KcwqQXUS5LmvfSHXuCdCsbeNMR3EPhdu6LaJw6PEXGIJmUs3L7NPwPf2/1ewlru0cWpQClAOyqdMqpi+BUuxxdSwIwym/MyiDHPuk4lX56/H3HpKh0CUp/3uZ7GraVwOllJ/XxcqulKp8njO9Z0S/tOUtsk9Tdx5bxtm4d3DE7RRWLltq6edLotOhz/qfAf4BvUydQr2ZNn0AAAAASUVORK5CYII=";
+    const HOME_CLOUD_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAABXCAYAAADMBU1cAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAABL0SURBVHhe7V0LzC1JUV4gKAhZIq8Yo4ZEXuEZTHxk1ajBR2KCIobHhg0oClEUFqJiQJI1rgaCiibrI5uQ+AhCkFUgoLyESCBA4K7rhqsL4i53lyxX4wLrffz/OWeqakz36Z7T8/VXPXPO/9/rhXsq+f4zXVVd3V3V09PT0zP/FVdcBmRmjxORq1X1D0TkPSp6QkVvF5HTIvpfqvolETklKreq6vu00xtE5JeWy+V39X3/ALS3p0uc+r6/r5n9kKr+oaqGoHb9jqSqt6vqX3Rd99Nm9iAsa0+XEJ09e/aRIvLrKvoZEkhrQtREZMQjNk6p6usXi8VjsOw9/T/Svffe+1BV/W1V/W8IWB3oIuAVL8EYzzb9QVUPVPWGg4OD78C67Okik4j8gqreNQQHA4vpGcCRAJHLMrMvi8hv9H1/P6zXni4wHRwcfLuqvrM4KzfB9oJeypkO8jy9hKFs048vl8unYh33dIGo67qni8qX0lm4GeobwZqUo2yqM2WZrDuCqp5bLuX5WNc9HTOJyC8H5w9n/RaweHmv+RGtQJc6jl4eDbquex3WeU/HRCLym8Ow652hmJ4DmqfRWRwMdVP9Y6z7no5IIvLqKvgDyKRtpEPkRwGWX6Tz3ULXdTdgG/a0I4nIi4qzqw7IVIAxYExW6jBeKUM56OU7RhF5LbZlT1vSarX6flVdJYeOgxAWb7zgbIMZwXdvDYu6lPzcYZeyvBrbtKeZZGaPUNUvjoJfBccPjGTZUToF5mVp5CV+GrEOF4vF47Fte5pBqvq26MQqGBD0Sj4DTJfZYXqMj+mE1Ak+gm3b0wR1i+4ZwXnxPp8FpsDo0oByxpvCRHmRjzJMJ+RZ4Wq1ehm2cU8O9X3/Dar62WrSNxWYKVkll3rdv5DT6/6cOoA8tePLZvZIbOueCK1Wq1dVwR/gzAXwOMIJYCN4NOil/SJvXFgiTxEZQnu6rnsjtnVPQGb2QBG5e+gAw/C+/o1nLASweQkgiPot3ZbM0xk6HddJ7fnfMLHFNu+pIDO7Jl37KydWDofjcqm3uexbYLhTQJskXZ3pVR3aI0G6m3kVtnlPBanqP2/O/tqJlIfAMxFRyOZ2lArZBgu8U3bqAP++f3zskJl9Z170Qee1HDsLLC/jRX4joF4e7EjQCcNIk5cIV6vVD2Db97Re8v2VOPxPOJMGAtNz4eUbneFbyNglpdBLnfv12PY9rYf/d0UHYcDB0aPr9hGRbQkN5vEizCFSB/gUtv2yp7D9WmW9tSs67KgB2Sm/c3dAzuRKryUrkNp3GHY0oQ8ua1oul08pHFQ7kzkVeThyAKpLC7Pj5ffu9z19R1Y8Lv4x9MFlTWb2Myn423WAxKdrAZinZSsiB5hMAt08HPEppZMn3g2s5KXog8uaRCyu/iFZn/b8Oc4cgMEF/XitR1n8JWc1otSfqgfLB8ehXeGlFfTBZU1m9t1hA4Wq/r6qvsXMPob7/KPjRgEgwWMBYoGTtKrIgLoM0JncSSR2uk0H+Bv0wZ6AzOyhZnZVWD0zsw+Y6tncEcKl1HNwxSs2jqyD7swFWN6S78m2ROoA78b2fl2TmT1suVw+qe/7H7bOfspEnmtmzzGz8M7dj5jZU8LTstYqWd8fPsrMrg2jwzAk5MfFZYASqkkbpkcywkNZqxOwtKOfOsD7sX1fV7RYLMIbuS9W1b9U1ZtF5J7ceI9E5Ktmepuq/p2ZvdLMntr3/X3QdiAz+3FTfW/OWwWNgQSjiZYeyCw+WW7oQQcws/dhm77m6fDw8FEi8muq+gkzi0u6SOE2aHiZI16HAwO11hQda3armV1vZk/E8gKZWdg4cmKTJ032MHhlGmWo15Kjjbn6BUI9zfQmbMvXLJnZ96nqm8PbMRhA6rQpXuGoTKbhHLN/6Pv+R7H8+Dq4SLg0nB+XG4Z8sjTrpZHnHQ+TPt8+W63M6xBpl9Mt8U1m1Teo6p+r2l+pasCNYak4nEgi8rzlcvm0vu+/Cdt8SZCZPVlVbyoDlR3hLroQZ80BlPH+cNeA9UmLSZ8IOqNXxlIw8qyfBWd2fYYzv1h3SLww0aznHcTGxKUQKbz8Gt6DFJOXXxIbTE+fPv0gVX2dqi6KSlaNbGJwpMOvsO5QuTyLV137077vH1LWLW0ne9NQL28Fz+sIjXqwjSS1jbpjTMLRK19JH9qjtgongJg838y+sWz7RaG0T//kpkKhtq3NG2MH0RU7Jmco8uTyTfWz4S4C6ylirxnqGIPBh+pqpNomcBHz6jsXw0YYB7lNsV2qt4nIS0+cOHF/bP8FIRF5uZnFz61gxbxr4XDMeAxMnyAtvGjsBDGM9gpS31cUzoo26zN2S8yu35bloL10Ga06aIIVfUFVbwmfsMH2Hyup6p+MnOlUevO7mwOmRghEfsSa6vVnWO9whlT1Rswsq85D2hj4czs7g6fvd7zcvNC+N5nZleiDI1G4D1fVt6YC6mf1o8rND96wDAv2Rh1ghp2sm6+XbIlVVX+n2QGmgHVE+aBHOsQctNqZZNXIBXmKTnDy2D5Wcd11191XVf92CH6jAiW2Gv5KO2gT0wNfxg93Ei/8prreiG3JbxlVjizL8sprYW4eppd55S8+o2j5hyC1/2y36H4WfbA1dV13YzAYrje0cMKbfB+v1SBMz8KovDgnTU54Q2hDXkns+/7B45dNSEeYLL8cnUj+rWw1dJA/lQZZHg1E5BqM6WwSkWtj8ItVuw1446szP1cUg57S1fUe87fsEKTOp8XK4rNDW3InsJVdNVqJREzYL+uR6162edT559rC41a6lQdQdIKfw9hO0mq1usrU4uwCDVcFBwdUvHG6GnbnNoTJGI8g1f2rfd/HT7nlTpAns6g/u05RTtrMwHRYMFl6Lhr1zu3suu4nMMYuhWVHVf3c4KTJijln7VygfUy3ZJgukO8OVPWfwlJxbt9XvtI/JHwaNsq8EWfCNs1H9Ecdn8jHvKyb5jeo68Dd05CQT4TDw8NHjyPtUNfp700Gfy4f0+iUhl7m0ftgor8ZijfDcHzQtB4Gfz60LY8CIvKrdBRwbDcR9ScCHUHajfpe3jk6HtKCgYjcHFZJMd4jWiwWj43Lu3mzRSxw5nWNVZLx8NizwdKTso2T85mRAv2fd9111wNzO+MO5PRxyXFe51JFy0KZ3wnWnX7mZYPkd9HSA1lqa/t9hK7r8v1+ZaAJpou8XTrALoCgFaNAfCevGAVeO+oAOCH1APaxXcMaQWWn7GBQFrukzEHIX5VTyIrf1NawYEIfq4ez/wnxAUvYhIlGU0F5OHZv9TA9V9aSg4MreUtWNN7UwhvHD87tNbNvDffL2OFHdzLlZA/rwcpjdWF6I95E8NEW2sO0p7fpBO8aRz5R13Xr2THJuDWmKu3psjQD02G8BJwLZBo+QTORv5KVbUKZh9HoMBF0NvdBn3qyAnhbHjdSrt9JeHrph3A2XKmq/+N2AMJjj0ZpHk+ndCIi8dm3ADbpsnGhLnwnUB6tUqBH+/Cs654VRwf83KxbpsOPv86oOIXBBtS/tDOy6fid8QiYH64wseekYZLPjFsFxXRjpo76U7LId86QwkHNuwliN7XvXBj6c7v7vv/m8OmWqVGgLGv9hI6Ux8p27I30PZ53PAcN/TTB17BBd+gAo8kf3lt6FWkUsjkbYNLD8jbtECT90T58PEabKZ0uA6OVMVX9gDvyoW1ElqEOppHnHU9hy3x4CchIl4HfjQ5It0R3lh1ghBkFNeHlZ4HaBVvYSG18a9kBzKxa94idC4Nb/nqTQ0RLp+Sx41gGD+Cgl+uLfKZbpNOJ8C/xjihsOszbcqtMzBjqtPRRjjyUpWP6uJXla8jH6/KbeYCI3FFupRKR9eUvjOxTbWA8lGPa45V8lGN6Bn9zWXLmIkU6xbozs0cP3+EdlDBj4tPhBBxRXiurazSzW8pa8jI/6FbXYy9PbrjoKix4FSPAE1RVqhOghVyHUZnY3jJNfMeAbcA0Q0tnkI0njsVd0TXhGvjGqcZPBh/BZIwHstBp6Po55i3TZY/39BNCZ4nXP7Nh+1TYVKqqpzc+mGhrOh62eBMdg/KjLtZpoq6juyymw2LiotaNfgifrRORt091AIbqDEeUlScOrI49tJzAUOmN6hmfcIrIK4sOEHY83Up9MKeuHr+Uow+2AWu/dxzT824T16OhvCeMAB+kjWdghh3EDsL0iUPyCFPtLm411OMBYPTKj7hHH2zU9IoZ5sV6Vti1fvlyGe1PnEgRxShXyRr8BtbtlZvDCPDJ0fDXaFS1gQPh8T209JkMAjIMtV6vR1ubR8Q3hQ9Shn8EGRbB0htHmw4wNfyiXTgeLyeTfDCC0lfLI2+tQ2f5TtlNFHppJPx86ADhMWHjc+wk7fGOA17DwjErE3nMQQmFow/DrW/4FL2Khn8fu6A2ch5iq+I1yl0DznRXb4Y95HmT9AZSzO8MHSC+SjUyzH6RV4Lx5si2wVw7qIfp1Hgk1Dk2kPJr1MvAQ2ct83vHOyC1+VToAB8aHFBWAgH8bXvcsWFm/VzermjZ8gIDQa3ylfyRnFzS8PLbihUD6IeYi8rnwgToLbEDtCrr8RmPVaxMg+yoHWnybqQFrCcD02E8D422u3qUB/MSpu/mrfOlk/6TV2in1w8doJWZGBmlGX8q74XGxSwrgM2jHJ8MbyrjmT3K63RuZpsg22YnWeoA7wiXgKtDYvLr3BFsaEKdRqAZD2Wow2wxHsvr8QDooKmNlmu075gmsa3+gFzXYt6Atkga25g6wPVhJ9Djt14KRaNYYKGTZdU9Ph4jD393xVT+OQ6MPO/srs+ujK0vT6zcKcT6e3XjKD5W+cz4dQ1V/UyrAwybGomMolH4bL2RzOloZGjzMDcYeKaMwJxb1YnkY2W3ymkhBtwrp1gzcOQBKdaL4XO1qvpHcVY4VIo43Dtu8Tx4DWC8ucD6eWUcBdSeE0iqW/BR3kpjW9BGKy9BivVHh6XQ8NGHNA/gowAa9Hpvpeccs/RctPK1ZNvCc+4csDyM5/EZr4WWn2vk5yHXDh0gPBARkVuqywAzVjoGC8b0nCHVKwNtleUyfeDRcoleE1P628oxzYDtnuKhr1AfkGJ8cP78+W8bOkAaBV4yuhuIWDuxWiZmBXg8r6JEP5ZD+DR/ZYcEfC6Y3aPKp3ijes+tO+iVvq10CTb/zfTNo+AHuvvuu8M7gaeqUWAKU4VjJaf0ESwf2phKI4I8Y44+5sU8xTHeQtKR6LhRtiWnUSfN/sMf9wMSy+XyhfUoMANYYErTzR1Ezwd33nhEmihjK2xGoLKMao/+bDRGtAyUs/SM4LaQ6++e/SVV+wOwQEzvym9hl0ZnHczr6Yz4pKOhDstP65hssfweWnVmYLqMVyDF9N7z588P2+IpLRaLx+Tv/6GRY4VT4Wq+QXQqO6iH6Tm8XC52BhpktDM+0+nzfcyPOjj/QTmzg794nJAXfkTkFzHelPJGUdoJsFBSIOVtgdGOXiLflN3QY7w5wHwt55Y+aPmjhUHfuVy07DIZ0Qtx7LrubRjnJnVdFxeH6BIuQWuy48qITXfeQHQrHqYBdHOmB09vGz4GaAudzZaxsT7dMh+x9huOPukkviXsgMIYT5KI/H01KWSNYPyy8ihDPeR5fMZD+UjH2WXM0JIhPF1sb1UfB1THGREKTE1OU/C/0B+sP5OzNfV9f//wkeLUCerLQcZERUc66BTMW26YRBsIZoflQ9mgM6NzIB/TCCwDf/MxfrU08cLxej1kpg8cpOCfmv1pGI/Cf/DI7w7SOQGiaMgaM5yMmNDLl5Th7WHm5MGWM6kjutWDFKJT2ULdVF61pau0lfM59t1L5gwUH8y8LUzoMZ47U/7a5qxOEOA1HPTcp3TMuShHHqJ0NKtH5G/KH+++dSaYzE7OP6QbbWqld0Fho4jPu8+cOfNwjOGRqeu6nxSR+G2dyY6wa+OcfPSygGl0vBfEzGN8hlIXf5kOkyM8Xe/dyAbydxHDvg4RuQ7jdqx05syZR4Rv7cWCvY7AhrCWQ9Cp5B9OVOsDgy4pi4E5vFUnL+8UmG2Sf3OrO7P+BOX/ExCRD69Wq+/FeF0wWq1W32Nm7xhqwDpCCxMO2hll52AAGV5vMT3K49kddcgJXcyHPIZCL7/YWfj830SWL8D4XDQys/APJP46f2kDKlc3xsHse3QMMDse2cHLQm2TBr2hf7GweQF1FPM+1kr1w+Ht3pMnT7a//Xex6Ny5c99iZi8ys5tU1l/i3NPxUfiHXKr6cRF5zXK55J96u1TonnvuuXK1Wv2giLxs/R+x9B9V9dMi8h8qeiosTgSEV5NU9Y7w0QYVCbw7EoIs60SeiJ5K+neG3ywv0qdUJeoUiGXF35Q/TGJ1bSeWLyJfDDzRUC+JurGcZCPcS2d7KvF1ssyLSHZzOVFWtC/Zi3X8gorcrqJ3JB9k+4Mvkr3Pi8i/quqHwsgqK/mtruuecXBwsNtizgT9Hz7Zj1Lem/xCAAAAAElFTkSuQmCC";
+    function ensureFavicon() {
+        if (SAFE_MODE) return;
+        try {
+            const head = document.head || document.documentElement;
+            if (!head) return;
+            const links = [...document.querySelectorAll('link[rel*="icon"]')];
+            if (!links.length) {
+                const l = document.createElement("link");
+                l.rel = "icon";
+                l.type = "image/png";
+                l.href = HOME_CLOUD_PNG;
+                head.append(l);
+            } else {
+                for (const l of links) {
+                    if (l.href !== HOME_CLOUD_PNG) { l.type = "image/png"; l.href = HOME_CLOUD_PNG; }
+                }
+            }
+        } catch { }
+    }
+    function ensureTitleCloud() {
+        const cur = document.getElementById("bc-title-cloud");
+        if (SAFE_MODE) { if (cur) cur.remove(); return; }
+        const inbox = document.querySelector('[aria-label="Inbox"], [aria-label="Odebrane"], [aria-label*="Inbox" i]');
+        const bars = [...document.querySelectorAll('[class*="bar_"]')];
+        const bar = (inbox && inbox.closest('[class*="bar_"]')) || bars.find(b => b.querySelector('[class*="title_"]')) || document.querySelector('[class*="titleBar_"]');
+        const titleBox = bar && [...bar.querySelectorAll('[class*="title_"]')].find(el => !el.closest('[class*="trailing_"]') && !el.closest('[class*="leading_"]'));
+        if (!titleBox || titleBox.querySelector('img:not(#bc-title-cloud), [class*="acronym_"]')) {
+            if (cur) cur.remove();
+            return;
+        }
+        const clyde = titleBox.querySelector('svg:not([data-bc-cloud])');
+        if (!clyde) { if (cur) cur.remove(); return; }
+        const homeSvg = document.querySelector('[data-list-item-id="guildsnav___home"] svg:not(#bc-home-santa-hat)');
+        const homePath = homeSvg && homeSvg.querySelector("path");
+        const homeHead = homePath ? (homePath.getAttribute("d") || "").slice(0, 12) : "";
+        const txt = (titleBox.textContent || "").trim();
+        const svgHtml = clyde.innerHTML || "";
+        const isClyde = /^(Direct Messages|Wiadomości prywatne|Discord)$/i.test(txt)
+            || (homeHead && svgHtml.includes(homeHead))
+            || /(M19\.73|M20\.66|M22\.2|M23\.02|M18\.9|M21\.1|M14\.8)/i.test(svgHtml);
+        if (!isClyde) {
+            if (clyde.style.display === "none") clyde.style.display = "";
+            if (cur) cur.remove();
+            return;
+        }
+        if (clyde.style.display !== "none") clyde.style.display = "none";
+        const host = clyde.parentElement || titleBox;
+        if (cur && cur.parentElement === host) return;
+        if (cur) cur.remove();
+        host.insertBefore(h("img", { id: "bc-title-cloud", src: HOME_CLOUD_PNG, alt: "" }), clyde);
+    }
     function ensureHomeCloud() {
         if (SAFE_MODE) return;
+        ensureFavicon();
+        ensureTitleCloud();
         const home = document.querySelector('[data-list-item-id="guildsnav___home"]');
         if (!home) return;
         const wrap = home.querySelector('[class*="childWrapper_"]') || home;
@@ -1935,9 +2070,9 @@
         '[class*="userPopoutOuter_"]',
         '[class*="userProfileModalOuter_"]',
         '[class*="accountProfilePopoutWrapper_"]',
-        '#blxstncord-panel .fc-item',
-        '#blxstncord-panel .bt-item',
-        '#blxstncord-panel .st-card'
+        '#skycord-panel .fc-item',
+        '#skycord-panel .bt-item',
+        '#skycord-panel .st-card'
     ].join(",");
     let hoverSnowBound = false;
     let hoverSnowCanvas = null;
@@ -2076,6 +2211,7 @@
             shedSnowBox(box);
         }, { passive: true });
         document.addEventListener("pointerout", e => {
+            if (!isXmasOn()) return;
             const box = e.target && e.target.closest ? e.target.closest(HOVER_SNOW_SEL) : null;
             if (!box) return;
             if (e.relatedTarget && box.contains(e.relatedTarget)) return;
@@ -2202,7 +2338,7 @@
     }
     const hueOf = id => { let x = 0; for (const c of String(id)) x = (x * 31 + c.charCodeAt(0)) % 360; return x; };
     const isLight = () => !!(document.documentElement.classList.contains("theme-light") || (document.body && document.body.classList.contains("theme-light")));
-    const panelAttrs = () => ({ id: "blxstncord-panel", ...(isLight() ? { "data-light": "1" } : {}) });
+    const panelAttrs = () => ({ id: "skycord-panel", ...(isLight() ? { "data-light": "1" } : {}) });
     const openRows = new Set();   // plugin ids whose "Settings" are expanded
     let searchText = "";
     let animateNext = true;
@@ -2323,7 +2459,7 @@
         "no-embeds": 1, "char-counter": 1, "copy-code": 1, "full-timestamps": 1, "message-logger": 1,
         "mark-all-read": 2, "spotify": 2, "media-volume": 2, "window-tools": 2, "typing-sounds": 2, "dm-folders": 2,
         "friendship-notifier": 2, "device-detector": 2,
-        "custom-css": 3, "beebadge": 3
+        "custom-css": 3
     };
     const categoryOf = rec => {
         const c = rec.def.category;
@@ -2331,7 +2467,7 @@
         return CATEGORIES[CATEGORY_OF[rec.id] !== undefined ? CATEGORY_OF[rec.id] : 4];
     };
     let catFilter = "All";
-    try { catFilter = localStorage.getItem("beecord_plugin_cat") || "All"; } catch { }
+    try { catFilter = localStorage.getItem("skycord_plugin_cat") || "All"; } catch { }
 
     // "what changed": new plugins and new versions since the panel was last opened
     function pluginChanges() {
@@ -2377,7 +2513,7 @@
             const chip = h("button", { type: "button", class: "fc-cat" + (catFilter === c ? " on" : "") }, c, h("i", null, String(c === "All" ? list.length : groups.get(c).length)));
             chip.addEventListener("click", () => {
                 catFilter = c;
-                try { localStorage.setItem("beecord_plugin_cat", c); } catch { }
+                try { localStorage.setItem("skycord_plugin_cat", c); } catch { }
                 chips.forEach(x => x.classList.toggle("on", x === chip));
                 applyFilter();
             });
@@ -2442,67 +2578,67 @@
     }
 
     const LOGS_CSS = `
-    #blxstncord-panel .fc-btn.danger{background:#da373c;transition:transform .15s ease,background .15s ease,box-shadow .15s ease}
-    #blxstncord-panel .fc-btn.danger.armed{animation:bl-armed-pulse 1.3s ease-in-out infinite}
+    #skycord-panel .fc-btn.danger{background:#da373c;transition:transform .15s ease,background .15s ease,box-shadow .15s ease}
+    #skycord-panel .fc-btn.danger.armed{animation:bl-armed-pulse 1.3s ease-in-out infinite}
     @keyframes bl-armed-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.04);box-shadow:0 0 16px rgba(218,55,60,.4)}}
 
-    #blxstncord-panel .bl-cats{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:18px 0 14px;user-select:none}
-    #blxstncord-panel .bl-cat-pill{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:10px;font-size:13px;
+    #skycord-panel .bl-cats{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:18px 0 14px;user-select:none}
+    #skycord-panel .bl-cat-pill{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:10px;font-size:13px;
         font-weight:600;cursor:pointer;background:var(--bc-surface-2);border:1px solid var(--bc-line);color:var(--bc-dim);
         transition:transform .2s cubic-bezier(.2,.8,.2,1),background .15s ease,color .15s ease,border-color .15s ease}
-    #blxstncord-panel .bl-cat-pill svg{width:15px;height:15px;fill:currentColor;flex:none;opacity:.8;transition:transform .2s ease}
-    #blxstncord-panel .bl-cat-pill:hover{background:var(--bc-surface);color:var(--bc-head);border-color:rgba(255,255,255,.2);transform:translateY(-2px)}
-    #blxstncord-panel .bl-cat-pill:hover svg{transform:scale(1.1)}
-    #blxstncord-panel .bl-cat-pill:active{transform:scale(.95)}
-    #blxstncord-panel .bl-cat-pill.active{background:var(--bc-accent);border-color:var(--bc-accent);color:#fff;animation:bl-pop .25s cubic-bezier(.3,1.4,.5,1) both}
-    #blxstncord-panel .bl-cat-pill.active svg{opacity:1}
-    #blxstncord-panel .bl-cat-count{padding:2px 7px;border-radius:999px;font-size:11px;background:rgba(0,0,0,.25);
+    #skycord-panel .bl-cat-pill svg{width:15px;height:15px;fill:currentColor;flex:none;opacity:.8;transition:transform .2s ease}
+    #skycord-panel .bl-cat-pill:hover{background:var(--bc-surface);color:var(--bc-head);border-color:rgba(255,255,255,.2);transform:translateY(-2px)}
+    #skycord-panel .bl-cat-pill:hover svg{transform:scale(1.1)}
+    #skycord-panel .bl-cat-pill:active{transform:scale(.95)}
+    #skycord-panel .bl-cat-pill.active{background:var(--bc-accent);border-color:var(--bc-accent);color:#fff;animation:bl-pop .25s cubic-bezier(.3,1.4,.5,1) both}
+    #skycord-panel .bl-cat-pill.active svg{opacity:1}
+    #skycord-panel .bl-cat-count{padding:2px 7px;border-radius:999px;font-size:11px;background:rgba(0,0,0,.25);
         border:1px solid rgba(255,255,255,.1);transition:background .2s ease,border-color .2s ease,color .2s ease}
-    #blxstncord-panel .bl-cat-pill.active .bl-cat-count{background:rgba(0,0,0,.3);border-color:rgba(255,255,255,.3);color:#fff}
+    #skycord-panel .bl-cat-pill.active .bl-cat-count{background:rgba(0,0,0,.3);border-color:rgba(255,255,255,.3);color:#fff}
     @keyframes bl-pop{0%{transform:scale(.94)}100%{transform:scale(1)}}
 
-    #blxstncord-panel .bl-list{border:1px solid var(--bc-line);border-radius:14px;overflow:hidden;background:var(--bc-surface);margin-top:14px;
+    #skycord-panel .bl-list{border:1px solid var(--bc-line);border-radius:14px;overflow:hidden;background:var(--bc-surface);margin-top:14px;
         display:flex;flex-direction:column}
-    #blxstncord-panel .bl-item{position:relative;display:flex;gap:14px;padding:14px 58px 14px 18px;border-top:1px solid var(--bc-line);
+    #skycord-panel .bl-item{position:relative;display:flex;gap:14px;padding:14px 58px 14px 18px;border-top:1px solid var(--bc-line);
         box-shadow:inset 3px 0 0 #da373c;background:rgba(218,55,60,.06);
         animation:bl-rise .35s calc(var(--i,0) * .035s) cubic-bezier(.2,.7,.2,1) backwards;
         transition:background .15s ease,transform .2s cubic-bezier(.2,.7,.2,1)}
-    #blxstncord-panel .bl-item:first-child{border-top:0}
-    #blxstncord-panel .bl-item:hover{background:rgba(218,55,60,.11);transform:translateX(3px)}
+    #skycord-panel .bl-item:first-child{border-top:0}
+    #skycord-panel .bl-item:hover{background:rgba(218,55,60,.11);transform:translateX(3px)}
     @keyframes bl-rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
 
     @keyframes bl-item-out{0%{opacity:1;transform:none;max-height:220px}50%{opacity:0;transform:translateX(35px);max-height:220px}100%{opacity:0;transform:translateX(35px);max-height:0;padding-top:0;padding-bottom:0;border-width:0;margin-bottom:0}}
-    #blxstncord-panel .bl-item.bl-deleting{animation:bl-item-out .28s cubic-bezier(.4,0,.2,1) forwards!important;pointer-events:none}
+    #skycord-panel .bl-item.bl-deleting{animation:bl-item-out .28s cubic-bezier(.4,0,.2,1) forwards!important;pointer-events:none}
 
-    #blxstncord-panel .bl-av{width:40px;height:40px;border-radius:50%;flex:none;opacity:.85;object-fit:cover;transition:transform .2s ease}
-    #blxstncord-panel .bl-item:hover .bl-av{transform:scale(1.05)}
-    #blxstncord-panel .bl-body{min-width:0;flex:1}
-    #blxstncord-panel .bl-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
-    #blxstncord-panel .bl-name{font-weight:700;color:var(--bc-head)}
-    #blxstncord-panel .bl-where{font-size:11.5px;padding:1px 9px;border-radius:999px;background:var(--bc-surface-2);color:var(--bc-dim)}
-    #blxstncord-panel .bl-cat-tag{font-size:10px;font-weight:700;letter-spacing:.04em;padding:1px 7px;border-radius:4px;text-transform:uppercase;background:var(--bc-surface-2);color:var(--bc-dim);border:1px solid var(--bc-line)}
-    #blxstncord-panel .bl-tag{font-size:10px;font-weight:700;letter-spacing:.04em;padding:0 6px;border-radius:4px;line-height:16px;color:#fff;background:#da373c}
-    #blxstncord-panel .bl-note{font-size:11.5px;color:var(--bc-dim);font-style:italic}
-    #blxstncord-panel .bl-text{margin-top:4px;white-space:pre-wrap;word-break:break-word;color:var(--bc-text);line-height:1.4}
-    #blxstncord-panel .bl-text.none{font-style:italic;opacity:.7}
-    #blxstncord-panel .bl-att{margin-top:6px;display:flex;flex-wrap:wrap;gap:6px 12px;font-size:13px}
-    #blxstncord-panel .bl-att a{color:#00a8fc;word-break:break-all}
-    #blxstncord-panel .bl-att img{max-width:240px;max-height:160px;border-radius:8px;display:block;transition:transform .2s ease}
-    #blxstncord-panel .bl-att img:hover{transform:scale(1.03)}
-    #blxstncord-panel .bl-time{margin-top:6px;font-size:11.5px;color:var(--bc-dim)}
+    #skycord-panel .bl-av{width:40px;height:40px;border-radius:50%;flex:none;opacity:.85;object-fit:cover;transition:transform .2s ease}
+    #skycord-panel .bl-item:hover .bl-av{transform:scale(1.05)}
+    #skycord-panel .bl-body{min-width:0;flex:1}
+    #skycord-panel .bl-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+    #skycord-panel .bl-name{font-weight:700;color:var(--bc-head)}
+    #skycord-panel .bl-where{font-size:11.5px;padding:1px 9px;border-radius:999px;background:var(--bc-surface-2);color:var(--bc-dim)}
+    #skycord-panel .bl-cat-tag{font-size:10px;font-weight:700;letter-spacing:.04em;padding:1px 7px;border-radius:4px;text-transform:uppercase;background:var(--bc-surface-2);color:var(--bc-dim);border:1px solid var(--bc-line)}
+    #skycord-panel .bl-tag{font-size:10px;font-weight:700;letter-spacing:.04em;padding:0 6px;border-radius:4px;line-height:16px;color:#fff;background:#da373c}
+    #skycord-panel .bl-note{font-size:11.5px;color:var(--bc-dim);font-style:italic}
+    #skycord-panel .bl-text{margin-top:4px;white-space:pre-wrap;word-break:break-word;color:var(--bc-text);line-height:1.4}
+    #skycord-panel .bl-text.none{font-style:italic;opacity:.7}
+    #skycord-panel .bl-att{margin-top:6px;display:flex;flex-wrap:wrap;gap:6px 12px;font-size:13px}
+    #skycord-panel .bl-att a{color:#00a8fc;word-break:break-all}
+    #skycord-panel .bl-att img{max-width:240px;max-height:160px;border-radius:8px;display:block;transition:transform .2s ease}
+    #skycord-panel .bl-att img:hover{transform:scale(1.03)}
+    #skycord-panel .bl-time{margin-top:6px;font-size:11.5px;color:var(--bc-dim)}
 
-    #blxstncord-panel .bl-x{position:absolute;top:12px;right:14px;width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;
+    #skycord-panel .bl-x{position:absolute;top:12px;right:14px;width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;
         cursor:pointer;color:var(--bc-dim);transition:background .15s ease,color .15s ease,transform .2s cubic-bezier(.3,1.5,.5,1)}
-    #blxstncord-panel .bl-x svg{width:16px;height:16px;fill:currentColor}
-    #blxstncord-panel .bl-x:hover{background:#da373c;color:#fff;transform:scale(1.15) rotate(4deg)}
-    #blxstncord-panel .bl-x:active{transform:scale(.9)}
+    #skycord-panel .bl-x svg{width:16px;height:16px;fill:currentColor}
+    #skycord-panel .bl-x:hover{background:#da373c;color:#fff;transform:scale(1.15) rotate(4deg)}
+    #skycord-panel .bl-x:active{transform:scale(.9)}
 
-    #blxstncord-panel .fc-empty-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:52px 24px;text-align:center;
+    #skycord-panel .fc-empty-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:52px 24px;text-align:center;
         border-radius:14px;border:1px dashed var(--bc-line);margin-top:18px;background:var(--bc-surface-2)}
-    #blxstncord-panel .fc-empty-icon{width:40px;height:40px;margin-bottom:12px;color:var(--bc-dim);opacity:.75;animation:bl-float 4s ease-in-out infinite}
-    #blxstncord-panel .fc-empty-icon svg{width:100%;height:100%;fill:currentColor}
-    #blxstncord-panel .fc-empty-title{font-size:15px;font-weight:700;color:var(--bc-head);margin-bottom:6px}
-    #blxstncord-panel .fc-empty-desc{font-size:13px;color:var(--bc-dim);max-width:440px;line-height:1.45}
+    #skycord-panel .fc-empty-icon{width:40px;height:40px;margin-bottom:12px;color:var(--bc-dim);opacity:.75;animation:bl-float 4s ease-in-out infinite}
+    #skycord-panel .fc-empty-icon svg{width:100%;height:100%;fill:currentColor}
+    #skycord-panel .fc-empty-title{font-size:15px;font-weight:700;color:var(--bc-head);margin-bottom:6px}
+    #skycord-panel .fc-empty-desc{font-size:13px;color:var(--bc-dim);max-width:440px;line-height:1.45}
     @keyframes bl-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
     `;
 
@@ -2513,9 +2649,9 @@
     }
 
     let activeLogsCategory = "all";
-    try { activeLogsCategory = localStorage.getItem("beecord_logs_cat") || "all"; } catch { }
+    try { activeLogsCategory = localStorage.getItem("skycord_logs_cat") || "all"; } catch { }
     let activeLogsServer = "all";
-    try { activeLogsServer = localStorage.getItem("beecord_logs_server") || "all"; } catch { }
+    try { activeLogsServer = localStorage.getItem("skycord_logs_server") || "all"; } catch { }
 
     function buildLogs() {
         const guildStore = getStore("GuildStore");
@@ -2661,10 +2797,10 @@
 
         function selectServer(srvKey) {
             activeLogsServer = srvKey || "all";
-            try { localStorage.setItem("beecord_logs_server", activeLogsServer); } catch { }
+            try { localStorage.setItem("skycord_logs_server", activeLogsServer); } catch { }
             if (activeLogsCategory !== "servers") {
                 activeLogsCategory = "servers";
-                try { localStorage.setItem("beecord_logs_cat", "servers"); } catch { }
+                try { localStorage.setItem("skycord_logs_cat", "servers"); } catch { }
                 Object.values(pillEls).forEach(p => p.classList.remove("active"));
                 if (pillEls.servers) pillEls.servers.classList.add("active");
             }
@@ -2737,9 +2873,9 @@
                 activeLogsCategory = def.id;
                 if (def.id !== "servers") {
                     activeLogsServer = "all";
-                    try { localStorage.setItem("beecord_logs_server", "all"); } catch { }
+                    try { localStorage.setItem("skycord_logs_server", "all"); } catch { }
                 }
-                try { localStorage.setItem("beecord_logs_cat", activeLogsCategory); } catch { }
+                try { localStorage.setItem("skycord_logs_cat", activeLogsCategory); } catch { }
                 Object.values(pillEls).forEach(p => p.classList.remove("active"));
                 pill.classList.add("active");
                 syncServerControls();
@@ -3037,20 +3173,20 @@
 
     // ---------- themes (core feature, separate from plugins) ----------
     // loader.js owns the files (themes folder, downloads, bundling); we keep the on/off list in config.themes
-    // and put one <style> per enabled theme inside <beecord-themes>, which stays the last child of <html>
+    // and put one <style> per enabled theme inside <skycord-themes>, which stays the last child of <html>
     // so themes win over Discord's own stylesheets.
     const themeState = { list: [], dir: "", css: new Map(), cssVer: {}, styles: new Map(), status: null, busy: false, loaded: false };
     let themesView = null; // { body, addBtn } of the open Themes panel
     const themeCmd = (op, arg) => log("cmd:themes:" + op + (arg ? ":" + JSON.stringify(arg) : ""));
     const themesOn = () => config.themes.filter(id => themeState.list.some(t => t.id === id));
 
-    const themeHost = document.createElement("beecord-themes");
-    themeHost.id = "beecord-themes";
+    const themeHost = document.createElement("skycord-themes");
+    themeHost.id = "skycord-themes";
     themeHost.style.display = "none";
     const tearDownForOverlay = () => {
         for (const [id, el] of themeState.styles) { try { el.remove(); } catch { } themeState.styles.delete(id); }
         try { themeHost.remove(); } catch { }
-        for (const id of ["beecord-core", "blxstncord-panel", "blxstncord-fab", "bc-global-lights", "bc-global-snow", "bc-hover-snow", "bc-home-santa-hat"]) {
+        for (const id of ["skycord-core", "skycord-panel", "skycord-fab", "bc-home-cloud", "bc-title-cloud", "bc-global-lights", "bc-global-snow", "bc-hover-snow", "bc-home-santa-hat"]) {
             try { const n = document.getElementById(id); if (n) { if (n.__stopSnow) n.__stopSnow(); n.remove(); } } catch { }
         }
         try { document.documentElement.removeAttribute("data-bc-xmas"); } catch { }
@@ -3069,7 +3205,7 @@
         for (const id of on) {
             if (!themeState.css.has(id)) { if (!themeState.cssVer[id + ":pending"]) { themeState.cssVer[id + ":pending"] = 1; themeCmd("get", { id }); } continue; }
             let el = themeState.styles.get(id);
-            if (!el) { el = document.createElement("style"); el.setAttribute("data-beecord-theme", id); themeState.styles.set(id, el); }
+            if (!el) { el = document.createElement("style"); el.setAttribute("data-skycord-theme", id); themeState.styles.set(id, el); }
             const css = themeState.css.get(id);
             if (el.textContent !== css) el.textContent = css;
             themeHost.append(el); // keeps the enable order
@@ -3085,7 +3221,7 @@
         drawThemes();
     }
 
-    window.addEventListener("beecord-themes", e => {
+    window.addEventListener("skycord-themes", e => {
         const d = e.detail || {};
         if (d.type === "list") {
             themeState.list = d.themes || [];
@@ -3118,26 +3254,26 @@
     themeCmd("list");
 
     const THEMES_CSS = `
-    #blxstncord-panel .bt-add{display:flex;gap:10px;margin-top:18px}
-    #blxstncord-panel .bt-input{flex:1;min-width:0;height:40px;padding:0 14px;border-radius:10px;border:1px solid var(--bc-line);background:var(--bc-surface);color:inherit;font:inherit;font-size:14px;outline:none}
-    #blxstncord-panel .bt-input:focus{border-color:var(--bc-accent);box-shadow:0 0 0 3px rgba(88,101,242,.28)}
-    #blxstncord-panel .fc-btn:disabled{opacity:.55;cursor:default;transform:none}
-    #blxstncord-panel .bt-bar{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
-    #blxstncord-panel .bt-status{font-size:13px;margin-top:12px;color:var(--bc-dim);word-break:break-word}
-    #blxstncord-panel .bt-status.err{color:#f23f43}
-    #blxstncord-panel .bt-status.ok{color:#23a559}
-    #blxstncord-panel .bt-list{margin-top:18px;display:flex;flex-direction:column;gap:10px}
-    #blxstncord-panel .bt-item{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:12px;border:1px solid var(--bc-line);background:var(--bc-surface)}
-    #blxstncord-panel .bt-item.on{border-color:var(--bc-accent);box-shadow:inset 3px 0 0 var(--bc-accent)}
-    #blxstncord-panel .bt-meta{flex:1;min-width:0}
-    #blxstncord-panel .bt-name{font-weight:700;color:var(--bc-head)}
-    #blxstncord-panel .bt-tag{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:1px 6px;border-radius:4px;margin-left:8px;background:var(--bc-surface-2);color:var(--bc-dim);vertical-align:1px}
-    #blxstncord-panel .bt-desc{font-size:13px;color:var(--bc-text);margin-top:3px}
-    #blxstncord-panel .bt-sub{font-size:12px;color:var(--bc-dim);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    #blxstncord-panel .bt-sm{height:30px;padding:0 11px;font-size:12.5px}
-    #blxstncord-panel .bt-sm svg{width:15px;height:15px}
-    #blxstncord-panel .bt-del.armed{background:#da373c;color:#fff}
-    #blxstncord-panel .bt-empty{padding:40px 20px;text-align:center;border:1px dashed var(--bc-line);border-radius:14px;color:var(--bc-dim);font-size:13.5px;background:var(--bc-surface-2)}
+    #skycord-panel .bt-add{display:flex;gap:10px;margin-top:18px}
+    #skycord-panel .bt-input{flex:1;min-width:0;height:40px;padding:0 14px;border-radius:10px;border:1px solid var(--bc-line);background:var(--bc-surface);color:inherit;font:inherit;font-size:14px;outline:none}
+    #skycord-panel .bt-input:focus{border-color:var(--bc-accent);box-shadow:0 0 0 3px rgba(88,101,242,.28)}
+    #skycord-panel .fc-btn:disabled{opacity:.55;cursor:default;transform:none}
+    #skycord-panel .bt-bar{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+    #skycord-panel .bt-status{font-size:13px;margin-top:12px;color:var(--bc-dim);word-break:break-word}
+    #skycord-panel .bt-status.err{color:#f23f43}
+    #skycord-panel .bt-status.ok{color:#23a559}
+    #skycord-panel .bt-list{margin-top:18px;display:flex;flex-direction:column;gap:10px}
+    #skycord-panel .bt-item{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:12px;border:1px solid var(--bc-line);background:var(--bc-surface)}
+    #skycord-panel .bt-item.on{border-color:var(--bc-accent);box-shadow:inset 3px 0 0 var(--bc-accent)}
+    #skycord-panel .bt-meta{flex:1;min-width:0}
+    #skycord-panel .bt-name{font-weight:700;color:var(--bc-head)}
+    #skycord-panel .bt-tag{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:1px 6px;border-radius:4px;margin-left:8px;background:var(--bc-surface-2);color:var(--bc-dim);vertical-align:1px}
+    #skycord-panel .bt-desc{font-size:13px;color:var(--bc-text);margin-top:3px}
+    #skycord-panel .bt-sub{font-size:12px;color:var(--bc-dim);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #skycord-panel .bt-sm{height:30px;padding:0 11px;font-size:12.5px}
+    #skycord-panel .bt-sm svg{width:15px;height:15px}
+    #skycord-panel .bt-del.armed{background:#da373c;color:#fff}
+    #skycord-panel .bt-empty{padding:40px 20px;text-align:center;border:1px dashed var(--bc-line);border-radius:14px;color:var(--bc-dim);font-size:13.5px;background:var(--bc-surface-2)}
     `;
 
     function themeRow(t, on) {
@@ -3256,7 +3392,7 @@
 
     // ---------- Status tab: health check, problems, performance, tools ----------
     let lastCoreMsg = null;
-    window.addEventListener("beecord-core", e => {
+    window.addEventListener("skycord-core", e => {
         const d = e.detail || {};
         if (d.type === "settings") {
             lastCoreMsg = { msg: d.msg, ok: !!d.ok, t: Date.now() };
@@ -3362,7 +3498,7 @@
     // window edge. We prefer Discord's own content-region element so the panel lands exactly where the
     // native settings page does — flush to the sidebar, no native content peeking on the left.
     // Discord's settings dropped the old "standardSidebarView" class, so find the content area structurally:
-    // walk up from the nav (which holds beecord's tabs); the content is a large sibling branch to its right.
+    // walk up from the nav (which holds Skycord's tabs); the content is a large sibling branch to its right.
     function findContentRegion() {
         try {
             const nav = (sidebarEl && sidebarEl.closest && sidebarEl.closest('[class*="sidebar"]'));
@@ -3438,7 +3574,7 @@
 
     // our sidebar tabs look selected only while their panel is open
     function markTabs() {
-        const sel = [...document.querySelectorAll('[role="tab"][aria-selected="true"], [class*="navScroller"] [role="link"][class*="selected"]')].find(t => !t.hasAttribute("data-blxstncord-tab"));
+        const sel = [...document.querySelectorAll('[role="tab"][aria-selected="true"], [class*="navScroller"] [role="link"][class*="selected"]')].find(t => !t.hasAttribute("data-skycord-tab"));
         for (const [view, el] of Object.entries(ourTabs)) {
             if (!el || !el.isConnected) continue;
             el.className = (panel && view === panelView && sel) ? sel.className : tabOrigClass[view];
@@ -3554,7 +3690,7 @@
 
     // Strategy 1: elements with role="tab"
     function findByRole() {
-        const tabs = [...document.querySelectorAll('[role="tab"]')].filter(t => !t.hasAttribute("data-blxstncord-tab"));
+        const tabs = [...document.querySelectorAll('[role="tab"]')].filter(t => !t.hasAttribute("data-skycord-tab"));
         if (tabs.length < 8) return null;
         const list = tabs[0].closest('[role="tablist"]');
         const container = list && list.querySelectorAll('[role="tab"]').length >= 8
@@ -3566,7 +3702,7 @@
     function findByListItemId() {
         const groups = new Map();
         for (const e of document.querySelectorAll("[data-list-item-id]")) {
-            if (e.hasAttribute("data-blxstncord-tab")) continue;
+            if (e.hasAttribute("data-skycord-tab")) continue;
             if (!/sidebar|settings/i.test(e.getAttribute("data-list-item-id") || "")) continue;
             const p = e.parentElement;
             if (!p) continue;
@@ -3596,7 +3732,7 @@
         let item = hit, depth = 0;
         while (item.parentElement && item.parentElement.children.length < 8 && depth++ < 12) item = item.parentElement;
         const container = item.parentElement;
-        const kids = container ? [...container.children].filter(c => !c.hasAttribute("data-blxstncord-tab") && c.textContent.trim()) : [];
+        const kids = container ? [...container.children].filter(c => !c.hasAttribute("data-skycord-tab") && c.textContent.trim()) : [];
         if (!container || kids.length < 5) {
             if (!diagLogged) {
                 diagLogged = true;
@@ -3665,16 +3801,16 @@
         const textCount = el => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let n = 0; while (w.nextNode()) if (w.currentNode.nodeValue.trim()) n++; return n; };
         const plain = li => { const l = li.querySelector('[role="link"]'); return !!l && !/destructive/i.test(l.className) && textCount(l) === 1; };
 
-        const headed = sections.filter(sec => !sec.hasAttribute("data-blxstncord-sec") && headerOf(sec) && headerOf(sec).textContent.trim() && listOf(sec) && itemsOf(sec).length >= 2);
+        const headed = sections.filter(sec => !sec.hasAttribute("data-skycord-sec") && headerOf(sec) && headerOf(sec).textContent.trim() && listOf(sec) && itemsOf(sec).length >= 2);
         const secTpl = headed.find(sec => /^(billing|rozliczenia)$/i.test(headerOf(sec).textContent.trim())) || headed[0];
         if (!secTpl) return false;
         const itemTpl = itemsOf(secTpl).find(plain) || sections.flatMap(itemsOf).find(plain);
         if (!itemTpl) return false;
 
-        document.querySelectorAll("[data-blxstncord-sec]").forEach(e => e.remove());
+        document.querySelectorAll("[data-skycord-sec]").forEach(e => e.remove());
         const sec = secTpl.cloneNode(true);
         sec.removeAttribute("id");
-        sec.setAttribute("data-blxstncord-sec", "section");
+        sec.setAttribute("data-skycord-sec", "section");
         setLabel(headerOf(sec), "Skycord");
         const ul = listOf(sec);
         ul.replaceChildren();
@@ -3685,7 +3821,7 @@
             const link = li.querySelector('[role="link"]');
             for (const a of ["id", "data-list-item-id", "aria-selected", "aria-controls", "href", "aria-label", "aria-current"]) link.removeAttribute(a);
             link.className = link.className.split(/\s+/).filter(c => c && !/selected|destructive/i.test(c)).join(" ");
-            link.setAttribute("data-blxstncord-tab", view);
+            link.setAttribute("data-skycord-tab", view);
             swapIcon(link, iconPath);
             setLabel(link, label);
             link.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); openPanel(sidebarEdge(), view); });
@@ -3717,7 +3853,7 @@
     function makeTab(template, view, label, iconPath) {
         const clone = template.cloneNode(true);
         for (const a of ["id", "data-list-item-id", "aria-selected", "aria-controls", "href", "aria-label"]) clone.removeAttribute(a);
-        clone.setAttribute("data-blxstncord-tab", view);
+        clone.setAttribute("data-skycord-tab", view);
         clone.setAttribute("aria-selected", "false");
         // swap the icon for our own
         const svg = clone.querySelector("svg");
@@ -3748,7 +3884,7 @@
     // section header ("Billing"-style): clone an existing one, else draw a plain one
     function makeHeader(container, text) {
         const cands = [...container.querySelectorAll('[role="heading"], [class*="header"], [class*="Header"]')].filter(e =>
-            !e.closest("[data-blxstncord-sec]") && !e.closest('[role="tab"]') && !e.querySelector('[role="tab"]') &&
+            !e.closest("[data-skycord-sec]") && !e.closest('[role="tab"]') && !e.querySelector('[role="tab"]') &&
             e.textContent.trim() && e.textContent.trim().length < 40 && e.children.length <= 3);
         const tpl = cands[0];
         let el;
@@ -3756,7 +3892,7 @@
         else {
             el = h("div", { style: "padding:6px 10px;font-size:12px;font-weight:700;color:var(--channels-default,#949ba4);user-select:none" }, text);
         }
-        el.setAttribute("data-blxstncord-sec", "header");
+        el.setAttribute("data-skycord-sec", "header");
         return el;
     }
 
@@ -3765,7 +3901,7 @@
         const el = tpl ? tpl.cloneNode(true) :
             h("div", { style: "height:1px;margin:8px 10px;background:var(--background-modifier-accent,rgba(128,128,128,.3))" });
         el.removeAttribute("id");
-        el.setAttribute("data-blxstncord-sec", "sep");
+        el.setAttribute("data-skycord-sec", "sep");
         return el;
     }
 
@@ -3775,8 +3911,8 @@
     function ensureTab() {
         // Skycord now opens from the plug-in icon next to Inbox instead of Discord Settings
         if (sidebarEl) sidebarEl = null;
-        if (document.querySelector("[data-blxstncord-sec], [data-blxstncord-tab]")) {
-            document.querySelectorAll("[data-blxstncord-sec], [data-blxstncord-tab]").forEach(e => e.remove());
+        if (document.querySelector("[data-skycord-sec], [data-skycord-tab]")) {
+            document.querySelectorAll("[data-skycord-sec], [data-skycord-tab]").forEach(e => e.remove());
         }
     }
 
@@ -3786,11 +3922,11 @@
     function toast(msg, color, ms) {
         if (!document.body) return;
         ensureStyle();
-        const t = h("div", { class: "beecord-toast" }, msg);
+        const t = h("div", { class: "skycord-toast" }, msg);
         t.style.cssText = "position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:100000;padding:8px 16px;" +
             "border-radius:8px;background:var(--ig-panel,#111);border-left:3px solid " + (color === "#4e5058" ? "var(--ig-secondary,#646b78)" : (color || "var(--ig-success,#80d09c)")) + ";color:var(--ig-bright,#e8ecf2);" +
             "font:500 12px var(--ig-font,monospace);box-shadow:0 2px 12px rgba(0,0,0,.4);pointer-events:none";
-        document.querySelectorAll(".beecord-toast").forEach(o => o.remove());
+        document.querySelectorAll(".skycord-toast").forEach(o => o.remove());
         document.body.append(t);
         setTimeout(() => t.remove(), ms || (color ? 2500 : 6000));
     }
@@ -3842,14 +3978,14 @@
     let tabTimer = null;
     new MutationObserver(() => {
         if (tabTimer || document.hidden) return;
-        tabTimer = setTimeout(() => { tabTimer = null; tick(); }, 450);
+        tabTimer = setTimeout(() => { tabTimer = null; tick(); }, 850);
     }).observe(document.documentElement, { childList: true, subtree: true });
 
     // clicking another settings entry, pressing Esc, or resizing
     document.addEventListener("click", e => {
         if (!panel) return;
         const t = e.target;
-        if (!t || !t.closest || t.closest("#blxstncord-panel") || t.closest("#beecord-panel") || t.closest("[data-blxstncord-tab]") || t.closest("#bc-topbar-plugins-btn")) return;
+        if (!t || !t.closest || t.closest("#skycord-panel") || t.closest("#skycord-panel") || t.closest("[data-skycord-tab]") || t.closest("#bc-topbar-plugins-btn")) return;
         if (t.closest('[role="tab"]') || (panelLeft > 0 && sidebarEl && sidebarEl.contains(t)) || (panelLeft === 0 && t.closest('[aria-label*="Settings" i], [aria-label*="Ustawienia" i]'))) closePanel();
     }, true);
     document.addEventListener("keydown", e => {
@@ -3919,7 +4055,7 @@
             refreshPanel();
         }
     };
-    window.beecord = window.blxstncord = window.Skycord;
+    window.skycord = window.Skycord;
 
     // ---------- wait for Discord, then start plugins that need its modules (retrying until each one works) ----------
     let tries = 0;
@@ -3938,7 +4074,7 @@
                 }
                 req = r;
                 indexStores(true);
-                try { window.dispatchEvent(new CustomEvent("beecord-state")); } catch { }
+                try { window.dispatchEvent(new CustomEvent("skycord-state")); } catch { }
                 log("webpack ready (" + Object.keys(req.m).length + " modules defined, " + Object.keys(req.c || {}).length + " loaded, " +
                     (req.__bcRuntimes || 1) + " runtimes, " + storeIndex.size + " stores, dispatcher " + (getFluxMain() ? "found" : "NOT found") + ")");
             }
@@ -3955,30 +4091,30 @@
         }
     }, 500);
 
-    // ---------- rank badges (built into the core; data comes from the loader via window.__beecordRanks,
-    // kept in sync with the ranks server). A badge shows ONLY next to people who actually use beecord
-    // (each client self-registers via /seen; window.__beecordRanks.beecord is the active set). beecord
-    // users with a rank show their rank; the rest show a generic "beecord" badge. No admin code here. ----------
+    // ---------- rank badges (built into the core; data comes from the loader via window.__skycordRanks,
+    // kept in sync with the ranks server). A badge shows ONLY next to people who actually use Skycord
+    // (each client self-registers via /seen; window.__skycordRanks.skycord is the active set). Skycord
+    // users with a rank show their rank; the rest show a generic "Skycord" badge. No admin code here. ----------
     (function startRanksBadges() {
         const DEF = { owner: { label: "OWNER", color: "#f0888a", glow: true }, dev: { label: "DEV", color: "#f2a9bc", glow: true }, admin: { label: "ADMIN", color: "#e8c478", glow: true }, premium: { label: "PREMIUM", color: "#b69cf0", glow: true }, supporter: { label: "SUPPORTER", color: "#80d09c", glow: false }, member: { label: "MEMBER", color: "#9dbfea", glow: false } };
         const GENERIC = { label: "Skycord", color: "#9dbfea", glow: false };
         const deriveUid = id => { let x = 0x811c9dc5; const s = String(id || ""); for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 0x01000193); } return "BC-" + (x >>> 0).toString(16).toUpperCase().padStart(8, "0").slice(0, 6); };
-        const reg = () => { const d = (window.__beecordRanks) || {}; return { ranks: Object.assign({}, DEF, d.ranks || {}), users: d.users || {} }; };
+        const reg = () => { const d = (window.__skycordRanks) || {}; return { ranks: Object.assign({}, DEF, d.ranks || {}), users: d.users || {} }; };
         const myId = () => { try { const US = getStore("UserStore"); const me = US && US.getCurrentUser && US.getCurrentUser(); return (me && me.id) || null; } catch { return null; } };
         let beeSrc = null, beeSet = new Set();
-        const beecordUsers = () => {
-            const d = (window.__beecordRanks) || {}; const arr = Array.isArray(d.beecord) ? d.beecord : [];
+        const skycordUsers = () => {
+            const d = (window.__skycordRanks) || {}; const arr = Array.isArray(d.skycord) ? d.skycord : (Array.isArray(d.beecord) ? d.beecord : []);
             if (arr !== beeSrc) { beeSrc = arr; beeSet = new Set(arr); }
-            const id = myId(); if (id) beeSet.add(id);   // you obviously use beecord — show your own badge right away
+            const id = myId(); if (id) beeSet.add(id);   // you obviously use Skycord — show your own badge right away
             return beeSet;
         };
         try {
-            const st = document.createElement("style"); st.setAttribute("data-beecord", "ranks");
+            const st = document.createElement("style"); st.setAttribute("data-skycord", "ranks");
             st.textContent = ".bc-rank-badge{display:inline-flex;flex:none;align-items:center;margin-left:6px;padding:0 6px;height:15px;border-radius:5px;vertical-align:middle;font:800 9.5px/15px var(--ig-font,ui-monospace,monospace);letter-spacing:.04em;white-space:nowrap;text-shadow:none;position:relative;top:-1px;color:var(--rc,#9dbfea);background:color-mix(in srgb,var(--rc,#9dbfea) 15%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--rc,#9dbfea) 45%,transparent)}.bc-rank-badge.bc-glow{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--rc) 55%,transparent),0 0 7px color-mix(in srgb,var(--rc) 38%,transparent)}[class*='repliedMessage_'] .bc-rank-badge{margin-right:5px}";
             (document.head || document.documentElement).append(st);
         } catch { }
 
-        // presence: tell the server this account uses beecord (so its badge shows for others). Retry until
+        // presence: tell the server this account uses Skycord (so its badge shows for others). Retry until
         // Discord's stores are ready, then keep it fresh. The loader does the actual network POST.
         let seenDone = false;
         const reportSeen = () => {
@@ -3986,7 +4122,7 @@
                 const US = getStore("UserStore"); const me = US && US.getCurrentUser && US.getCurrentUser();
                 if (me && me.id) {
                     const p = { userId: me.id, username: me.username || null, globalName: me.globalName || null, avatar: me.avatar || null };
-                    console.log("[beecord] cmd:ranks:seen:" + JSON.stringify(p));
+                    console.log("[skycord] cmd:ranks:seen:" + JSON.stringify(p));
                     seenDone = true;
                 }
             } catch { }
@@ -4036,8 +4172,8 @@
             if (!uid) return null;
             const u = r.users[uid];
             // an assigned rank shows to EVERYONE (not gated on presence, so it never
-            // becomes "only visible to yourself"); a generic beecord badge still needs
-            // the user to be a confirmed beecord user (presence set).
+            // becomes "only visible to yourself"); a generic Skycord badge still needs
+            // the user to be a confirmed Skycord user (presence set).
             if (!u && !bee.has(uid)) return null;
             const rank = (u && u.rank && r.ranks[u.rank]) || GENERIC;
             const b = document.createElement("span");
@@ -4048,8 +4184,9 @@
             return b;
         };
         const attachBadge = (el, uid, r, bee, prop, allowInsideBlock) => {
-            if (el[prop] === uid && (!uid || (el.__bcBadge && el.__bcBadge.isConnected))) return;
+            if (el[prop] === uid && el.__bcChecked && (!el.__bcBadge || el.__bcBadge.isConnected)) return;
             el[prop] = uid;
+            el.__bcChecked = true;
             if (el.__bcBadge && el.__bcBadge.parentNode) el.__bcBadge.remove();
             el.__bcBadge = null;
             const b = buildBadge(uid, r, bee);
@@ -4066,7 +4203,7 @@
         };
         const scan = () => {
             if (document.hidden) return;
-            const r = reg(); const bee = beecordUsers();
+            const r = reg(); const bee = skycordUsers();
             for (const el of document.querySelectorAll('[id^="chat-messages-"] [class*="username_"]')) {
                 attachBadge(el, authorId(el), r, bee, "__bcAuthor", false);
             }
@@ -4080,22 +4217,23 @@
             }
         };
         try { addDomWatcher(scan, { throttle: 400 }, "ranks"); } catch { }
-        window.addEventListener("beecord-ranks", () => {
+        window.addEventListener("skycord-ranks", () => {
             try {
                 for (const el of document.querySelectorAll('[class*="username_"], [class*="nickname_"], [class*="displayName_"], [class*="userTagUsername_"]')) {
                     el.__bcAuthor = undefined;
                     el.__bcProfileUid = undefined;
+                    el.__bcChecked = false;
                 }
                 scan();
             } catch { }
         });
     })();
 
-    // ---- broadcast events: the owner can push an on-screen effect to every beecord client ----
-    // The loader polls the server's /event and fires a "beecord-event"; we de-dupe per machine so it
+    // ---- broadcast events: the owner can push an on-screen effect to every Skycord client ----
+    // The loader polls the server's /event and fires a "skycord-event"; we de-dupe per machine so it
     // plays once. Full-screen announcement is bold; plus confetti, snow, fireworks, emoji/heart/star
     // rain, matrix, flash, rainbow, invert, pulse, shake, marquee and big text.
-    (function beecordEvents() {
+    (function skycordEvents() {
         const SEEN = "bc_events_seen";
         const seen = () => { try { return JSON.parse(localStorage.getItem(SEEN) || "[]"); } catch { return []; } };
         const markSeen = id => { try { const a = seen(); if (a.indexOf(id) >= 0) return false; a.push(id); while (a.length > 40) a.shift(); localStorage.setItem(SEEN, JSON.stringify(a)); return true; } catch { return true; } };
@@ -4278,14 +4416,14 @@
                     case "image": image(d.url, d.dur); break;
                     case "toast": toast(d.text || "Skycord", d.color || "#9dbfea", 5000); break;
                 }
-            } catch (err) { try { console.log("[beecord] event error " + (err && err.message)); } catch { } }
+            } catch (err) { try { console.log("[skycord] event error " + (err && err.message)); } catch { } }
         };
-        window.addEventListener("beecord-event", ev => { try { run(ev.detail); } catch { } });
+        window.addEventListener("skycord-event", ev => { try { run(ev.detail); } catch { } });
     })();
 
     // ---- persistent community state: message of the day, live countdown, pushed accent colour,
-    //      live polls and giveaways. Rendered from window.__beecordState (refreshed by the loader). ----
-    (function beecordState() {
+    //      live polls and giveaways. Rendered from window.__skycordState (refreshed by the loader). ----
+    (function skycordState() {
         const Z = 2147482000;
         const mem = new Map();
         const uiBag = () => (config.flags && config.flags.uiState && typeof config.flags.uiState === "object")
@@ -4330,7 +4468,7 @@
             try { if (window.localStorage) window.localStorage.setItem(k, val); } catch { }
         };
         const accent = c => (c && /^#?[0-9a-fA-F]{6}$/.test(c)) ? c.replace(/^#?/, "#") : null;
-        const emit = (marker, obj) => { try { console.log("[beecord] " + marker + JSON.stringify(obj)); } catch { } };
+        const emit = (marker, obj) => { try { console.log("[skycord] " + marker + JSON.stringify(obj)); } catch { } };
 
         let styled = false;
         const ensure = () => {
@@ -4394,7 +4532,7 @@
                 const left = cd.target - Date.now();
                 if (left <= 0) {
                     num.textContent = "teraz! 🎉"; clearInterval(cdTimer); cdTimer = null;
-                    if (cd.confetti && LSget("bc_cd_fired_" + cd.id) !== "1") { LSset("bc_cd_fired_" + cd.id, "1"); try { window.dispatchEvent(new CustomEvent("beecord-event", { detail: { id: "cd-" + cd.id, type: "confetti" } })); } catch { } }
+                    if (cd.confetti && LSget("bc_cd_fired_" + cd.id) !== "1") { LSset("bc_cd_fired_" + cd.id, "1"); try { window.dispatchEvent(new CustomEvent("skycord-event", { detail: { id: "cd-" + cd.id, type: "confetti" } })); } catch { } }
                     setTimeout(() => { if (cdEl) { cdEl.remove(); cdEl = null; } cdId = null; }, 8000); return;
                 }
                 num.textContent = fmtDur(left);
@@ -4530,8 +4668,8 @@
             renderGiveaway(wrap, st && st.giveaway);
         };
 
-        window.addEventListener("beecord-state", () => { try { renderAll(window.__beecordState || {}); } catch { } });
-        try { if (window.__beecordState) renderAll(window.__beecordState); } catch { }
+        window.addEventListener("skycord-state", () => { try { renderAll(window.__skycordState || {}); } catch { } });
+        try { if (window.__skycordState) renderAll(window.__skycordState); } catch { }
     })();
 
     tick();

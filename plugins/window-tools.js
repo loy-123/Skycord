@@ -1,6 +1,6 @@
 // Window Tools: keep Discord above other windows and/or make it see-through (handy while gaming or watching a stream).
 // Uses Electron window APIs through loader.js ("cmd:window:...").
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "window-tools",
     name: "Window Tools",
     description: "Always-on-top (Ctrl+Alt+T) and window transparency for the Discord window.",

@@ -3,7 +3,7 @@
 // Windows media controls (loader.js runs media.ps1 while enabled). No Spotify login or API key needed.
 let refreshSpotify = null;
 
-(window.Skycord || window.beecord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "spotify",
     name: "Spotify Controls",
     description: "Now-playing card above your user bar: play/pause, next, previous, shuffle, repeat/loop, volume, progress and album cover.",
@@ -35,7 +35,7 @@ let refreshSpotify = null;
             chevron: "M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"
         };
 
-        const send = cmd => console.log("[beecord] cmd:media:" + cmd);
+        const send = cmd => console.log("[skycord] cmd:media:" + cmd);
 
         const ico = d => {
             const s = document.createElementNS(NS, "svg");
@@ -462,6 +462,7 @@ let refreshSpotify = null;
 
         // ---------- instant 240Hz compositor collapse / expand engine ----------
         let activeStage = null;
+        let activePanel = null;
         let activeAnims = [];
         let pendingDomRaf = 0;
         let isAnimating = false;
@@ -521,6 +522,10 @@ let refreshSpotify = null;
             const anims = activeAnims;
             activeAnims = [];
             for (const a of anims) { try { a.cancel(); } catch { } }
+            if (activePanel) {
+                activePanel.classList.remove("bsp-panel-hide-chrome");
+                activePanel = null;
+            }
             if (activeStage) { activeStage.remove(); activeStage = null; }
             card.style.visibility = "";
             isAnimating = false;
@@ -546,6 +551,7 @@ let refreshSpotify = null;
         };
 
         const animateCollapse = () => {
+            const panel = !card.classList.contains("bsp-float") && card.parentElement && card.parentElement.matches('[class*="panels_"]') ? card.parentElement : null;
             cancelAnims();
             if (!bcMotionOK() || !card.isConnected || card.style.display === "none") {
                 applyDomCollapsedState();
@@ -605,6 +611,10 @@ let refreshSpotify = null;
             activeStage = stage;
             isAnimating = true;
             card.classList.add("bsp-animating");
+            if (panel) {
+                panel.classList.add("bsp-panel-hide-chrome");
+                activePanel = panel;
+            }
 
             const dur = 195;
             const ease = "cubic-bezier(0.22, 1, 0.36, 1)";
@@ -614,7 +624,7 @@ let refreshSpotify = null;
             const moveAnim = wrap.animate([{ transform: fromY }, { transform: toY }], { duration: dur, easing: ease, fill: "forwards" });
             const fadeAnim = wrap.animate(
                 isCollapsed
-                    ? [{ opacity: 1, offset: 0 }, { opacity: 1, offset: 0.78 }, { opacity: 0, offset: 1 }]
+                    ? [{ opacity: 1, offset: 0 }, { opacity: 1, offset: 0.9 }, { opacity: 0, offset: 1 }]
                     : [{ opacity: 1 }, { opacity: 1 }],
                 { duration: dur, easing: "linear", fill: "forwards" }
             );
@@ -624,7 +634,7 @@ let refreshSpotify = null;
             if (snapBody) {
                 anims.push(snapBody.animate(
                     isCollapsed
-                        ? [{ opacity: 1, offset: 0 }, { opacity: 0, offset: 0.75 }, { opacity: 0, offset: 1 }]
+                        ? [{ opacity: 1, offset: 0 }, { opacity: 0, offset: 0.78 }, { opacity: 0, offset: 1 }]
                         : [{ opacity: 0 }, { opacity: 1 }],
                     { duration: dur, easing: ease, fill: "forwards" }
                 ));
@@ -854,12 +864,11 @@ let refreshSpotify = null;
             }
             render();
         };
-        api.on(window, "beecord-media", onMedia);
-        api.on(window, "blxstncord-media", onMedia);
+        api.on(window, "skycord-media", onMedia);
 
         // ---------- placement above user bar ----------
         const MUTE_RE = /(?:^|\b)(mute|unmute|wycisz|wyciszenie)(?:\b|$)/i;
-        const usable = el => !card.contains(el) && !el.closest("#blxstncord-panel") && !el.closest("#beecord-panel") && !el.closest('[role="dialog"],[aria-modal="true"]');
+        const usable = el => !card.contains(el) && !el.closest("#skycord-panel") && !el.closest("#skycord-panel") && !el.closest('[role="dialog"],[aria-modal="true"]');
         function findBar() {
             const sec = [...document.querySelectorAll('section[class*="panels"], section[aria-label="User status and settings"], [aria-label*="User area"]')].find(usable);
             if (sec) return sec;

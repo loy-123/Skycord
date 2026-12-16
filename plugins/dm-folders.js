@@ -3,7 +3,7 @@
 // and virtualizer-safe scrolling with all Direct Message profiles intact.
 // Author: blxstn (2026)
 
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "dm-folders",
     name: "DM Folders",
     description: "Create and organize folders in your Direct Messages sidebar with drag & drop, arrow reordering, custom names, and theme-aware colors.",
@@ -27,6 +27,11 @@
         let storesWired = false;
         let activeModalBackdrop = null;
         let bdfMenu = null;
+        let bdfSubMenu = null;
+        let bdfNativeLayers = [];
+        let harvestingNative = false;
+        let harvestSeq = 0;
+        let closePrivateChannelFn = null;
 
         const cachedChannels = Object.create(null);
         let cachedFiberOrder = [];
@@ -51,7 +56,7 @@
         ];
 
         // ==================== Multi-Layer Redundant Persistence ====================
-        const IDB_NAME = "beecord_dm_folders_db";
+        const IDB_NAME = "skycord_dm_folders_db";
 
         function saveToIDB(data) {
             try {
@@ -116,15 +121,15 @@
 
         function loadState() {
             try {
-                if (Array.isArray(window.__beecordDiskFolders) && window.__beecordDiskFolders.length > 0) {
-                    return { folders: sanitizeFolders(window.__beecordDiskFolders) };
+                if (Array.isArray(window.__skycordDiskFolders) && window.__skycordDiskFolders.length > 0) {
+                    return { folders: sanitizeFolders(window.__skycordDiskFolders) };
                 }
                 const settingVal = api.settings.get("folders", null);
                 if (Array.isArray(settingVal) && settingVal.length > 0) {
                     return { folders: sanitizeFolders(settingVal) };
                 }
                 try {
-                    const lsVal = JSON.parse(localStorage.getItem("beecord_dm_folders") || "null");
+                    const lsVal = JSON.parse(localStorage.getItem("skycord_dm_folders") || localStorage.getItem("beecord_dm_folders") || "null");
                     if (Array.isArray(lsVal) && lsVal.length > 0) {
                         return { folders: sanitizeFolders(lsVal) };
                     }
@@ -152,11 +157,11 @@
             try {
                 const clean = sanitizeFolders(state.folders);
                 state.folders = clean;
-                window.__beecordDiskFolders = clean;
+                window.__skycordDiskFolders = clean;
                 api.settings.set("folders", clean);
-                try { localStorage.setItem("beecord_dm_folders", JSON.stringify(clean)); } catch { }
+                try { localStorage.setItem("skycord_dm_folders", JSON.stringify(clean)); } catch { }
                 saveToIDB(clean);
-                try { console.log("[beecord] cmd:save-folders:" + JSON.stringify(clean)); } catch { }
+                try { console.log("[skycord] cmd:save-folders:" + JSON.stringify(clean)); } catch { }
             } catch (err) {
                 api.log("saveState error:", err && err.message ? err.message : String(err));
             }
@@ -212,43 +217,53 @@
             .bdf-folder-block {
                 display: flex;
                 flex-direction: column;
-                margin-bottom: 2px;
+                margin: 4px 8px 8px 8px;
+                border-radius: var(--radius-lg, 10px);
+                background: color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 4.5%, var(--background-surface-high, rgba(255, 255, 255, 0.025)));
+                border: 1px solid color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 20%, var(--border-subtle, #1f242c));
+                box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+                overflow: hidden;
                 position: relative;
+                contain: layout style;
+                transition: border-color 0.14s ease, background-color 0.14s ease;
+            }
+            .bdf-folder-block:hover {
+                border-color: color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 36%, var(--border-normal, #2a303b));
             }
 
-            /* Theme-aware folder header (adapts to Christmas ImGui, Celestial ImGui, and native Discord) */
+            /* Theme-aware folder header */
             .bdf-folder-header {
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
-                height: 32px;
-                padding: 0 8px 0 6px;
-                margin: 5px 8px 2px 8px;
-                border-radius: var(--radius-sm, 4px);
-                border: 1px solid transparent;
+                height: 34px;
+                padding: 0 8px 0 9px;
+                margin: 0;
+                border-radius: 0;
+                border: 0;
+                border-bottom: 1px solid color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 14%, rgba(255, 255, 255, 0.04));
                 cursor: pointer;
                 user-select: none;
                 position: relative;
                 box-sizing: border-box;
-                background: transparent;
+                background: linear-gradient(90deg, color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 13%, transparent), transparent 78%);
                 transition: background 0.14s ease, border-color 0.14s ease;
             }
-            .bdf-folder-header:hover {
-                background: var(--background-modifier-hover, rgba(255, 255, 255, 0.05));
-                border-color: var(--border-faint, transparent);
+            .bdf-folder-header.bdf-collapsed {
+                border-bottom-color: transparent;
             }
-            [data-bc-xmas="on"] .bdf-folder-header:hover {
-                border-color: var(--border-subtle, #1c2635);
+            .bdf-folder-header:hover {
+                background: linear-gradient(90deg, color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 20%, transparent), rgba(255, 255, 255, 0.03) 85%);
             }
             .bdf-folder-header.bdf-drop-hover {
-                background: color-mix(in srgb, var(--brand-500, #e86472) 18%, transparent) !important;
-                border-color: var(--brand-500, #e86472) !important;
+                background: color-mix(in srgb, var(--brand-500, #e86472) 22%, transparent) !important;
+                box-shadow: inset 0 0 0 1px var(--brand-500, #e86472) !important;
             }
 
             .bdf-left {
                 display: flex;
                 align-items: center;
-                gap: 6px;
+                gap: 7px;
                 min-width: 0;
                 flex: 1;
             }
@@ -277,21 +292,28 @@
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                width: 16px;
-                height: 16px;
+                width: 22px;
+                height: 22px;
+                border-radius: 6px;
+                background: color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 16%, rgba(0, 0, 0, 0.25));
+                border: 1px solid color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 34%, transparent);
                 flex-shrink: 0;
+                transition: transform 0.14s ease;
+            }
+            .bdf-folder-header:hover .bdf-icon-wrap {
+                transform: scale(1.05);
             }
             .bdf-icon-svg {
-                width: 14px;
-                height: 14px;
+                width: 13px;
+                height: 13px;
             }
             .bdf-name {
                 font-family: var(--font-primary, "gg sans", "Noto Sans", sans-serif) !important;
-                font-size: 12px !important;
+                font-size: 11.5px !important;
                 font-weight: 700 !important;
                 text-transform: uppercase !important;
-                letter-spacing: 0.03em !important;
-                color: var(--channels-default, #7c8ea6) !important;
+                letter-spacing: 0.05em !important;
+                color: color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 25%, var(--header-primary, #e8ecf2)) !important;
                 white-space: nowrap;
                 overflow: hidden;
                 text-overflow: ellipsis;
@@ -304,11 +326,12 @@
                 font-family: var(--font-primary, "gg sans", sans-serif);
                 font-size: 10px;
                 font-weight: 700;
-                background: var(--background-surface-higher, rgba(255, 255, 255, 0.07));
-                border: 1px solid var(--border-faint, transparent);
-                color: var(--text-muted, #687a92);
+                line-height: 14px;
+                background: color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 15%, rgba(255, 255, 255, 0.04));
+                border: 1px solid color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 30%, transparent);
+                color: color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 55%, #e8ecf2);
                 padding: 1px 6px;
-                border-radius: 8px;
+                border-radius: 999px;
                 flex-shrink: 0;
                 margin-left: 2px;
             }
@@ -316,8 +339,8 @@
                 width: 7px;
                 height: 7px;
                 border-radius: 50%;
-                background: var(--status-danger, var(--brand-500, #e86472));
-                box-shadow: 0 0 6px color-mix(in srgb, var(--status-danger, #e86472) 70%, transparent);
+                background: var(--bc-user-accent, var(--brand-500, var(--ig-accent, #ffffff)));
+                box-shadow: 0 0 6px color-mix(in srgb, var(--bc-user-accent, var(--brand-500, var(--ig-accent, #ffffff))) 68%, transparent);
                 flex-shrink: 0;
                 margin-left: 4px;
             }
@@ -366,18 +389,22 @@
                 flex-direction: column;
                 position: relative;
                 margin: 0;
-                padding: 1px 0 2px 10px;
+                padding: 4px 4px 5px 12px;
                 box-sizing: border-box;
+                overflow: hidden;
+                contain: layout style;
             }
             .bdf-folder-items::before {
                 content: "";
                 position: absolute;
-                left: 17px;
-                top: 2px;
-                bottom: 10px;
+                left: 19px;
+                top: 4px;
+                bottom: 14px;
                 width: 2px;
-                background: color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #e86472)) 42%, var(--border-subtle, rgba(255, 255, 255, 0.08)));
-                border-radius: 1px;
+                background: linear-gradient(180deg,
+                    color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 62%, transparent),
+                    color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 18%, transparent));
+                border-radius: 2px;
                 pointer-events: none;
             }
 
@@ -385,16 +412,17 @@
             .bdf-dm-item {
                 display: flex;
                 align-items: center;
-                height: 44px;
+                height: 42px;
                 padding: 0 8px;
-                margin: 1px 8px 1px 4px;
-                border-radius: var(--radius-sm, 4px);
+                margin: 1px 4px 1px 12px;
+                border-radius: var(--radius-md, 6px);
+                border: 1px solid transparent;
                 cursor: pointer;
                 user-select: none;
                 position: relative;
                 box-sizing: border-box;
                 background: transparent;
-                transition: background 0.1s ease;
+                transition: background 0.12s ease, border-color 0.12s ease;
                 text-decoration: none;
                 color: inherit;
                 contain: layout style;
@@ -402,17 +430,26 @@
             .bdf-dm-item:hover {
                 background: var(--background-modifier-hover, rgba(255, 255, 255, 0.05));
             }
+            .bdf-folder-items .bdf-dm-item:hover {
+                background: color-mix(in srgb, var(--bdf-item-color, var(--brand-500, #9dbfea)) 10%, rgba(255, 255, 255, 0.03));
+                border-color: color-mix(in srgb, var(--bdf-item-color, var(--brand-500, #9dbfea)) 18%, transparent);
+            }
             .bdf-dm-item.bdf-selected {
-                background: var(--background-modifier-selected, rgba(232, 100, 114, 0.16)) !important;
+                background: var(--background-modifier-selected, rgba(157, 191, 234, 0.15)) !important;
+                border-color: color-mix(in srgb, var(--bdf-item-color, var(--brand-500, #9dbfea)) 34%, transparent) !important;
+            }
+            .bdf-folder-items .bdf-dm-item.bdf-selected {
+                background: color-mix(in srgb, var(--bdf-item-color, var(--brand-500, #9dbfea)) 17%, rgba(255, 255, 255, 0.04)) !important;
+                box-shadow: inset 2px 0 0 var(--bdf-item-color, var(--brand-500, #9dbfea));
             }
             .bdf-dm-item::before {
                 content: "";
                 position: absolute;
-                left: -7px;
-                top: 21px;
-                width: 8px;
+                left: -6px;
+                top: 20px;
+                width: 6px;
                 height: 2px;
-                background: color-mix(in srgb, var(--bdf-item-color, var(--brand-500, #e86472)) 42%, var(--border-subtle, rgba(255, 255, 255, 0.08)));
+                background: color-mix(in srgb, var(--bdf-item-color, var(--brand-500, #9dbfea)) 42%, var(--border-subtle, rgba(255, 255, 255, 0.08)));
                 border-radius: 1px;
                 pointer-events: none;
             }
@@ -691,25 +728,36 @@
                 z-index: 99998;
             }
 
-            /* Quick "Add to folder" Context Menu (100% theme-aware) */
+            /* Quick "Add to folder" + Unified DM Context Menu (100% theme-aware) */
+            html[data-bdf-harvest="1"] [class*="layer_"]:has([role="menu"]),
+            [data-bdf-hidden-native="1"] {
+                opacity: 0 !important;
+                pointer-events: none !important;
+                position: fixed !important;
+                left: -99999px !important;
+                top: -99999px !important;
+            }
             .bdf-ctxmenu {
                 position: fixed;
                 z-index: 100001;
-                min-width: 210px;
-                max-height: 340px;
+                min-width: 232px;
+                max-width: 295px;
+                max-height: min(82vh, 660px);
                 overflow-y: auto;
+                scrollbar-width: thin;
                 padding: 6px;
                 border-radius: var(--radius-lg, 8px);
                 background: var(--background-floating, #101722);
                 border: 1px solid var(--border-subtle, #1c2635);
-                box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+                box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65);
                 font-family: var(--font-primary, "gg sans", "Noto Sans", sans-serif);
                 font-size: 13px;
                 font-weight: 500;
                 color: var(--text-normal, #c7d4e6);
+                user-select: none;
             }
             .bdf-ctxmenu-head {
-                padding: 4px 8px 6px;
+                padding: 5px 8px 5px;
                 font-size: 10.5px;
                 font-weight: 700;
                 letter-spacing: 0.05em;
@@ -725,14 +773,28 @@
                 display: flex;
                 align-items: center;
                 gap: 9px;
-                padding: 7px 8px;
+                padding: 6px 8px;
                 border-radius: var(--radius-xs, 4px);
                 cursor: pointer;
-                transition: background 0.1s ease;
+                transition: background 0.1s ease, color 0.1s ease;
             }
-            .bdf-ctxmenu-row:hover {
+            .bdf-ctxmenu-row:hover,
+            .bdf-ctxmenu-row.open {
                 background: var(--background-modifier-hover, rgba(155, 208, 255, 0.08));
                 color: var(--interactive-hover, #f1f6ff);
+            }
+            .bdf-ctxmenu-row.danger {
+                color: var(--text-danger, #e88080);
+            }
+            .bdf-ctxmenu-row.danger:hover,
+            .bdf-ctxmenu-row.danger.open {
+                background: rgba(232, 128, 128, 0.14);
+                color: #ff9c9c;
+            }
+            .bdf-ctxmenu-row.disabled {
+                opacity: 0.42;
+                cursor: default;
+                pointer-events: none;
             }
             .bdf-ctxmenu-dot {
                 width: 9px;
@@ -740,8 +802,36 @@
                 border-radius: 3px;
                 flex: none;
             }
-            .bdf-ctxmenu-label {
+            .bdf-ctxmenu-ico {
+                width: 15px;
+                height: 15px;
+                flex: none;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                opacity: 0.88;
+            }
+            .bdf-ctxmenu-ico svg {
+                width: 15px;
+                height: 15px;
+                display: block;
+            }
+            .bdf-ctxmenu-txt {
                 flex: 1;
+                min-width: 0;
+                display: flex;
+                flex-direction: column;
+                gap: 1px;
+            }
+            .bdf-ctxmenu-label {
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            .bdf-ctxmenu-sub {
+                font-size: 10.5px;
+                font-weight: 400;
+                color: var(--text-muted, #7c8390);
                 overflow: hidden;
                 text-overflow: ellipsis;
                 white-space: nowrap;
@@ -749,6 +839,13 @@
             .bdf-ctxmenu-check {
                 color: var(--brand-500, #e86472);
                 font-weight: 700;
+                flex: none;
+            }
+            .bdf-ctxmenu-caret {
+                color: var(--text-muted, #7c8390);
+                font-size: 14px;
+                line-height: 1;
+                flex: none;
             }
             .bdf-ctxmenu-sep {
                 height: 1px;
@@ -1004,7 +1101,7 @@
                 wireStore(stores.pinned, () => scheduleReconcile(160));
                 wireStore(stores.users, () => scheduleSlowReconcile());
                 wireStore(stores.presence, () => scheduleSlowReconcile());
-                wireStore(stores.readState, () => scheduleSlowReconcile());
+                wireStore(stores.readState, () => scheduleReconcile(120));
                 wireStore(stores.relationship, () => scheduleSlowReconcile());
             }
         }
@@ -1164,17 +1261,17 @@
             return "";
         }
 
-        function isChannelUnreadFast(chId, ul) {
+        function isChannelUnreadFast(chId, ul, activeChId) {
+            if (activeChId && chId === activeChId) return false;
             try {
-                if (stores.readState) {
-                    if (stores.readState.getMentionCount && stores.readState.getMentionCount(chId) > 0) return true;
-                    if (stores.readState.hasUnread && stores.readState.hasUnread(chId)) return true;
+                if (stores.readState && stores.readState.getMentionCount) {
+                    return Number(stores.readState.getMentionCount(chId)) > 0;
                 }
             } catch { }
             if (ul) {
-                const a = ul.querySelector(`a[href*="/channels/@me/${chId}"]`);
+                const a = ul.querySelector(`a[href="/channels/@me/${chId}"]`);
                 const li = a && (a.closest("li") || a.parentElement);
-                if (li && li.querySelector('[class*="badge_"], [class*="numberBadge_"], [class*="unread_"]')) return true;
+                if (li && li.querySelector('[class*="numberBadge_"]')) return true;
             }
             return false;
         }
@@ -1190,9 +1287,9 @@
             let hasUnread = false;
             let isPinned = false;
             try {
-                if (stores.readState) {
-                    if (stores.readState.getMentionCount) unreadCount = Number(stores.readState.getMentionCount(channelId)) || 0;
-                    if (stores.readState.hasUnread) hasUnread = !!stores.readState.hasUnread(channelId);
+                if (stores.readState && stores.readState.getMentionCount) {
+                    unreadCount = Number(stores.readState.getMentionCount(channelId)) || 0;
+                    hasUnread = unreadCount > 0;
                 }
                 if (stores.pinned && stores.pinned.isPinned) isPinned = !!stores.pinned.isPinned(channelId);
             } catch { }
@@ -1480,21 +1577,9 @@
             });
 
             el.addEventListener("contextmenu", (e) => {
-                const ul = getDMListUl();
-                const nativeA = ul && ul.querySelector(`a[href*="/channels/@me/${chId}"]`);
-                if (nativeA) {
-                    e.preventDefault();
-                    nativeA.dispatchEvent(new MouseEvent("contextmenu", {
-                        bubbles: true,
-                        cancelable: true,
-                        view: window,
-                        clientX: e.clientX,
-                        clientY: e.clientY
-                    }));
-                } else if (!e.shiftKey && !e.ctrlKey && !e.altKey) {
-                    e.preventDefault();
-                    openFolderMenu(chId, e.clientX, e.clientY);
-                }
+                e.preventDefault();
+                e.stopPropagation();
+                openDMContextMenu(chId, e.clientX, e.clientY);
             });
 
             removeBtn.addEventListener("click", (e) => {
@@ -1916,16 +2001,45 @@
                     const isLast = i === visibleFolders.length - 1;
                     if (p.isFirst !== isFirst) { p.isFirst = isFirst; rec.upBtn.disabled = isFirst; }
                     if (p.isLast !== isLast) { p.isLast = isLast; rec.downBtn.disabled = isLast; }
-                    if (p.collapsed !== f.collapsed) {
+                    const wasCollapsed = p.collapsed;
+                    if (wasCollapsed !== f.collapsed) {
                         p.collapsed = f.collapsed;
                         rec.header.classList.toggle("bdf-collapsed", f.collapsed);
-                        rec.itemsWrap.style.display = f.collapsed ? "none" : "";
+                        if (rec.folderAnim) { try { rec.folderAnim.cancel(); } catch { } rec.folderAnim = null; }
+                        if (wasCollapsed === undefined) {
+                            rec.itemsWrap.style.display = f.collapsed ? "none" : "";
+                        } else if (!f.collapsed) {
+                            rec.itemsWrap.style.display = "";
+                            if (typeof rec.itemsWrap.animate === "function") {
+                                const anim = rec.itemsWrap.animate([
+                                    { opacity: 0, clipPath: "inset(0 0 100% 0)", transform: "translate3d(0,-6px,0)" },
+                                    { opacity: 1, clipPath: "inset(0 0 0% 0)", transform: "translate3d(0,0,0)" }
+                                ], { duration: 165, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+                                rec.folderAnim = anim;
+                                anim.onfinish = anim.oncancel = () => { if (rec.folderAnim === anim) rec.folderAnim = null; };
+                            }
+                        } else if (typeof rec.itemsWrap.animate === "function") {
+                            const anim = rec.itemsWrap.animate([
+                                { opacity: 1, clipPath: "inset(0 0 0% 0)", transform: "translate3d(0,0,0)" },
+                                { opacity: 0, clipPath: "inset(0 0 100% 0)", transform: "translate3d(0,-6px,0)" }
+                            ], { duration: 135, easing: "cubic-bezier(0.4, 0, 1, 1)" });
+                            rec.folderAnim = anim;
+                            anim.onfinish = () => {
+                                if (rec.folderAnim === anim) {
+                                    rec.folderAnim = null;
+                                    if (p.collapsed) rec.itemsWrap.style.display = "none";
+                                }
+                            };
+                            anim.oncancel = () => { if (rec.folderAnim === anim) rec.folderAnim = null; };
+                        } else {
+                            rec.itemsWrap.style.display = "none";
+                        }
                     }
 
                     let hasUnread = false;
                     if (f.collapsed) {
                         for (const chId of f.channelIds) {
-                            if (isChannelUnreadFast(chId, ul)) { hasUnread = true; break; }
+                            if (isChannelUnreadFast(chId, ul, activeChId)) { hasUnread = true; break; }
                         }
                     } else {
                         const desiredMembers = [];
@@ -2316,52 +2430,228 @@
         document.addEventListener("mouseup", onDragMouseUp);
         document.addEventListener("click", onDragClick, true);
 
-        // ==================== Quick "Add to folder" Menu ====================
-        function closeBdfMenu() {
+        // ==================== Unified Pretty Context Menu ====================
+        function closeBdfSubMenu() {
+            if (bdfSubMenu) {
+                bdfSubMenu.remove();
+                bdfSubMenu = null;
+            }
+            if (bdfMenu) {
+                bdfMenu.querySelectorAll(".bdf-ctxmenu-row.open").forEach(r => r.classList.remove("open"));
+            }
+        }
+
+        function releaseNativeLayers(dismissNative) {
+            document.documentElement.removeAttribute("data-bdf-harvest");
+            for (const layer of bdfNativeLayers) {
+                try { layer.removeAttribute("data-bdf-hidden-native"); } catch { }
+            }
+            bdfNativeLayers = [];
+            if (dismissNative && document.querySelector('[role="menu"]')) {
+                try { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, which: 27, bubbles: true })); } catch { }
+            }
+        }
+
+        function closeBdfMenu(keepNativeForClick) {
+            harvestSeq++;
+            closeBdfSubMenu();
             if (bdfMenu) {
                 bdfMenu.remove();
                 bdfMenu = null;
             }
+            releaseNativeLayers(!keepNativeForClick);
         }
 
-        function addMenuRow(menu, label, onClick, dotColor, checked) {
+        function addMenuRow(menu, opts, onClick) {
+            const cfg = typeof opts === "string"
+                ? { label: opts, dotColor: arguments[2], checked: arguments[3], onClick: arguments[1] }
+                : opts;
+            const fn = typeof opts === "string" ? onClick : cfg.onClick;
+
             const rowEl = document.createElement("div");
-            rowEl.className = "bdf-ctxmenu-row";
-            if (dotColor !== undefined) {
+            rowEl.className = "bdf-ctxmenu-row" + (cfg.danger ? " danger" : "") + (cfg.disabled ? " disabled" : "");
+
+            if (cfg.dotColor !== undefined) {
                 const dot = document.createElement("i");
                 dot.className = "bdf-ctxmenu-dot";
-                dot.style.background = dotColor || "#687a92";
+                dot.style.background = cfg.dotColor || "#687a92";
                 rowEl.appendChild(dot);
+            } else if (cfg.iconSvg) {
+                const ico = document.createElement("span");
+                ico.className = "bdf-ctxmenu-ico";
+                ico.appendChild(cfg.iconSvg);
+                rowEl.appendChild(ico);
             }
+
+            const txt = document.createElement("div");
+            txt.className = "bdf-ctxmenu-txt";
             const lbl = document.createElement("span");
             lbl.className = "bdf-ctxmenu-label";
-            lbl.textContent = label;
-            rowEl.appendChild(lbl);
-            if (checked) {
+            lbl.textContent = cfg.label || "";
+            txt.appendChild(lbl);
+            if (cfg.subtext) {
+                const sub = document.createElement("span");
+                sub.className = "bdf-ctxmenu-sub";
+                sub.textContent = cfg.subtext;
+                txt.appendChild(sub);
+            }
+            rowEl.appendChild(txt);
+
+            if (cfg.checked) {
                 const chk = document.createElement("span");
                 chk.className = "bdf-ctxmenu-check";
                 chk.textContent = "✓";
                 rowEl.appendChild(chk);
+            } else if (cfg.hasSub) {
+                const caret = document.createElement("span");
+                caret.className = "bdf-ctxmenu-caret";
+                caret.textContent = "›";
+                rowEl.appendChild(caret);
             }
-            rowEl.addEventListener("click", (ev) => {
-                ev.stopPropagation();
-                closeBdfMenu();
-                onClick();
-            });
+
+            if (typeof cfg.onHover === "function" && !cfg.disabled) {
+                rowEl.addEventListener("mouseenter", () => cfg.onHover(rowEl));
+            } else {
+                rowEl.addEventListener("mouseenter", () => {
+                    if (!menu.classList.contains("bdf-submenu")) closeBdfSubMenu();
+                });
+            }
+
+            if (typeof fn === "function" && !cfg.disabled) {
+                rowEl.addEventListener("click", (ev) => {
+                    ev.stopPropagation();
+                    fn(rowEl);
+                });
+            }
             menu.appendChild(rowEl);
+            return rowEl;
         }
 
-        function openFolderMenu(chId, x, y) {
-            closeBdfMenu();
-            const cur = findFolderOfChannel(chId);
-            const menu = document.createElement("div");
-            menu.className = "bdf-ctxmenu";
+        function addMenuSep(menu) {
+            const sep = document.createElement("div");
+            sep.className = "bdf-ctxmenu-sep";
+            menu.appendChild(sep);
+        }
 
+        function addMenuHead(menu, text) {
             const head = document.createElement("div");
             head.className = "bdf-ctxmenu-head";
-            head.textContent = "Add to folder";
+            head.textContent = text;
             menu.appendChild(head);
+        }
 
+        function markNativeLayerHidden(menuEl) {
+            if (!menuEl) return;
+            const layer = menuEl.closest('[class*="layer_"]') || menuEl;
+            layer.setAttribute("data-bdf-hidden-native", "1");
+            if (!bdfNativeLayers.includes(layer)) bdfNativeLayers.push(layer);
+        }
+
+        function parseNativeMenuItems(menuEl) {
+            const items = [];
+            if (!menuEl) return items;
+            const walk = (container) => {
+                for (const child of container.children) {
+                    const role = child.getAttribute && child.getAttribute("role");
+                    if (role === "separator") {
+                        if (items.length && items[items.length - 1].type !== "sep") items.push({ type: "sep" });
+                        continue;
+                    }
+                    if (role === "menuitem" || role === "menuitemcheckbox" || role === "menuitemradio") {
+                        const lblEl = child.querySelector('[class*="label_"]') || child;
+                        const subEl = child.querySelector('[class*="subtext_"]');
+                        const label = (lblEl.textContent || "").trim();
+                        if (!label) continue;
+                        const subtext = subEl ? (subEl.textContent || "").trim() : "";
+                        let iconSvg = null;
+                        for (const svg of child.querySelectorAll("svg")) {
+                            if (svg.closest('[class*="caret_"], [class*="checkbox_"], [class*="radio_"]')) continue;
+                            if (lblEl !== child && (svg.compareDocumentPosition(lblEl) & Node.DOCUMENT_POSITION_FOLLOWING) === 0) continue;
+                            iconSvg = svg.cloneNode(true);
+                            iconSvg.removeAttribute("width");
+                            iconSvg.removeAttribute("height");
+                            break;
+                        }
+                        const cls = String(child.className || "");
+                        items.push({
+                            type: "item",
+                            el: child,
+                            label,
+                            subtext,
+                            iconSvg,
+                            danger: /colorDanger|danger/i.test(cls),
+                            disabled: child.getAttribute("aria-disabled") === "true" || /disabled/i.test(cls),
+                            checked: child.getAttribute("aria-checked") === "true",
+                            hasSub: child.getAttribute("aria-haspopup") === "menu" || !!child.querySelector('[class*="caret_"]')
+                        });
+                        continue;
+                    }
+                    if (child.children && child.children.length) walk(child);
+                }
+            };
+            walk(menuEl);
+            while (items.length && items[items.length - 1].type === "sep") items.pop();
+            return items;
+        }
+
+        function openSubMenu(parentRow, nativeItemEl, parentNativeMenu, token) {
+            closeBdfSubMenu();
+            if (!nativeItemEl || !parentRow || !parentRow.isConnected) return;
+            parentRow.classList.add("open");
+            const existing = new Set(document.querySelectorAll('[role="menu"]'));
+            try {
+                nativeItemEl.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+                nativeItemEl.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+            } catch { }
+            let tries = 0;
+            const poll = () => {
+                if (token !== harvestSeq || !bdfMenu || !parentRow.isConnected) return;
+                const subNative = [...document.querySelectorAll('[role="menu"]')].find(m => m !== parentNativeMenu && !existing.has(m));
+                if (!subNative) {
+                    if (++tries < 14) requestAnimationFrame(poll);
+                    return;
+                }
+                markNativeLayerHidden(subNative);
+                const subItems = parseNativeMenuItems(subNative);
+                if (!subItems.length) {
+                    if (++tries < 14) requestAnimationFrame(poll);
+                    return;
+                }
+                const sub = document.createElement("div");
+                sub.className = "bdf-ctxmenu bdf-submenu";
+                for (const it of subItems) {
+                    if (it.type === "sep") { addMenuSep(sub); continue; }
+                    addMenuRow(sub, {
+                        label: it.label,
+                        subtext: it.subtext,
+                        iconSvg: it.iconSvg,
+                        danger: it.danger,
+                        disabled: it.disabled,
+                        checked: it.checked,
+                        hasSub: it.hasSub,
+                        onClick: () => {
+                            const target = it.el;
+                            closeBdfMenu(true);
+                            try { target.click(); } catch { }
+                            setTimeout(() => { if (running) scheduleReconcile(120); }, 250);
+                        }
+                    });
+                }
+                document.body.appendChild(sub);
+                const pr = parentRow.getBoundingClientRect();
+                const sr = sub.getBoundingClientRect();
+                let left = pr.right + 4;
+                if (left + sr.width > window.innerWidth - 8) left = pr.left - sr.width - 4;
+                sub.style.left = Math.max(8, Math.min(left, window.innerWidth - sr.width - 8)) + "px";
+                sub.style.top = Math.max(8, Math.min(pr.top - 6, window.innerHeight - sr.height - 8)) + "px";
+                bdfSubMenu = sub;
+            };
+            requestAnimationFrame(poll);
+        }
+
+        function appendFolderSection(menu, chId) {
+            const cur = findFolderOfChannel(chId);
+            addMenuHead(menu, "Add to folder");
             if (state.folders.length === 0) {
                 const none = document.createElement("div");
                 none.className = "bdf-ctxmenu-empty";
@@ -2370,33 +2660,118 @@
             } else {
                 for (const f of state.folders) {
                     const inHere = f.channelIds.includes(chId);
-                    addMenuRow(menu, f.name, () => {
-                        for (const x of state.folders) x.channelIds = x.channelIds.filter(id => id !== chId);
-                        if (!inHere) f.channelIds.push(chId);
-                        saveState();
-                        render();
-                    }, f.color, inHere);
+                    addMenuRow(menu, {
+                        label: f.name,
+                        dotColor: f.color,
+                        checked: inHere,
+                        onClick: () => {
+                            closeBdfMenu(false);
+                            for (const x of state.folders) x.channelIds = x.channelIds.filter(id => id !== chId);
+                            if (!inHere) f.channelIds.push(chId);
+                            saveState();
+                            render();
+                        }
+                    });
                 }
             }
-
-            const sep = document.createElement("div");
-            sep.className = "bdf-ctxmenu-sep";
-            menu.appendChild(sep);
-
-            addMenuRow(menu, "＋  New folder…", () => {
-                for (const x of state.folders) x.channelIds = x.channelIds.filter(id => id !== chId);
-                const nf = { id: "dmf_" + Math.random().toString(36).slice(2, 9), name: "New Folder", color: "#e86472", collapsed: false, channelIds: [chId] };
-                state.folders.unshift(nf);
-                saveState();
-                render();
-                showFolderModal(nf, true);
-            });
-
-            if (cur) {
-                addMenuRow(menu, `Remove from “${cur.name}”`, () => {
-                    cur.channelIds = cur.channelIds.filter(id => id !== chId);
+            addMenuSep(menu);
+            addMenuRow(menu, {
+                label: "＋  New folder…",
+                onClick: () => {
+                    closeBdfMenu(false);
+                    for (const x of state.folders) x.channelIds = x.channelIds.filter(id => id !== chId);
+                    const nf = { id: "dmf_" + Math.random().toString(36).slice(2, 9), name: "New Folder", color: "#e86472", collapsed: false, channelIds: [chId] };
+                    state.folders.unshift(nf);
                     saveState();
                     render();
+                    showFolderModal(nf, true);
+                }
+            });
+            if (cur) {
+                addMenuRow(menu, {
+                    label: `Remove from “${cur.name}”`,
+                    onClick: () => {
+                        closeBdfMenu(false);
+                        cur.channelIds = cur.channelIds.filter(id => id !== chId);
+                        saveState();
+                        render();
+                    }
+                });
+            }
+        }
+
+        function closeDMFallback(chId) {
+            try {
+                if (!closePrivateChannelFn && api.webpack) {
+                    const mod = api.webpack.findByProps && api.webpack.findByProps(["closePrivateChannel"], "closePrivateChannel");
+                    if (mod && typeof mod.closePrivateChannel === "function") closePrivateChannelFn = mod.closePrivateChannel.bind(mod);
+                }
+                if (closePrivateChannelFn) {
+                    closePrivateChannelFn(chId);
+                    setTimeout(() => { if (running) scheduleReconcile(120); }, 250);
+                    return;
+                }
+            } catch { }
+            navigateToDM(chId);
+        }
+
+        function renderUnifiedMenu(chId, x, y, nativeMenu, nativeItems, token) {
+            if (token !== harvestSeq) return;
+            closeBdfSubMenu();
+            if (bdfMenu) { bdfMenu.remove(); bdfMenu = null; }
+
+            const menu = document.createElement("div");
+            menu.className = "bdf-ctxmenu";
+
+            appendFolderSection(menu, chId);
+
+            if (nativeItems && nativeItems.length) {
+                addMenuSep(menu);
+                addMenuHead(menu, "DM Options");
+                for (const it of nativeItems) {
+                    if (it.type === "sep") { addMenuSep(menu); continue; }
+                    addMenuRow(menu, {
+                        label: it.label,
+                        subtext: it.subtext,
+                        iconSvg: it.iconSvg,
+                        danger: it.danger,
+                        disabled: it.disabled,
+                        checked: it.checked,
+                        hasSub: it.hasSub,
+                        onHover: it.hasSub ? (rowEl) => openSubMenu(rowEl, it.el, nativeMenu, token) : undefined,
+                        onClick: it.hasSub
+                            ? (rowEl) => openSubMenu(rowEl, it.el, nativeMenu, token)
+                            : () => {
+                                const target = it.el;
+                                closeBdfMenu(true);
+                                try { target.click(); } catch { }
+                                setTimeout(() => { if (running) scheduleReconcile(120); }, 250);
+                            }
+                    });
+                }
+            } else {
+                addMenuSep(menu);
+                addMenuHead(menu, "DM Options");
+                addMenuRow(menu, {
+                    label: "Open DM",
+                    onClick: () => { closeBdfMenu(false); navigateToDM(chId); }
+                });
+                const ch = getChannelInfo(chId);
+                if (ch && ch.recipients && ch.recipients.length === 1) {
+                    const uid = String(ch.recipients[0]);
+                    addMenuRow(menu, {
+                        label: "Copy User ID",
+                        onClick: () => { closeBdfMenu(false); try { navigator.clipboard.writeText(uid); } catch { } }
+                    });
+                }
+                addMenuRow(menu, {
+                    label: "Copy Channel ID",
+                    onClick: () => { closeBdfMenu(false); try { navigator.clipboard.writeText(String(chId)); } catch { } }
+                });
+                addMenuRow(menu, {
+                    label: "Close DM",
+                    danger: true,
+                    onClick: () => { closeBdfMenu(false); closeDMFallback(chId); }
                 });
             }
 
@@ -2407,23 +2782,110 @@
             bdfMenu = menu;
         }
 
+        function openFolderMenu(chId, x, y) {
+            closeBdfMenu(false);
+            const token = harvestSeq;
+            const menu = document.createElement("div");
+            menu.className = "bdf-ctxmenu";
+            appendFolderSection(menu, chId);
+            document.body.appendChild(menu);
+            const r = menu.getBoundingClientRect();
+            menu.style.left = Math.max(8, Math.min(x, window.innerWidth - r.width - 8)) + "px";
+            menu.style.top = Math.max(8, Math.min(y, window.innerHeight - r.height - 8)) + "px";
+            bdfMenu = menu;
+            return token;
+        }
+
+        function openDMContextMenu(chId, x, y) {
+            closeBdfMenu(false);
+            const token = ++harvestSeq;
+            const ul = getDMListUl();
+            const nativeA = ul && ul.querySelector(`a[href*="/channels/@me/${chId}"]`);
+            if (!nativeA) {
+                renderUnifiedMenu(chId, x, y, null, null, token);
+                return;
+            }
+            const existing = new Set(document.querySelectorAll('[role="menu"]'));
+            document.documentElement.setAttribute("data-bdf-harvest", "1");
+            harvestingNative = true;
+            try {
+                nativeA.dispatchEvent(new MouseEvent("contextmenu", {
+                    bubbles: true,
+                    cancelable: true,
+                    view: window,
+                    clientX: x,
+                    clientY: y
+                }));
+            } finally {
+                harvestingNative = false;
+            }
+
+            let tries = 0;
+            const poll = () => {
+                if (token !== harvestSeq || !running) {
+                    document.documentElement.removeAttribute("data-bdf-harvest");
+                    return;
+                }
+                const nativeMenu = [...document.querySelectorAll('[role="menu"]')].find(m => !existing.has(m));
+                if (nativeMenu) {
+                    const items = parseNativeMenuItems(nativeMenu);
+                    if (items.length || tries >= 10) {
+                        markNativeLayerHidden(nativeMenu);
+                        document.documentElement.removeAttribute("data-bdf-harvest");
+                        renderUnifiedMenu(chId, x, y, nativeMenu, items, token);
+                        return;
+                    }
+                }
+                if (++tries < 14) {
+                    requestAnimationFrame(poll);
+                } else {
+                    document.documentElement.removeAttribute("data-bdf-harvest");
+                    renderUnifiedMenu(chId, x, y, null, null, token);
+                }
+            };
+            requestAnimationFrame(poll);
+        }
+
         const onFolderCtx = (e) => {
-            if (!running) return;
-            const key = api.settings.get("menuKey", "shift");
-            const held = key === "ctrl" ? e.ctrlKey : key === "alt" ? e.altKey : e.shiftKey;
-            if (!held) return;
+            if (!running || harvestingNative) return;
+            if (e.target && e.target.closest && e.target.closest(".bdf-folder-header")) return;
             const item = e.target && e.target.closest && e.target.closest('.bdf-dm-item, li:has(a[href*="/channels/@me/"]), a[href*="/channels/@me/"]');
             if (!item) return;
             const chId = getDMChannelIdFromElement(item);
             if (!chId || chId === "@me" || !/^\d+$/.test(String(chId))) return;
+            const key = api.settings.get("menuKey", "shift");
+            const held = key === "ctrl" ? e.ctrlKey : key === "alt" ? e.altKey : e.shiftKey;
+            const unify = api.settings.get("unifiedMenu", true);
+            if (!unify && !held) return;
             e.preventDefault();
             e.stopPropagation();
-            openFolderMenu(String(chId), e.clientX, e.clientY);
+            if (unify) openDMContextMenu(String(chId), e.clientX, e.clientY);
+            else openFolderMenu(String(chId), e.clientX, e.clientY);
+        };
+
+        const onMenuDocClick = (e) => {
+            if (!bdfMenu && !bdfSubMenu) return;
+            const t = e.target;
+            if (t && ((bdfMenu && bdfMenu.contains(t)) || (bdfSubMenu && bdfSubMenu.contains(t)))) return;
+            closeBdfMenu(false);
+        };
+        const onMenuScroll = (e) => {
+            if (!bdfMenu && !bdfSubMenu) return;
+            const t = e.target;
+            if (t && (t === bdfMenu || t === bdfSubMenu || (bdfMenu && bdfMenu.contains(t)) || (bdfSubMenu && bdfSubMenu.contains(t)))) return;
+            closeBdfMenu(false);
+        };
+        const onMenuKey = (e) => {
+            if (e.key === "Escape" && (bdfMenu || bdfSubMenu)) {
+                e.stopPropagation();
+                closeBdfMenu(false);
+            }
         };
 
         document.addEventListener("contextmenu", onFolderCtx, true);
-        document.addEventListener("click", closeBdfMenu, true);
-        document.addEventListener("scroll", closeBdfMenu, true);
+        document.addEventListener("mousedown", onMenuDocClick, true);
+        document.addEventListener("scroll", onMenuScroll, true);
+        document.addEventListener("keydown", onMenuKey, true);
 
         // ==================== Observers & Lifecycle ====================
         function ensureObserved() {
@@ -2444,7 +2906,7 @@
         if (api.dom && api.dom.observe) {
             api.dom.observe(() => {
                 if (running) ensureObserved();
-            }, { throttle: 350 });
+            }, { throttle: 850 });
         }
         ensureObserved();
 
@@ -2456,7 +2918,7 @@
                 const rootContainer = ul.parentElement.querySelector("#bdf-folders-container");
                 if (!rootContainer || ul.nextElementSibling !== rootContainer) render();
             }
-        }, 2500);
+        }, 4000);
 
         api.cleanup(() => {
             running = false;
@@ -2471,8 +2933,9 @@
             document.removeEventListener("mouseup", onDragMouseUp);
             document.removeEventListener("click", onDragClick, true);
             document.removeEventListener("contextmenu", onFolderCtx, true);
-            document.removeEventListener("click", closeBdfMenu, true);
-            document.removeEventListener("scroll", closeBdfMenu, true);
+            document.removeEventListener("mousedown", onMenuDocClick, true);
+            document.removeEventListener("scroll", onMenuScroll, true);
+            document.removeEventListener("keydown", onMenuKey, true);
 
             for (const fn of storeCleanups) { try { fn(); } catch { } }
             storeCleanups.length = 0;
@@ -2501,10 +2964,11 @@
     },
 
     options(api) {
-        const { h, row, note, select } = api.ui;
+        const { h, row, note, select, toggle } = api.ui;
         return [
-            note("Two ways to organize DMs into folders:\n  1) Drag a DM onto a folder (or onto another DM to make a new folder).\n  2) Hold the key below and right-click a DM to pick a folder (or make a new one). Right-click a folder header to rename / recolor it."),
-            select ? row("Quick “Add to folder” menu", select([["shift", "Shift + right-click"], ["ctrl", "Ctrl + right-click"], ["alt", "Alt + right-click"]], api.settings.get("menuKey", "shift"), v => api.settings.set("menuKey", v))) : null,
+            note("Two ways to organize DMs into folders:\n  1) Drag a DM onto a folder (or onto another DM to make a new folder).\n  2) Right-click any DM for the unified Skycord menu (folders + Close DM, Pin, Profile, etc.). Right-click a folder header to rename / recolor it."),
+            toggle ? row("Unified DM right-click menu (folders + Discord options)", toggle(api.settings.get("unifiedMenu", true), v => api.settings.set("unifiedMenu", v))) : null,
+            select ? row("Quick “Add to folder” shortcut (when unified menu is off)", select([["shift", "Shift + right-click"], ["ctrl", "Ctrl + right-click"], ["alt", "Alt + right-click"]], api.settings.get("menuKey", "shift"), v => api.settings.set("menuKey", v))) : null,
             note("Drag and drop folders or DMs with left click (or use the up/down arrows on a folder header) to reorder, group, or ungroup them."),
             row("Reset all folders", (() => {
                 const b = h("button", {
@@ -2514,9 +2978,9 @@
                 b.addEventListener("click", () => {
                     if (confirm("Are you sure you want to remove all DM folders? Your messages will not be deleted, and DMs will return to the main list.")) {
                         api.settings.set("folders", []);
-                        window.__beecordDiskFolders = [];
-                        try { localStorage.removeItem("beecord_dm_folders"); } catch { }
-                        try { console.log("[beecord] cmd:save-folders:[]"); } catch { }
+                        window.__skycordDiskFolders = [];
+                        try { localStorage.removeItem("skycord_dm_folders"); } catch { }
+                        try { console.log("[skycord] cmd:save-folders:[]"); } catch { }
                         location.reload();
                     }
                 });

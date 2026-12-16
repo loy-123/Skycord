@@ -3,7 +3,7 @@
 // (optionally) the text is put back in the message box so you can fix it.
 // Note: the core answers a cancelled send with HTTP 400 and remembers its nonce, so Discord's automatic
 // retry can't sneak the message through (that was why undo used to fail).
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "undo-send",
     name: "Undo Send",
     description: "Waits a few seconds before a message is really sent and shows an Undo button (or press Esc / Ctrl+Z) to stop it.",
@@ -15,7 +15,7 @@
     start(api) {
         const { h } = api.ui;
         const pending = [];
-        const bar = h("div", { id: "beecord-undo" });
+        const bar = h("div", { id: "skycord-undo" });
         bar.style.cssText = "position:fixed;left:50%;bottom:92px;transform:translateX(-50%);z-index:100000;display:none;flex-direction:column;gap:6px;align-items:center";
         document.body.append(bar);
         api.cleanup(() => { for (const p of [...pending]) p.send(); bar.remove(); });
@@ -82,14 +82,14 @@
         }, 90);
 
         api.addStyle(`
-            #beecord-undo .bc-undo-card{position:relative;display:flex;align-items:center;gap:14px;padding:8px 8px 10px 14px;overflow:hidden;max-width:560px;
+            #skycord-undo .bc-undo-card{position:relative;display:flex;align-items:center;gap:14px;padding:8px 8px 10px 14px;overflow:hidden;max-width:560px;
                 border-radius:var(--ig-r-card,10px);border:1px solid var(--ig-border,#202020);background:var(--ig-panel,#111);color:var(--ig-bright,#e8ecf2);
                 font:500 12.5px var(--ig-font,"JetBrains Mono",ui-monospace,monospace);box-shadow:0 6px 24px rgba(0,0,0,.45)}
-            #beecord-undo .bc-undo-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-            #beecord-undo .bc-undo-btn{height:24px;padding:0 12px;border:0;border-radius:var(--ig-r,6px);cursor:pointer;
+            #skycord-undo .bc-undo-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+            #skycord-undo .bc-undo-btn{height:24px;padding:0 12px;border:0;border-radius:var(--ig-r,6px);cursor:pointer;
                 background:var(--ig-accent,#9dbfea);color:#0c0c0c;font:700 12px var(--ig-font,"JetBrains Mono",ui-monospace,monospace)}
-            #beecord-undo .bc-undo-btn:hover{filter:brightness(1.1)}
-            #beecord-undo .bc-undo-fill{position:absolute;left:0;bottom:0;height:2px;background:var(--ig-accent,#9dbfea);transition:width .1s linear}`);
+            #skycord-undo .bc-undo-btn:hover{filter:brightness(1.1)}
+            #skycord-undo .bc-undo-fill{position:absolute;left:0;bottom:0;height:2px;background:var(--ig-accent,#9dbfea);transition:width .1s linear}`);
     },
 
     options(api) {

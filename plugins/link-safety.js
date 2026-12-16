@@ -5,7 +5,7 @@
 //  - link shorteners (bit.ly, tinyurl...) hide where they go -> orange
 //  - masked links whose text shows a different site than the real target -> orange
 // Nothing is fetched: opening a link to "check" it would already give your IP to the logger.
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "link-safety",
     name: "Link Safety",
     description: "Marks IP-grabber, phishing, look-alike, shortened and masked links in chat and asks before you open them.",
@@ -65,7 +65,8 @@
             a[data-bc-link="warn"]{text-decoration:underline wavy #f0b232!important}`);
         const mark = () => {
             if (document.hidden || !api.settings.get("mark", true)) return;
-            for (const a of document.querySelectorAll('li[id^="chat-messages-"] a[href], [class*="embed"] a[href]')) {
+            for (const a of document.querySelectorAll('li[id^="chat-messages-"] a[href]:not([data-bc-lc]), [class*="embed"] a[href]:not([data-bc-lc])')) {
+                a.setAttribute("data-bc-lc", "1");
                 if (a.__bcChecked === a.href) continue;
                 a.__bcChecked = a.href;
                 const r = check(a);
@@ -73,8 +74,8 @@
                 else a.removeAttribute("data-bc-link");
             }
         };
-        api.dom.observe(mark, { throttle: 350 }); // shared core watcher
-        api.cleanup(() => { for (const a of document.querySelectorAll("a[data-bc-link]")) { a.removeAttribute("data-bc-link"); a.__bcChecked = null; } });
+        api.dom.observe(mark, { throttle: 800 }); // shared core watcher
+        api.cleanup(() => { for (const a of document.querySelectorAll("a[data-bc-lc], a[data-bc-link]")) { a.removeAttribute("data-bc-lc"); a.removeAttribute("data-bc-link"); a.__bcChecked = null; } });
 
         const approved = new WeakSet();
         const onClick = async e => {

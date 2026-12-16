@@ -10,7 +10,7 @@
 // After each toggle we re-send the last voice state packet so the change shows up for others at once.
 let ctl = null; // lets the settings tab talk to the running plugin
 
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "voice",
     name: "Fake Mute / Deafen",
     description: "Adds one button (incognito icon) to the left of the real mic button. When it is red, everyone in the voice channel sees you muted and/or deafened while your mic and sound still work. Choose what it fakes below.",
@@ -316,9 +316,8 @@ let ctl = null; // lets the settings tab talk to the running plugin
         const MUTE_RE = /(?:^|\b)(mute|unmute|wycisz|wyciszenie|mikrofon|mic)(?:\b|$)/i;
         const DEAF_RE = /(?:^|\b)(deafen|undeafen|dźwięk|ogłuszenie|ogłusz|słuchawki)(?:\b|$)/i;
         const usable = el => !el.hasAttribute("data-bc-btn") &&
-            !el.closest("#blxstncord-panel") &&
-            !el.closest("#beecord-panel") &&
-            !el.closest('[role="dialog"],[aria-modal="true"]') &&
+            !el.closest("#skycord-panel") &&
+                        !el.closest('[role="dialog"],[aria-modal="true"]') &&
             !el.closest('#bsp-card, .bsp-card, [data-bsp]');
 
         function findButtonsRow() {
@@ -402,7 +401,7 @@ let ctl = null; // lets the settings tab talk to the running plugin
         }
 
         let timer = null;
-        api.dom.observe(() => { try { ensureButtons(); } catch (e) { api.log("button error: " + (e && e.message || e)); } }, { throttle: 300 });   // shared core watcher
+        api.dom.observe(() => { try { ensureButtons(); } catch (e) { api.log("button error: " + (e && e.message || e)); } }, { throttle: 1000 });   // shared core watcher
         try { ensureButtons(); } catch { }
 
         const diag = setTimeout(() => {

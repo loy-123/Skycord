@@ -1,7 +1,7 @@
 // Custom Cursor: replace the mouse cursor while you're over Discord. Static styles use plain CSS; animated
 // built-ins, your own image/GIF, and imported .ani/.cur files hide the real pointer and draw a follower
 // element (CSS cursors can't animate). Only affects the Discord window; normal everywhere else.
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "custom-cursor",
     name: "Custom Cursor",
     description: "Give Discord its own cursor: static styles, animated built-ins, your image/GIF, or an imported .ani/.cur file. Only affects Discord.",
@@ -42,7 +42,7 @@
         const getSize = () => cachedSize;
         const stopFollower = () => {
             if (follower) { follower.remove(); follower = null; }
-            try { document.querySelectorAll("#beecord-cursor").forEach(e => e.remove()); } catch { }
+            try { document.querySelectorAll("#skycord-cursor").forEach(e => e.remove()); } catch { }
             if (raf) { cancelAnimationFrame(raf); raf = 0; }
             if (frameTimer) { clearTimeout(frameTimer); frameTimer = 0; }
             kick = null; placeFn = null; liveResize = null; isVisible = false;
@@ -67,7 +67,7 @@
         const mkFollower = () => {
             stopFollower();
             follower = document.createElement("div");
-            follower.id = "beecord-cursor";
+            follower.id = "skycord-cursor";
             isVisible = mx >= 0 && my >= 0;
             follower.style.cssText = "position:fixed;left:0;top:0;pointer-events:none;z-index:2147483647;contain:layout style;backface-visibility:hidden;opacity:" + (isVisible ? "1" : "0") + ";will-change:transform";
             document.body.append(follower);

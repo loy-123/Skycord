@@ -11,7 +11,7 @@
 // and the reason is written to log.txt (run show-log.bat).
 let blxMarkAll = null;   // lets the settings tab talk to the running plugin
 
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "mark-all-read",
     name: "Mark All Read",
     description: "Adds a button above the server list that marks every unread server channel and DM as read in one click.",
@@ -28,7 +28,7 @@ let blxMarkAll = null;   // lets the settings tab talk to the running plugin
         // ---------- Discord modules (looked up lazily, cached once found) ----------
         const isDisp = (o, strict) => !!o && (typeof o === "object" || typeof o === "function") && typeof o.dispatch === "function" && typeof o.subscribe === "function" && (!strict || typeof o.unsubscribe === "function");
         function probe(c) {
-            const t = "BLXSTNCORD_PROBE_" + Math.random().toString(36).slice(2);
+            const t = "SKYCORD_PROBE_" + Math.random().toString(36).slice(2);
             let hit = false;
             const f = () => { hit = true; };
             try { c.subscribe(t, f); c.dispatch({ type: t }); } catch { }
@@ -167,7 +167,7 @@ let blxMarkAll = null;   // lets the settings tab talk to the running plugin
         `);
 
         const label = h("span", null, "");
-        const btn = h("button", { class: "bmr-btn bmr-hide", type: "button", title: "Mark all as read", "aria-label": "Mark all as read", "data-blxstncord-mark-all": "1" }, svg(ICON), label);
+        const btn = h("button", { class: "bmr-btn bmr-hide", type: "button", title: "Mark all as read", "aria-label": "Mark all as read", "data-skycord-mark-all": "1" }, svg(ICON), label);
         let resetTimer = 0, holdUntil = 0;   // holdUntil: keep the button visible while an error is shown
         function flash(cls, text, title) {
             btn.classList.remove("bmr-ok", "bmr-err");

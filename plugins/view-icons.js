@@ -1,5 +1,5 @@
 // View Icons: click an avatar or profile banner to open it full-size in a viewer with a download link.
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "view-icons",
     name: "View Icons",
     description: "Click an avatar or profile banner to see it full-size, with a download link. Also works on server icons.",

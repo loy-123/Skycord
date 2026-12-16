@@ -2,7 +2,7 @@
 // who DM you, so they know you're not around. It never pretends to be anyone else and never hides that you're away.
 //  - Off by default; you must turn Away on each time (it does not auto-enable).
 //  - Replies at most once per person while Away, DMs only unless you allow mentions.
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "auto-reply",
     name: "Away Auto-Reply",
     description: "While you turn on “Away”, sends one automatic “I'm away” reply to people who DM you. Off until you enable Away.",

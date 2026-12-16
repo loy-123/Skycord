@@ -1,7 +1,7 @@
 // Custom CSS: write your own CSS in the settings tab, it applies instantly.
 let styleEl = null;
 
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "custom-css",
     name: "Custom CSS",
     description: "Write your own CSS to restyle Discord. Applies live while you type.",

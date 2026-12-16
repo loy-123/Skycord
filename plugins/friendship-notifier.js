@@ -21,7 +21,7 @@
 //
 // HARD LIMIT: Discord sends exactly the same event when someone unfriends you and when someone blocks you.
 // There is no way for any client mod to tell them apart, so both are logged as "REMOVED / BLOCKED".
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "friendship-notifier",
     name: "Friendship Notifier",
     description: "Logs + pop-up when someone removes/blocks you, sends you a friend request or withdraws it. Own tab in the Logs page.",
@@ -123,9 +123,9 @@
 
         // ================================ the log (shown in Logs > Friend activity) ================================
         let entries = Array.isArray(getS("log", [])) ? getS("log", []) : [];
-        if (typeof window !== "undefined" && window.__beecordDiskLogs && Array.isArray(window.__beecordDiskLogs.friends)) {
+        if (typeof window !== "undefined" && window.__skycordDiskLogs && Array.isArray(window.__skycordDiskLogs.friends)) {
             const hasId = new Set(entries.map(r => r.id));
-            for (const item of window.__beecordDiskLogs.friends) {
+            for (const item of window.__skycordDiskLogs.friends) {
                 if (item && item.id && !hasId.has(item.id)) {
                     entries.push(item);
                     hasId.add(item.id);
@@ -135,7 +135,7 @@
         for (const r of entries) { r.category = "friends"; if (!r.content) r.content = r.text; }
         setTimeout(() => {
             for (const r of entries) {
-                try { console.log("[beecord] cmd:log-entry:" + JSON.stringify(r)); } catch { }
+                try { console.log("[skycord] cmd:log-entry:" + JSON.stringify(r)); } catch { }
             }
         }, 700);
 
@@ -163,14 +163,14 @@
             remove: id => {
                 entries = entries.filter(r => r.id !== id);
                 saveLog();
-                try { console.log("[beecord] cmd:log-remove:" + JSON.stringify({ category: "friends", id })); } catch { }
+                try { console.log("[skycord] cmd:log-remove:" + JSON.stringify({ category: "friends", id })); } catch { }
                 changed();
             },
             clear: cat => {
                 if (!cat || cat === "all" || cat === "friends") {
                     entries = [];
                     saveLog();
-                    try { console.log("[beecord] cmd:log-clear:friends"); } catch { }
+                    try { console.log("[skycord] cmd:log-clear:friends"); } catch { }
                     changed();
                 }
             }
@@ -256,7 +256,7 @@
             x.addEventListener("click", ev => { ev.stopPropagation(); dismiss(el); });
             el.addEventListener("click", () => {
                 dismiss(el);
-                try { blxstncord.openLogs("friends"); } catch { }
+                try { Skycord.openLogs("friends"); } catch { }
             });
             arm();
         }
@@ -278,7 +278,7 @@
             entries.unshift(entry);
             if (entries.length > MAX_LOG) entries.length = MAX_LOG;
             saveLog();
-            try { console.log("[beecord] cmd:log-entry:" + JSON.stringify(entry)); } catch { }
+            try { console.log("[skycord] cmd:log-entry:" + JSON.stringify(entry)); } catch { }
             handled.add(kind + ":" + id);
             emittedAt[kind + ":" + id] = Date.now();
             changed();

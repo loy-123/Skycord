@@ -1,6 +1,6 @@
 // Clear URLs: removes tracking parameters (utm_*, fbclid, si=, igsh=, …) from links in messages you send or edit.
 // Works on the outgoing HTTP request (POST/PATCH /channels/<id>/messages), so it does not depend on Discord's modules.
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "clear-urls",
     name: "Clear URLs",
     description: "Strips tracking junk (utm_*, fbclid, YouTube/Spotify si=, Instagram igsh=, …) from links before your message is sent.",
@@ -89,8 +89,8 @@
         });
 
         this.__count = () => cleaned;
-        (window.Skycord || window.Skycord || window.Skycord || window.blxstncord).clearUrl = cleanText;
-        api.cleanup(() => { delete (window.Skycord || window.Skycord || window.Skycord || window.blxstncord).clearUrl; });
+        window.Skycord.clearUrl = cleanText;
+        api.cleanup(() => { delete window.Skycord.clearUrl; });
     },
 
     options(api) {

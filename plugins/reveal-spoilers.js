@@ -1,5 +1,5 @@
 // Reveal Spoilers: reveal spoilers by just hovering them, or show them all automatically (your view only).
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "reveal-spoilers",
     name: "Reveal Spoilers",
     description: "Reveal spoilers on hover instead of clicking, or show them all at once. Only affects what you see.",

@@ -22,12 +22,12 @@
 // v1.6.0 (fix: deleting the NEWEST message of a chat was never logged, and nothing was logged at all when Discord's dispatcher and
 // gateway could not be read): the message-store watcher below is now always on and reacts to the store's own change events.
 // The status line in the plugin settings shows which source is delivering events.
-const BLX_MSGLOG_KEY = "blxstncord_msglog_v1";
+const BLX_MSGLOG_KEY = "skycord_msglog_v1";
 let blxMsgLog = null; // lets the settings tab talk to the running plugin
 let blxMsgLogWhy = ""; // why the plugin could not start (shown in its settings)
 let blxMsgLogNote = ""; // extra info shown in the settings while it runs
 
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "message-logger",
     name: "Message Logger",
     description: "Keeps deleted messages and their media visible (red, DELETED) in DMs and servers, and lists them in the Logs tab until you clear them.",
@@ -48,7 +48,7 @@ let blxMsgLogNote = ""; // extra info shown in the settings while it runs
         // ---------- find Discord's modules ----------
         const isDisp = (o, strict) => !!o && (typeof o === "object" || typeof o === "function") && typeof o.dispatch === "function" && typeof o.subscribe === "function" && (!strict || typeof o.unsubscribe === "function");
         function probe(c) {
-            const t = "BLXSTNCORD_PROBE_" + Math.random().toString(36).slice(2);
+            const t = "SKYCORD_PROBE_" + Math.random().toString(36).slice(2);
             let hit = false;
             const f = () => { hit = true; };
             try {
@@ -123,7 +123,7 @@ let blxMsgLogNote = ""; // extra info shown in the settings while it runs
         // ---------- media storage (IndexedDB) ----------
         let dbp = null;
         const idb = () => dbp || (dbp = new Promise((res, rej) => {
-            const rq = indexedDB.open("blxstncord_msglog_media", 1);
+            const rq = indexedDB.open("skycord_msglog_media", 1);
             rq.onupgradeneeded = () => { rq.result.createObjectStore("media", { keyPath: "key" }); };
             rq.onsuccess = () => res(rq.result);
             rq.onerror = () => rej(rq.error);
@@ -193,17 +193,17 @@ let blxMsgLogNote = ""; // extra info shown in the settings while it runs
         }
 
         // ---------- log storage ----------
-        const BLX_CHAT_DISMISSED_KEY = "blxstncord_chat_dismissed_v1";
+        const BLX_CHAT_DISMISSED_KEY = "skycord_chat_dismissed_v1";
         const storage = typeof window !== "undefined" && window.localStorage ? window.localStorage : (typeof localStorage !== "undefined" ? localStorage : null);
         const getStored = k => { try { return storage ? storage.getItem(k) : null; } catch { return null; } };
         const setStored = (k, v) => { try { if (storage) storage.setItem(k, v); } catch { } };
         let log = [];
-        try { const v = JSON.parse(getStored(BLX_MSGLOG_KEY) || "[]"); if (Array.isArray(v)) log = v.filter(r => r && r.id && r.ch); } catch { }
+        try { const v = JSON.parse(getStored(BLX_MSGLOG_KEY) || getStored("blxstncord_msglog_v1") || "[]"); if (Array.isArray(v)) log = v.filter(r => r && r.id && r.ch); } catch { }
         // Merge from disk logs if available
-        if (typeof window !== "undefined" && window.__beecordDiskLogs) {
+        if (typeof window !== "undefined" && window.__skycordDiskLogs) {
             const diskItems = [
-                ...(Array.isArray(window.__beecordDiskLogs.servers) ? window.__beecordDiskLogs.servers : []),
-                ...(Array.isArray(window.__beecordDiskLogs.dms) ? window.__beecordDiskLogs.dms : [])
+                ...(Array.isArray(window.__skycordDiskLogs.servers) ? window.__skycordDiskLogs.servers : []),
+                ...(Array.isArray(window.__skycordDiskLogs.dms) ? window.__skycordDiskLogs.dms : [])
             ];
             const hasId = new Set(log.map(r => r.id));
             for (const d of diskItems) {
@@ -230,7 +230,7 @@ let blxMsgLogNote = ""; // extra info shown in the settings while it runs
 
         const dismissedInChat = new Set();
         try {
-            const dis = JSON.parse(getStored(BLX_CHAT_DISMISSED_KEY) || "[]");
+            const dis = JSON.parse(getStored(BLX_CHAT_DISMISSED_KEY) || getStored("blxstncord_chat_dismissed_v1") || "[]");
             if (Array.isArray(dis)) dis.forEach(id => dismissedInChat.add(String(id)));
         } catch { }
         const saveDismissed = () => { try { setStored(BLX_CHAT_DISMISSED_KEY, JSON.stringify([...dismissedInChat].slice(-2500))); } catch { } };
@@ -238,7 +238,7 @@ let blxMsgLogNote = ""; // extra info shown in the settings while it runs
         const syncToDisk = r => {
             try {
                 const cat = r.guild ? "servers" : "dms";
-                console.log("[beecord] cmd:log-entry:" + JSON.stringify({
+                console.log("[skycord] cmd:log-entry:" + JSON.stringify({
                     category: cat,
                     id: r.id,
                     ch: r.ch,
@@ -452,9 +452,9 @@ let blxMsgLogNote = ""; // extra info shown in the settings while it runs
         }
         function onDelete(action) {
             try {
-                if (!action || action.beecord) return; // Skycord removing a message you cancelled (Undo Send etc.)
+                if (!action || action.skycord || action.beecord) return; // Skycord removing a message you cancelled (Undo Send etc.)
                 const ids = action.type === "MESSAGE_DELETE_BULK" ? (action.ids || []) : [action.id];
-                const bcCore = window.Skycord || window.Skycord || window.blxstncord;
+                const bcCore = window.Skycord;
                 let n = 0;
                 for (const id of ids) {
                     if (!id || (bcCore && bcCore.isCancelled && bcCore.isCancelled(id))) continue;
@@ -880,7 +880,7 @@ let blxMsgLogNote = ""; // extra info shown in the settings while it runs
             if (document.hidden) return;
             if (!stats.storeListener) scheduleWatch(350);
             if (log.length) schedule(250);
-        }, { throttle: 350 });
+        }, { throttle: 750 });
         api.on(window, "popstate", () => schedule(200));
         const poll = setInterval(() => { if (!document.hidden && log.length) schedule(0); }, 4000);
 
@@ -891,7 +891,7 @@ let blxMsgLogNote = ""; // extra info shown in the settings while it runs
             if (rec) {
                 const cat = rec.guild ? "servers" : "dms";
                 for (const a of rec.attachments || []) if (a.key) { mediaDel(a.key); const u = objUrls.get(a.key); if (u) { URL.revokeObjectURL(u); objUrls.delete(a.key); } }
-                try { console.log("[beecord] cmd:log-remove:" + JSON.stringify({ category: cat, id })); } catch { }
+                try { console.log("[skycord] cmd:log-remove:" + JSON.stringify({ category: cat, id })); } catch { }
             }
             log = log.filter(q => q.id !== id);
             logged.delete(id);
@@ -916,7 +916,7 @@ let blxMsgLogNote = ""; // extra info shown in the settings while it runs
                 log = log.filter(r => !r.guild);
                 save();
                 saveDismissed();
-                try { console.log("[beecord] cmd:log-clear:servers"); } catch { }
+                try { console.log("[skycord] cmd:log-clear:servers"); } catch { }
                 document.querySelectorAll("li.blx-del").forEach(el => {
                     if (el.getAttribute("data-guild")) el.remove();
                 });
@@ -928,7 +928,7 @@ let blxMsgLogNote = ""; // extra info shown in the settings while it runs
                 log = log.filter(r => r.guild);
                 save();
                 saveDismissed();
-                try { console.log("[beecord] cmd:log-clear:dms"); } catch { }
+                try { console.log("[skycord] cmd:log-clear:dms"); } catch { }
                 document.querySelectorAll("li.blx-del").forEach(el => {
                     if (!el.getAttribute("data-guild")) el.remove();
                 });
@@ -940,7 +940,7 @@ let blxMsgLogNote = ""; // extra info shown in the settings while it runs
             log = []; logged.clear(); dismissedInChat.clear();
             save();
             saveDismissed();
-            try { console.log("[beecord] cmd:log-clear:all"); } catch { }
+            try { console.log("[skycord] cmd:log-clear:all"); } catch { }
             document.querySelectorAll("li.blx-del").forEach(el => el.remove());
             changed();
         }

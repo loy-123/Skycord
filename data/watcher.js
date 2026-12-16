@@ -1,7 +1,7 @@
-// beecord background watcher & auto-updater (runs silently via Windows Startup).
+// Skycord background watcher & auto-updater (runs silently via Windows Startup).
 // 1. Auto-update from the project's GitHub repo (configured in data\update.json). No git needed on the client:
 //    it checks the repo's latest commit, and on a change downloads the branch zip, extracts it with tar.exe,
-//    and refreshes plugins/data/assets in %APPDATA%\beecord. Plugin changes apply live; core (loader/renderer)
+//    and refreshes plugins/data/assets in %APPDATA%\skycord. Plugin changes apply live; core (loader/renderer)
 //    changes re-patch + restart Discord. User settings, logs and personal themes are never overwritten.
 // 2. Checks Discord every 10 seconds: if Discord updates to a new app-x.y.z, re-applies the patch & restarts.
 
@@ -10,14 +10,14 @@ const path = require("path");
 const { execFileSync, spawn } = require("child_process");
 const os = require("os");
 
-const MARKER = "/*BEECORD*/";
-const LEGACY_MARKERS = ["/*BLXSTNCORD*/", "/*FAKECORD*/"];
+const MARKER = "/*SKYCORD*/";
+const LEGACY_MARKERS = ["/*BEECORD*/", "/*BLXSTNCORD*/", "/*FAKECORD*/"];
 const isPatched = s => s.startsWith(MARKER) || LEGACY_MARKERS.some(m => s.startsWith(m));
 const discordDir = path.join(process.env.LOCALAPPDATA || "", "Discord");
-const beecordDir = path.join(process.env.APPDATA || "", "beecord");
-const dataDir = path.join(beecordDir, "data");
-const logsDir = path.join(beecordDir, "logs");
-const pluginsDir = path.join(beecordDir, "plugins");
+const skycordDir = path.join(process.env.APPDATA || "", "skycord");
+const dataDir = path.join(skycordDir, "data");
+const logsDir = path.join(skycordDir, "logs");
+const pluginsDir = path.join(skycordDir, "plugins");
 const loaderPath = path.join(dataDir, "loader.js");
 const pidFile = path.join(logsDir, "watcher.pid");
 const logFile = path.join(logsDir, "updater.log");
@@ -112,6 +112,27 @@ function restartDiscord() {
     }, 2000);
 }
 
+function checkDiscordIcon() {
+    const srcIco = path.join(skycordDir, "assets", "skycord.ico");
+    if (!fs.existsSync(srcIco) || !fs.existsSync(discordDir)) return;
+    let buf;
+    try { buf = fs.readFileSync(srcIco); } catch { return; }
+    try {
+        const targets = [path.join(discordDir, "app.ico")];
+        for (const d of fs.readdirSync(discordDir)) {
+            if (/^(app|phoenix)-/i.test(d)) targets.push(path.join(discordDir, d, "app.ico"));
+        }
+        for (const ico of targets) {
+            if (!fs.existsSync(ico)) continue;
+            let cur; try { cur = fs.readFileSync(ico); } catch { continue; }
+            if (cur.equals(buf)) continue;
+            const bak = ico + ".skycord.bak";
+            if (!fs.existsSync(bak)) { try { fs.writeFileSync(bak, cur); } catch { } }
+            try { fs.writeFileSync(ico, buf); } catch { }
+        }
+    } catch { }
+}
+
 // Sprawdza czy Discord jest spatchowany. Zwraca true jesli dokonal zmian.
 function checkDiscordPatch() {
     if (!fs.existsSync(loaderPath)) return false;
@@ -122,12 +143,12 @@ function checkDiscordPatch() {
     try { original = fs.readFileSync(file, "utf8"); } catch { return false; }
     const normOrig = original.replace(/\\\\/g, "/").replace(/\\/g, "/");
     const normLoader = loaderPath.replace(/\\/g, "/");
-    const normRootLoader = path.join(beecordDir, "loader.js").replace(/\\/g, "/");
+    const normRootLoader = path.join(skycordDir, "loader.js").replace(/\\/g, "/");
     if (original.startsWith(MARKER) && (normOrig.includes(normLoader) || normOrig.includes(normRootLoader))) return false;
 
     let clean = original;
     if (isPatched(original)) {
-        for (const suffix of [".beecord.bak", ".blxstncord.bak", ".fakecord.bak"]) {
+        for (const suffix of [".skycord.bak", ".beecord.bak", ".blxstncord.bak", ".fakecord.bak"]) {
             const bak = file + suffix;
             if (fs.existsSync(bak)) { clean = fs.readFileSync(bak, "utf8"); break; }
         }
@@ -135,7 +156,7 @@ function checkDiscordPatch() {
             clean = "module.exports = require('./core.asar');\n";
         }
     } else {
-        fs.writeFileSync(file + ".beecord.bak", clean);
+        fs.writeFileSync(file + ".skycord.bak", clean);
     }
     fs.writeFileSync(file, `${MARKER}\nrequire(${JSON.stringify(loaderPath)});\n${clean}`);
     log("Spatchowano nowy folder Discorda: " + file);
@@ -192,7 +213,7 @@ function extractZip(zip, dir) {
 }
 async function ghFetch(url, token, asBuffer) {
     if (typeof fetch !== "function") throw new Error("this Node is too old (needs built-in fetch, Node 18+)");
-    const headers = { "User-Agent": "beecord-updater", "Accept": asBuffer ? "application/octet-stream" : "application/vnd.github+json" };
+    const headers = { "User-Agent": "skycord-updater", "Accept": asBuffer ? "application/octet-stream" : "application/vnd.github+json" };
     if (token) headers.Authorization = "Bearer " + token;
     const res = await fetch(url, { headers, redirect: "follow" });
     if (!res.ok) throw new Error("HTTP " + res.status);
@@ -205,8 +226,8 @@ async function syncFromRepo(force) {
     const cfg = readUpdateConfig();
     if (!cfg || cfg.enabled === false || !cfg.owner || !cfg.repo || /YOUR_GITHUB/i.test(String(cfg.owner))) return; // not configured yet
     isSyncing = true;
-    const tmpZip = path.join(os.tmpdir(), "beecord-update.zip");
-    const tmpDir = path.join(os.tmpdir(), "beecord-update-" + process.pid);
+    const tmpZip = path.join(os.tmpdir(), "skycord-update.zip");
+    const tmpDir = path.join(os.tmpdir(), "skycord-update-" + process.pid);
     try {
         const branch = cfg.branch || "main";
         let latest;
@@ -226,8 +247,8 @@ async function syncFromRepo(force) {
 
         // refresh only repo-managed parts; config.json, logs, data\*.json and the user's own themes stay put
         copyDirInto(path.join(top, "plugins"), pluginsDir);
-        copyDirInto(path.join(top, "assets"), path.join(beecordDir, "assets"));
-        copyDirInto(path.join(top, "themes"), path.join(beecordDir, "themes"), [".css"]);
+        copyDirInto(path.join(top, "assets"), path.join(skycordDir, "assets"));
+        copyDirInto(path.join(top, "themes"), path.join(skycordDir, "themes"), [".css"]);
         const codeChanges = copyDirInto(path.join(top, "data"), dataDir);
         const codeChanged = codeChanges.some(p => /[\\/](loader|renderer|media|install)\.(js|ps1)$/i.test(p));
         writeUpdateState({ sha: latest, at: Date.now() });
@@ -253,6 +274,7 @@ const patchTimes = [];
 let loopWarned = false;
 function tickDiscord() {
     try {
+        checkDiscordIcon();
         let current = "";
         try { const f = findCoreFiles()[0]; if (f) current = fs.readFileSync(f, "utf8"); } catch { }
         if (current && !current.startsWith(MARKER) && LEGACY_MARKERS.some(m => current.startsWith(m))) {

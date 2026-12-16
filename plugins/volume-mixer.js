@@ -1,6 +1,6 @@
 // Volume Mixer: set any user's volume individually, including above Discord's 200% limit, from a panel.
 // Useful when one person is way too quiet (or too loud). Uses Discord's own volume control.
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "volume-mixer",
     name: "Volume Mixer",
     description: "Set each user's voice volume individually, past the 200% cap, from the plugin panel.",

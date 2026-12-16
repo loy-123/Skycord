@@ -1,5 +1,5 @@
 // Emoji Zoom: hover a custom emoji, sticker or reaction to see a large preview with its name.
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "emoji-zoom",
     name: "Emoji Zoom",
     description: "Hover a custom emoji, sticker or reaction in chat to see a big preview and its name.",
@@ -11,7 +11,7 @@
 
     start(api) {
         const { h } = api.ui;
-        const pop = h("div", { id: "beecord-emojizoom" });
+        const pop = h("div", { id: "skycord-emojizoom" });
         pop.style.cssText = "position:fixed;z-index:100000;display:none;flex-direction:column;align-items:center;gap:6px;padding:10px;border-radius:12px;pointer-events:none;" +
             "background:var(--ig-popup,#141414);border:1px solid var(--ig-border,#202020);box-shadow:0 8px 32px rgba(0,0,0,.5)";
         const img = h("img", { style: "width:120px;height:120px;object-fit:contain;image-rendering:auto" });
@@ -41,7 +41,7 @@
             const sticker = t.closest('img[class*="sticker"], [class*="sticker"] img');
             const reaction = t.closest('[class*="reaction"] img');
             const el = em || sticker || reaction;
-            if (!el || el.closest("#blxstncord-panel")) return;
+            if (!el || el.closest("#skycord-panel")) return;
             const r = el.getBoundingClientRect();
             if (r.width > 72) { pop.style.display = "none"; return; } // already big
             const label = el.getAttribute("alt") || el.getAttribute("aria-label") || "";

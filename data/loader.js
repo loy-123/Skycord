@@ -4,18 +4,18 @@
 // Runs media.ps1 for the "Spotify Controls" plugin to bridge Windows media controls.
 
 const electron = require("electron");
-const { app, shell } = electron;
+const { app, shell, nativeImage, Tray } = electron;
 const { spawn } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
-const beecordDir = path.join(__dirname, "..");
-const logsDir = path.join(beecordDir, "logs");
+const skycordDir = path.join(__dirname, "..");
+const logsDir = path.join(skycordDir, "logs");
 try { fs.mkdirSync(logsDir, { recursive: true }); } catch { }
 const logFile = fs.existsSync(logsDir) ? path.join(logsDir, "log.txt") : path.join(__dirname, "log.txt");
-const pluginsDir = fs.existsSync(path.join(beecordDir, "plugins"))
-    ? path.join(beecordDir, "plugins")
+const pluginsDir = fs.existsSync(path.join(skycordDir, "plugins"))
+    ? path.join(skycordDir, "plugins")
     : path.join(__dirname, "plugins");
 try { fs.writeFileSync(logFile, ""); } catch { }
 let logStream = null;
@@ -52,14 +52,13 @@ let scanning = false;
 function wrapPluginCode(f, code) {
     const name = JSON.stringify(f);
     return `(function(){\n` +
-        `const Skycord = window.Skycord || window.beecord || window.blxstncord;\n` +
-        `const beecord = Skycord, blxstncord = Skycord;\n` +
-        `if (!beecord) return;\n` +
-        `beecord.__file = ${name};\n` +
+        `const Skycord = window.Skycord || window.skycord;\n` +
+        `if (!Skycord) return;\n` +
+        `Skycord.__file = ${name};\n` +
         `try {\n${code}\n} catch(e) {\n` +
-        `  beecord.__pluginError(${name}, e);\n` +
+        `  Skycord.__pluginError(${name}, e);\n` +
         `} finally {\n` +
-        `  beecord.__file = null;\n` +
+        `  Skycord.__file = null;\n` +
         `}\n` +
         `})();`;
 }
@@ -89,13 +88,13 @@ async function injectPlugins(wc) {
                         await wc.executeJavaScript(wrapPluginCode(item.f, item.code));
                     } catch (e) {
                         log("plugin " + item.f + " failed to parse/run: " + e);
-                        await wc.executeJavaScript(`(window.Skycord||window.beecord||window.blxstncord)&&(window.Skycord||window.beecord||window.blxstncord).__pluginError(${JSON.stringify(item.f)},${JSON.stringify(String(e && e.message || e))})`).catch(() => { });
+                        await wc.executeJavaScript(`(window.Skycord||window.skycord)&&(window.Skycord||window.skycord).__pluginError(${JSON.stringify(item.f)},${JSON.stringify(String(e && e.message || e))})`).catch(() => { });
                     }
                 }
             }
         }
         if (!wc.isDestroyed()) {
-            await wc.executeJavaScript(`(window.Skycord||window.beecord||window.blxstncord)&&(window.Skycord||window.beecord||window.blxstncord).__finishScan(${JSON.stringify(files)},${JSON.stringify(pluginsDir)})`);
+            await wc.executeJavaScript(`(window.Skycord||window.skycord)&&(window.Skycord||window.skycord).__finishScan(${JSON.stringify(files)},${JSON.stringify(pluginsDir)})`);
         }
     } catch (e) {
         log("plugin injection error: " + e);
@@ -149,8 +148,7 @@ function mediaSend(wc, o) {
     }
     out.artKey = mediaArtKey;
     wc.executeJavaScript(
-        `window.dispatchEvent(new CustomEvent("beecord-media",{detail:${JSON.stringify(out)}}));` +
-        `window.dispatchEvent(new CustomEvent("blxstncord-media",{detail:${JSON.stringify(out)}}));`
+        `window.dispatchEvent(new CustomEvent("skycord-media",{detail:${JSON.stringify(out)}}));`
     ).catch(() => { });
 }
 
@@ -361,8 +359,8 @@ function clearCategoryFromDisk(category) {
 }
 
 // ---------- disk config & folders persistence (debounced async writes) ----------
-const configFile = path.join(beecordDir, "config.json");
-const foldersFile = path.join(beecordDir, "data", "folders.json");
+const configFile = path.join(skycordDir, "config.json");
+const foldersFile = path.join(skycordDir, "data", "folders.json");
 let pendingConfigData = null, configWriteTimer = null;
 let pendingFoldersData = null, foldersWriteTimer = null;
 
@@ -426,7 +424,7 @@ function flushPendingDiskWrites() {
 }
 
 // the shared ranks registry (distributed by the repo auto-updater; read-only on clients)
-const ranksFile = path.join(beecordDir, "data", "ranks.json");
+const ranksFile = path.join(skycordDir, "data", "ranks.json");
 function loadDiskRanks() {
     try {
         if (fs.existsSync(ranksFile)) return JSON.parse(fs.readFileSync(ranksFile, "utf8").replace(/^﻿/, ""));
@@ -464,12 +462,12 @@ function machineHwid() {
         } catch { }
     }
     if (!seed) seed = "unknown";
-    try { cachedHwid = crypto.createHash("sha256").update("beecord-hwid:" + seed).digest("hex").slice(0, 32); } catch { cachedHwid = ""; }
+    try { cachedHwid = crypto.createHash("sha256").update("skycord-hwid:" + seed).digest("hex").slice(0, 32); } catch { cachedHwid = ""; }
     return cachedHwid;
 }
 // Ask the server whether THIS machine's HWID is banned. Returns {banned:true,reason} or null.
 // Fail-open (returns null) on any error or timeout so a network hiccup or an offline user never
-// loses beecord — or gets Discord closed — by accident.
+// loses Skycord — or gets Discord closed — by accident.
 async function checkHwidBan() {
     const base = ranksServerUrl();
     const hwid = machineHwid();
@@ -488,9 +486,9 @@ async function checkHwidBan() {
 function banScreenJs(secs, reason) {
     const msg = reason ? reason : "Twoje urządzenie zostało zbanowane w Skycord.";
     return `(function(){try{
-        if(document.getElementById('beecord-banned-screen'))return;
+        if(document.getElementById('skycord-banned-screen'))return;
         var left=${secs|0};
-        var ov=document.createElement('div');ov.id='beecord-banned-screen';
+        var ov=document.createElement('div');ov.id='skycord-banned-screen';
         ov.style.cssText='position:fixed;inset:0;z-index:2147483646;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:radial-gradient(circle at 50% 34%,#2a0e12,#0b0608 72%);color:#f3d6da;font-family:gg sans,sans-serif;padding:6vw;-webkit-app-region:no-drag;user-select:none';
         var h=document.createElement('div');h.textContent='⛔ Dostęp zablokowany';h.style.cssText='font:900 clamp(26px,6vw,64px) gg sans,sans-serif;color:#fff;letter-spacing:-1px;text-shadow:0 8px 40px #b0313f';ov.appendChild(h);
         var p=document.createElement('div');p.textContent=${JSON.stringify(msg)};p.style.cssText='margin-top:14px;font:600 clamp(13px,2.2vw,20px) gg sans,sans-serif;max-width:720px;color:#e7b9c0;line-height:1.45';ov.appendChild(p);
@@ -509,7 +507,7 @@ async function syncRanksFromServer(wc) {
         if (!res.ok) return;
         const data = await res.json();
         if (!data || typeof data !== "object" || !data.ranks) return;
-        await wc.executeJavaScript(`window.__beecordRanks = Object.assign({}, window.__beecordRanks, ${JSON.stringify(data)}); window.dispatchEvent(new CustomEvent("beecord-ranks"));`).catch(() => { });
+        await wc.executeJavaScript(`window.__skycordRanks = Object.assign({}, window.__skycordRanks, ${JSON.stringify(data)}); window.dispatchEvent(new CustomEvent("skycord-ranks"));`).catch(() => { });
     } catch { /* offline: keep local fallback */ }
 }
 function startRanksSync(wc) {
@@ -531,11 +529,11 @@ async function pollEvent(wc) {
         const e = await res.json();
         if (!e || !e.id || e.id === lastEventId) return;
         lastEventId = e.id;
-        await wc.executeJavaScript(`window.dispatchEvent(new CustomEvent("beecord-event",{detail:${JSON.stringify(e)}}));`).catch(() => { });
+        await wc.executeJavaScript(`window.dispatchEvent(new CustomEvent("skycord-event",{detail:${JSON.stringify(e)}}));`).catch(() => { });
     } catch { /* offline / no event endpoint yet: ignore */ }
 }
 // persistent owner-controlled state (message of the day, poll, giveaway, countdown, accent) — polled
-// alongside events and injected as window.__beecordState with a "beecord-state" event when it changes.
+// alongside events and injected as window.__skycordState with a "skycord-state" event when it changes.
 let lastStateJson = "", pollSeq = 0, lastVotedPoll = null;
 async function pollState(wc) {
     const base = ranksServerUrl();
@@ -554,12 +552,12 @@ async function pollState(wc) {
         const js = JSON.stringify(data);
         if (js === lastStateJson) return;
         lastStateJson = js;
-        await wc.executeJavaScript(`window.__beecordState=${js};window.dispatchEvent(new CustomEvent("beecord-state"));`).catch(() => { });
+        await wc.executeJavaScript(`window.__skycordState=${js};window.dispatchEvent(new CustomEvent("skycord-state"));`).catch(() => { });
     } catch { /* offline / no /state endpoint yet: ignore */ }
 }
 let voteChain = Promise.resolve();
 // client -> server POST for a poll vote / giveaway entry (page can't fetch the 3rd-party origin under CSP)
-function beecordInteract(path, payload) {
+function skycordInteract(path, payload) {
     const base = ranksServerUrl();
     if (!base || typeof fetch !== "function") return;
     if (path === "/poll/vote") pollSeq++;
@@ -577,7 +575,7 @@ function beecordInteract(path, payload) {
                     prev.poll = d.poll;
                     lastStateJson = JSON.stringify(prev);
                 } catch { lastStateJson = ""; }
-                await eventPollWC.executeJavaScript(`window.__beecordState=Object.assign({},window.__beecordState||{},{poll:${pJs}});window.dispatchEvent(new CustomEvent("beecord-state"));`).catch(() => { });
+                await eventPollWC.executeJavaScript(`window.__skycordState=Object.assign({},window.__skycordState||{},{poll:${pJs}});window.dispatchEvent(new CustomEvent("skycord-state"));`).catch(() => { });
                 return;
             }
             lastStateJson = "";
@@ -587,13 +585,13 @@ function beecordInteract(path, payload) {
     if (path === "/poll/vote") voteChain = voteChain.then(run, run);
     else run();
 }
-function beecordProfileSave(payload, targetWc) {
+function skycordProfileSave(payload, targetWc) {
     const base = ranksServerUrl();
     const wc = (targetWc && !targetWc.isDestroyed()) ? targetWc : (eventPollWC || ranksSyncWC);
     const reqId = payload && payload.reqId ? String(payload.reqId) : "";
     const emit = detail => {
         if (wc && !wc.isDestroyed()) {
-            wc.executeJavaScript(`window.dispatchEvent(new CustomEvent("beecord-profile-save-res",{detail:${JSON.stringify(detail)}}));`).catch(() => { });
+            wc.executeJavaScript(`window.dispatchEvent(new CustomEvent("skycord-profile-save-res",{detail:${JSON.stringify(detail)}}));`).catch(() => { });
         }
     };
     if (!base || typeof fetch !== "function") { emit({ reqId, ok: false, error: "Ranks server not configured" }); return; }
@@ -604,7 +602,7 @@ function beecordProfileSave(payload, targetWc) {
             try { d = await res.json(); } catch { }
             if (res.ok && d && d.ok) {
                 if (d.customProfiles && wc && !wc.isDestroyed()) {
-                    await wc.executeJavaScript(`window.__beecordRanks=Object.assign({},window.__beecordRanks,{customProfiles:${JSON.stringify(d.customProfiles)}});window.dispatchEvent(new CustomEvent("beecord-ranks"));`).catch(() => { });
+                    await wc.executeJavaScript(`window.__skycordRanks=Object.assign({},window.__skycordRanks,{customProfiles:${JSON.stringify(d.customProfiles)}});window.dispatchEvent(new CustomEvent("skycord-ranks"));`).catch(() => { });
                 }
                 emit({ reqId, ok: true, profile: d.profile || null });
             } else {
@@ -613,13 +611,13 @@ function beecordProfileSave(payload, targetWc) {
         } catch (e) { emit({ reqId, ok: false, error: (e && e.message) || "Network error" }); }
     })();
 }
-function beecordHandleCheck(payload, targetWc) {
+function skycordHandleCheck(payload, targetWc) {
     const base = ranksServerUrl();
     const wc = (targetWc && !targetWc.isDestroyed()) ? targetWc : (eventPollWC || ranksSyncWC);
     const reqId = payload && payload.reqId ? String(payload.reqId) : "";
     const emit = detail => {
         if (wc && !wc.isDestroyed()) {
-            wc.executeJavaScript(`window.dispatchEvent(new CustomEvent("beecord-handle-check-res",{detail:${JSON.stringify(detail)}}));`).catch(() => { });
+            wc.executeJavaScript(`window.dispatchEvent(new CustomEvent("skycord-handle-check-res",{detail:${JSON.stringify(detail)}}));`).catch(() => { });
         }
     };
     if (!base || typeof fetch !== "function") { emit({ reqId, ok: false, error: "Offline" }); return; }
@@ -633,6 +631,191 @@ function beecordHandleCheck(payload, targetWc) {
         } catch (e) { emit({ reqId, ok: false, error: (e && e.message) || "Network error" }); }
     })();
 }
+
+function skycordMaskSpellTags(rawText, spellHtml) {
+    if (!spellHtml || !spellHtml.includes("<b><i>")) return null;
+    // Parse Google's <b><i>corrected</i></b> HTML into tagged tokens while keeping non-whitespace word tokens
+    const rawParts = String(rawText || "").split(/(\s+)/);
+    const qWordIdx = [];
+    for (let i = 0; i < rawParts.length; i++) {
+        if (rawParts[i] && !/^\s+$/.test(rawParts[i])) qWordIdx.push(i);
+    }
+    const cleanWord = w => w.toLowerCase().replace(/^[^\p{L}\p{N}_]+|[^\p{L}\p{N}_]+$/gu, "");
+    const corrTokens = [];
+    const tagRe = /<b><i>([\s\S]*?)<\/i><\/b>|([^<\s]+)/gi;
+    let m;
+    while ((m = tagRe.exec(spellHtml)) !== null) {
+        if (m[1] !== undefined) {
+            for (const sub of m[1].trim().split(/\s+/)) {
+                if (sub) corrTokens.push({ w: cleanWord(sub.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&")), b: true });
+            }
+        } else if (m[2]) {
+            const cleaned = m[2].replace(/<\/?[^>]+>/g, "");
+            if (cleaned) corrTokens.push({ w: cleanWord(cleaned), b: false });
+        }
+    }
+    if (!corrTokens.length || !qWordIdx.length) return null;
+
+    const maskMap = new Map();
+    let qi = 0;
+    let ci = 0;
+    let maskN = 0;
+    const addMask = rawIdx => {
+        const tok = rawParts[rawIdx];
+        if (/^__[A-Z]+\d+__$/i.test(tok)) return;
+        const mTok = /^([^\p{L}\p{N}]*)(.+?)([^\p{L}\p{N}]*)$/u.exec(tok);
+        const core = mTok ? mTok[2] : tok;
+        if (!core || !/\p{L}/u.test(core)) return;
+        const key = `__SP${maskN++}__`;
+        maskMap.set(key, core);
+        rawParts[rawIdx] = (mTok ? mTok[1] : "") + key + (mTok ? mTok[3] : "");
+    };
+
+    while (qi < qWordIdx.length && ci < corrTokens.length) {
+        if (!corrTokens[ci].b) {
+            const qw = cleanWord(rawParts[qWordIdx[qi]]);
+            if (qw === corrTokens[ci].w) {
+                qi++; ci++; continue;
+            }
+            // Also catch unbolded subtle case/char rewrites within 1-2 tokens
+            let nextAnchor = -1;
+            for (let k = ci + 1; k < corrTokens.length; k++) {
+                if (!corrTokens[k].b && corrTokens[k].w) { nextAnchor = k; break; }
+            }
+            if (nextAnchor !== -1) {
+                const anchorW = corrTokens[nextAnchor].w;
+                let foundQ = -1;
+                for (let qk = qi + 1; qk < qWordIdx.length; qk++) {
+                    if (cleanWord(rawParts[qWordIdx[qk]]) === anchorW) { foundQ = qk; break; }
+                }
+                if (foundQ !== -1) {
+                    for (let k = qi; k < foundQ; k++) addMask(qWordIdx[k]);
+                    qi = foundQ; ci = nextAnchor; continue;
+                }
+            }
+            qi++; ci++;
+        } else {
+            // Inside <b><i>...</i></b> span: advance ci to next non-bold token, mask raw words up to that anchor
+            let nextNonBold = ci;
+            while (nextNonBold < corrTokens.length && corrTokens[nextNonBold].b) nextNonBold++;
+            if (nextNonBold >= corrTokens.length) {
+                for (let k = qi; k < qWordIdx.length; k++) addMask(qWordIdx[k]);
+                break;
+            }
+            const anchorW = corrTokens[nextNonBold].w;
+            let foundQ = -1;
+            for (let qk = qi; qk < qWordIdx.length; qk++) {
+                if (cleanWord(rawParts[qWordIdx[qk]]) === anchorW) { foundQ = qk; break; }
+            }
+            if (foundQ !== -1 && foundQ > qi) {
+                for (let k = qi; k < foundQ; k++) addMask(qWordIdx[k]);
+                qi = foundQ; ci = nextNonBold;
+            } else {
+                addMask(qWordIdx[qi]);
+                qi++; ci = nextNonBold;
+            }
+        }
+    }
+    if (!maskMap.size) return null;
+    return { masked: rawParts.join(""), maskMap };
+}
+
+function skycordTranslate(payload, targetWc) {
+    const wc = (targetWc && !targetWc.isDestroyed()) ? targetWc : (eventPollWC || ranksSyncWC);
+    const reqId = payload && payload.reqId ? String(payload.reqId) : "";
+    const q = String((payload && payload.q) || "");
+    const sl = String((payload && payload.sl) || "auto").toLowerCase().replace(/[^a-z-]/g, "") || "auto";
+    const tl = String((payload && payload.tl) || "en").toLowerCase().replace(/[^a-z-]/g, "") || "en";
+    const skipMisspelled = !payload || payload.skipMisspelled !== false;
+    const emit = detail => {
+        if (wc && !wc.isDestroyed()) {
+            wc.executeJavaScript(`window.dispatchEvent(new CustomEvent("skycord-translate-res",{detail:${JSON.stringify(detail)}}));`).catch(() => { });
+        }
+    };
+    const fetchGoogleSingle = async (text, src, dst) => {
+        const url = `https://translate.googleapis.com/translate_a/single?client=dict-chrome-ex&sl=${encodeURIComponent(src)}&tl=${encodeURIComponent(dst)}&dt=t&dt=qca&q=${encodeURIComponent(text)}`;
+        const res = await fetch(url, {
+            cache: "no-store",
+            headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36" },
+            signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(1800) : undefined
+        });
+        if (!res.ok) return null;
+        return await res.json();
+    };
+    if (payload && payload.ping) {
+        emit({ reqId, ok: true, pong: true });
+        if (typeof fetch === "function") {
+            fetchGoogleSingle("ok", "en", "pl").catch(() => { });
+        }
+        return;
+    }
+    if (!q || typeof fetch !== "function") { emit({ reqId, ok: false, error: "Invalid request" }); return; }
+    (async () => {
+        try {
+            const data = await fetchGoogleSingle(q, sl, tl);
+            if (Array.isArray(data) && Array.isArray(data[0])) {
+                let text = data[0].map(s => (s && s[0]) || "").join("");
+                const detectedSrc = (data[2] && String(data[2])) || sl;
+                const spellHtml = data[7] && typeof data[7][0] === "string" ? data[7][0] : "";
+                if (skipMisspelled && spellHtml && spellHtml.includes("<b><i>") && detectedSrc !== tl) {
+                    const maskedObj = skycordMaskSpellTags(q, spellHtml);
+                    if (maskedObj && maskedObj.maskMap.size) {
+                        const effectiveSrc = (detectedSrc && detectedSrc !== "auto") ? detectedSrc : sl;
+                        const data2 = await fetchGoogleSingle(maskedObj.masked, effectiveSrc, tl);
+                        if (Array.isArray(data2) && Array.isArray(data2[0])) {
+                            let t2 = data2[0].map(s => (s && s[0]) || "").join("");
+                            for (const [k, orig] of maskedObj.maskMap.entries()) {
+                                t2 = t2.replace(new RegExp(k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), orig);
+                            }
+                            if (t2) { emit({ reqId, ok: true, text: t2, detectedSrc, preservedSpell: maskedObj.maskMap.size, engine: "google-dce" }); return; }
+                        }
+                    }
+                }
+                if (text) { emit({ reqId, ok: true, text, detectedSrc, engine: "google-dce" }); return; }
+            }
+        } catch { }
+        try {
+            const c5Url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(q)}`;
+            const res = await fetch(c5Url, {
+                cache: "no-store",
+                headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36" },
+                signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(1600) : undefined
+            });
+            if (res.ok) {
+                const data = await res.json();
+                if (Array.isArray(data) && data.length) {
+                    let text = "";
+                    let detectedSrc = sl;
+                    if (typeof data[0] === "string") {
+                        text = data.join("");
+                    } else if (Array.isArray(data[0])) {
+                        text = String(data[0][0] || "");
+                        if (data[0][1]) detectedSrc = String(data[0][1]);
+                    }
+                    if (text) { emit({ reqId, ok: true, text, detectedSrc, engine: "google-c5" }); return; }
+                }
+            }
+        } catch { }
+        if (sl !== "auto") {
+            try {
+                const mmUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(q)}&langpair=${encodeURIComponent(sl + "|" + tl)}`;
+                const res = await fetch(mmUrl, {
+                    cache: "no-store",
+                    signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(1600) : undefined
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    const text = data && data.responseData && data.responseData.translatedText;
+                    if (text && Number(data.responseStatus) === 200) {
+                        emit({ reqId, ok: true, text: String(text), detectedSrc: sl, engine: "mymemory" });
+                        return;
+                    }
+                }
+            } catch { }
+        }
+        emit({ reqId, ok: false, error: "Translation unavailable" });
+    })();
+}
 function startEventPoll(wc) {
     eventPollWC = wc;
     lastEventId = 0;
@@ -643,11 +826,11 @@ function startEventPoll(wc) {
 }
 
 // ---------- themes (Themes plugin) ----------
-// Local themes: %APPDATA%\beecord\themes\*.css (BetterDiscord *.theme.css works too).
+// Local themes: %APPDATA%\skycord\themes\*.css (BetterDiscord *.theme.css works too).
 // URL themes: list in themes\urls.json, downloaded copy in themes\.remote\<id>.css.
 // Downloads are done here (main process) and @import / url(http...) assets are inlined as data: URIs,
 // so they work under Discord's Content-Security-Policy.
-const themesDir = path.join(beecordDir, "themes");
+const themesDir = path.join(skycordDir, "themes");
 const remoteDir = path.join(themesDir, ".remote");
 const urlsFile = path.join(themesDir, "urls.json");
 try { fs.mkdirSync(remoteDir, { recursive: true }); } catch { }
@@ -804,7 +987,7 @@ async function themeCss(id) {
 
 function themesSend(wc, detail) {
     if (!wc || wc.isDestroyed()) return;
-    wc.executeJavaScript(`window.dispatchEvent(new CustomEvent("beecord-themes",{detail:${JSON.stringify(detail)}}));`).catch(() => { });
+    wc.executeJavaScript(`window.dispatchEvent(new CustomEvent("skycord-themes",{detail:${JSON.stringify(detail)}}));`).catch(() => { });
 }
 function themesBroadcastList() { for (const wc of pages) themesSend(wc, { type: "list", themes: listThemes(), dir: themesDir }); }
 
@@ -889,13 +1072,13 @@ try {
 let fontB64 = null;
 const safeCall = f => { try { return f(); } catch { return null; } };
 
-// deployed beecord version: the commit the auto-updater last installed (written by watcher.js),
+// deployed Skycord version: the commit the auto-updater last installed (written by watcher.js),
 // plus the configured repo it tracks, so the panel can show what you're running.
-function readBeecordVersion() {
+function readSkycordVersion() {
     const out = { sha: null, at: null, repo: null, branch: null };
     const readJson = f => JSON.parse(fs.readFileSync(f, "utf8").replace(/^﻿/, ""));   // tolerate a UTF-8 BOM
     try { const s = readJson(path.join(logsDir, "update-state.json")); out.sha = s.sha || null; out.at = s.at || null; } catch { }
-    try { const c = readJson(path.join(beecordDir, "data", "update.json")); if (c && c.owner && c.repo) { out.repo = c.owner + "/" + c.repo; out.branch = c.branch || "main"; } } catch { }
+    try { const c = readJson(path.join(skycordDir, "data", "update.json")); if (c && c.owner && c.repo) { out.repo = c.owner + "/" + c.repo; out.branch = c.branch || "main"; } } catch { }
     return out;
 }
 
@@ -919,7 +1102,7 @@ function findNodeExe() {
 function ensureWatcher() {
     if (watcherEnsured) return; watcherEnsured = true;
     try {
-        const watcherPath = path.join(beecordDir, "data", "watcher.js");
+        const watcherPath = path.join(skycordDir, "data", "watcher.js");
         if (!fs.existsSync(watcherPath)) return;
         try {   // already running? (pid file holds a live process) -> leave it alone
             const pid = parseInt(fs.readFileSync(path.join(logsDir, "watcher.pid"), "utf8"), 10);
@@ -933,10 +1116,10 @@ function ensureWatcher() {
 }
 
 // ---------- safe mode ----------
-// Starts Discord with beecord's panel only (no plugins, no themes) when
-//  - the file %APPDATA%\beecord\safe-mode exists (data\safe-mode.bat creates it), or
+// Starts Discord with Skycord's panel only (no plugins, no themes) when
+//  - the file %APPDATA%\skycord\safe-mode exists (data\safe-mode.bat creates it), or
 //  - the last 3 starts never reached "boot-ok" (a plugin froze or crashed Discord).
-const safeFile = path.join(beecordDir, "safe-mode");
+const safeFile = path.join(skycordDir, "safe-mode");
 const bootFile = path.join(logsDir, "boot.json");
 const readBoot = () => { try { return JSON.parse(fs.readFileSync(bootFile, "utf8")) || {}; } catch { return {}; } };
 const writeBoot = o => { try { fs.writeFileSync(bootFile, JSON.stringify(o)); } catch { } };
@@ -951,16 +1134,16 @@ function checkSafeMode() {
 async function exportSettings(wc) {
     const win = electron.BrowserWindow.fromWebContents(wc);
     const stamp = new Date().toISOString().slice(0, 10);
-    const res = await electron.dialog.showSaveDialog(win, { title: "Export beecord settings", defaultPath: "beecord-settings-" + stamp + ".json",
+    const res = await electron.dialog.showSaveDialog(win, { title: "Export Skycord settings", defaultPath: "skycord-settings-" + stamp + ".json",
         filters: [{ name: "Skycord settings", extensions: ["json"] }] });
     if (res.canceled || !res.filePath) return { ok: false, msg: "Cancelled." };
-    const data = { skycord: 1, beecord: 1, exported: new Date().toISOString(), config: loadDiskConfig(), folders: loadDiskFolders(), urlThemes: readUrlThemes() };
+    const data = { skycord: 1, exported: new Date().toISOString(), config: loadDiskConfig(), folders: loadDiskFolders(), urlThemes: readUrlThemes() };
     fs.writeFileSync(res.filePath, JSON.stringify(data, null, 2), "utf8");
     return { ok: true, msg: "Exported to " + res.filePath };
 }
 async function importSettings(wc) {
     const win = electron.BrowserWindow.fromWebContents(wc);
-    const res = await electron.dialog.showOpenDialog(win, { title: "Import beecord settings", properties: ["openFile"],
+    const res = await electron.dialog.showOpenDialog(win, { title: "Import Skycord settings", properties: ["openFile"],
         filters: [{ name: "Skycord settings", extensions: ["json"] }] });
     if (res.canceled || !res.filePaths.length) return { ok: false, msg: "Cancelled." };
     let data;
@@ -970,7 +1153,7 @@ async function importSettings(wc) {
         return { ok: false, msg: "This is not a Skycord settings export." };
     }
     // keep a backup of the current settings next to config.json
-    try { if (fs.existsSync(configFile)) fs.copyFileSync(configFile, path.join(beecordDir, "config.backup-" + Date.now() + ".json")); } catch { }
+    try { if (fs.existsSync(configFile)) fs.copyFileSync(configFile, path.join(skycordDir, "config.backup-" + Date.now() + ".json")); } catch { }
     saveDiskConfig({ enabled: c.enabled || {}, settings: c.settings || {}, themes: Array.isArray(c.themes) ? c.themes : [], flags: c.flags || {} });
     if (data.folders) saveDiskFolders(data.folders);
     if (Array.isArray(data.urlThemes)) {
@@ -983,7 +1166,7 @@ async function importSettings(wc) {
 }
 function replyTo(wc, detail) {
     if (!wc || wc.isDestroyed()) return;
-    wc.executeJavaScript(`window.dispatchEvent(new CustomEvent("beecord-core",{detail:${JSON.stringify(detail)}}));`).catch(() => { });
+    wc.executeJavaScript(`window.dispatchEvent(new CustomEvent("skycord-core",{detail:${JSON.stringify(detail)}}));`).catch(() => { });
 }
 
 app.on("will-quit", () => { mediaStopProc(); flushPendingDiskWrites(); try { if (logStream) logStream.end(); } catch { } });
@@ -1003,12 +1186,62 @@ function isOverlayWindowDetails(details) {
     return false;
 }
 
+const skycordIconPath = fs.existsSync(path.join(skycordDir, "assets", "skycord.ico"))
+    ? path.join(skycordDir, "assets", "skycord.ico")
+    : path.join(skycordDir, "assets", "skycord.png");
+let cachedSkycordIcon = null;
+function getSkycordIcon() {
+    if (cachedSkycordIcon !== null) return cachedSkycordIcon;
+    try {
+        if (nativeImage && fs.existsSync(skycordIconPath)) {
+            const img = nativeImage.createFromPath(skycordIconPath);
+            if (img && !img.isEmpty()) { cachedSkycordIcon = img; return img; }
+        }
+    } catch { }
+    cachedSkycordIcon = false;
+    return false;
+}
+function applyWindowIcon(win) {
+    try {
+        if (!win || win.isDestroyed() || overlayWindows.has(win)) return;
+        const img = getSkycordIcon();
+        if (img && typeof win.setIcon === "function") win.setIcon(img);
+    } catch { }
+}
+// Override Discord's system tray icon with Skycord's icon (safe fallback if Electron exports are frozen)
+(function hookTrayIcon() {
+    try {
+        if (!Tray || !Tray.prototype) return;
+        const origSetImage = Tray.prototype.setImage;
+        if (typeof origSetImage === "function") {
+            Tray.prototype.setImage = function (image) {
+                const sky = getSkycordIcon();
+                return origSetImage.call(this, sky || image);
+            };
+        }
+        const desc = Object.getOwnPropertyDescriptor(electron, "Tray");
+        if (desc && desc.configurable) {
+            const OrigTray = Tray;
+            function SkycordTray(image, guid) {
+                const sky = getSkycordIcon();
+                return guid !== undefined ? new OrigTray(sky || image, guid) : new OrigTray(sky || image);
+            }
+            SkycordTray.prototype = OrigTray.prototype;
+            Object.setPrototypeOf(SkycordTray, OrigTray);
+            Object.defineProperty(electron, "Tray", { configurable: true, enumerable: true, get: () => SkycordTray });
+        }
+    } catch (e) { log("tray hook skipped: " + (e && e.message || e)); }
+})();
+
 app.on("browser-window-created", (_event, win) => {
     pages.add(win.webContents);
     const initialTitle = safeCall(() => win.getTitle()) || "";
     if (/overlay/i.test(initialTitle)) {
         overlayWindows.add(win);
         overlayWebContents.add(win.webContents);
+    } else {
+        applyWindowIcon(win);
+        win.once("ready-to-show", () => applyWindowIcon(win));
     }
 
     win.webContents.on("did-create-window", (child, details) => {
@@ -1021,12 +1254,12 @@ app.on("browser-window-created", (_event, win) => {
 
     win.webContents.on("console-message", (...args) => {
         const msg = typeof args[2] === "string" ? args[2] : (args[0] && args[0].message);
-        if (typeof msg !== "string" || (!msg.includes("[beecord]") && !msg.includes("[blxstncord]"))) return;
+        if (typeof msg !== "string" || (!msg.includes("[skycord]") && !msg.includes("[beecord]") && !msg.includes("[blxstncord]"))) return;
         if (msg.includes("cmd:themes:")) { themesCommand(win.webContents, msg); return; }
         if (msg.includes("cmd:boot-ok")) { writeBoot({ pending: 0, at: Date.now() }); return; }
         if (msg.includes("cmd:safe-mode:")) {
             const on = /cmd:safe-mode:on\b/.test(msg);
-            try { if (on) fs.writeFileSync(safeFile, "delete this file (or use the button in beecord > Status) to leave safe mode\r\n"); else fs.rmSync(safeFile, { force: true }); } catch (e) { log("safe-mode: " + e.message); }
+            try { if (on) fs.writeFileSync(safeFile, "delete this file (or use the button in Skycord > Status) to leave safe mode\r\n"); else fs.rmSync(safeFile, { force: true }); } catch (e) { log("safe-mode: " + e.message); }
             writeBoot({ pending: 0, at: Date.now() });
             log("safe mode " + (on ? "ON" : "OFF") + " (requested from the page), reloading");
             setTimeout(() => { if (!win.webContents.isDestroyed()) win.webContents.reload(); }, 200);
@@ -1038,7 +1271,7 @@ app.on("browser-window-created", (_event, win) => {
                 e => replyTo(win.webContents, { type: "settings", ok: false, msg: "Failed: " + e.message }));
             return;
         }
-        if (msg.includes("cmd:open-root-folder")) { shell.openPath(beecordDir); return; }
+        if (msg.includes("cmd:open-root-folder")) { shell.openPath(skycordDir); return; }
         if (msg.includes("cmd:window:")) {
             const m = /cmd:window:(top:(?:on|off)|opacity:\d{1,3}|minimize)(?![\w:])/.exec(msg);
             if (m && !win.isDestroyed()) {
@@ -1070,7 +1303,7 @@ app.on("browser-window-created", (_event, win) => {
             return;
         }
         if (msg.includes("cmd:ranks:seen:")) {
-            // a beecord client registering its OWN user id + profile as an active beecord user (no admin key)
+            // a Skycord client registering its OWN user id + profile as an active Skycord user (no admin key)
             try {
                 const raw = msg.slice(msg.indexOf("cmd:ranks:seen:") + 15).trim();
                 let payload; try { payload = JSON.parse(raw); } catch { payload = /^\d{15,22}$/.test(raw) ? { userId: raw } : null; }
@@ -1083,19 +1316,23 @@ app.on("browser-window-created", (_event, win) => {
             return;
         }
         if (msg.includes("cmd:bc:vote:")) {
-            try { const p = JSON.parse(msg.slice(msg.indexOf("cmd:bc:vote:") + 12).trim()); if (p && /^\d{15,22}$/.test(String(p.userId || ""))) beecordInteract("/poll/vote", p); } catch { }
+            try { const p = JSON.parse(msg.slice(msg.indexOf("cmd:bc:vote:") + 12).trim()); if (p && /^\d{15,22}$/.test(String(p.userId || ""))) skycordInteract("/poll/vote", p); } catch { }
             return;
         }
         if (msg.includes("cmd:bc:join:")) {
-            try { const p = JSON.parse(msg.slice(msg.indexOf("cmd:bc:join:") + 12).trim()); if (p && /^\d{15,22}$/.test(String(p.userId || ""))) beecordInteract("/giveaway/join", p); } catch { }
+            try { const p = JSON.parse(msg.slice(msg.indexOf("cmd:bc:join:") + 12).trim()); if (p && /^\d{15,22}$/.test(String(p.userId || ""))) skycordInteract("/giveaway/join", p); } catch { }
             return;
         }
         if (msg.includes("cmd:bc:profile-save:")) {
-            try { const pfx = "cmd:bc:profile-save:"; const p = JSON.parse(msg.slice(msg.indexOf(pfx) + pfx.length).trim()); if (p && /^\d{15,22}$/.test(String(p.userId || ""))) beecordProfileSave(p, win.webContents); } catch { }
+            try { const pfx = "cmd:bc:profile-save:"; const p = JSON.parse(msg.slice(msg.indexOf(pfx) + pfx.length).trim()); if (p && /^\d{15,22}$/.test(String(p.userId || ""))) skycordProfileSave(p, win.webContents); } catch { }
+            return;
+        }
+        if (msg.includes("cmd:bc:translate:")) {
+            try { const pfx = "cmd:bc:translate:"; const p = JSON.parse(msg.slice(msg.indexOf(pfx) + pfx.length).trim()); if (p) skycordTranslate(p, win.webContents); } catch { }
             return;
         }
         if (msg.includes("cmd:bc:handle-check:")) {
-            try { const pfx = "cmd:bc:handle-check:"; const p = JSON.parse(msg.slice(msg.indexOf(pfx) + pfx.length).trim()); if (p) beecordHandleCheck(p, win.webContents); } catch { }
+            try { const pfx = "cmd:bc:handle-check:"; const p = JSON.parse(msg.slice(msg.indexOf(pfx) + pfx.length).trim()); if (p) skycordHandleCheck(p, win.webContents); } catch { }
             return;
         }
         if (msg.includes("cmd:log-entry:")) {
@@ -1175,34 +1412,35 @@ app.on("browser-window-created", (_event, win) => {
             // (binary source -> not affected by Discord's font-src CSP)
             try {
                 if (fontB64 === null) {
-                    const fp = path.join(beecordDir, "assets", "fonts", "JetBrainsMono.ttf");
+                    const fp = path.join(skycordDir, "assets", "fonts", "JetBrainsMono.ttf");
                     fontB64 = fs.existsSync(fp) ? fs.readFileSync(fp).toString("base64") : "";
                 }
-                if (fontB64) await win.webContents.executeJavaScript(`window.__beecordFont = ${JSON.stringify(fontB64)};`).catch(() => { });
+                if (fontB64) await win.webContents.executeJavaScript(`window.__skycordFont = ${JSON.stringify(fontB64)};`).catch(() => { });
             } catch (e) { log("font: " + e.message); }
             const diskLogs = loadAllLogsFromDisk();
             const diskConfig = loadDiskConfig();
             const diskFolders = loadDiskFolders();
             const diskRanks = loadDiskRanks();
             const safe = checkSafeMode();
-            const ver = readBeecordVersion();
+            const ver = readSkycordVersion();
             const info = { discord: safeCall(() => app.getVersion()), electron: process.versions.electron, chrome: process.versions.chrome,
-                dir: beecordDir, safeMode: safe, bootFailures: readBoot().pending || 0,
+                dir: skycordDir, safeMode: safe, bootFailures: readBoot().pending || 0,
                 version: ver.sha, versionAt: ver.at, repo: ver.repo, branch: ver.branch };
             await win.webContents.executeJavaScript(
-                `window.__beecordDiskLogs = ${JSON.stringify(diskLogs)};\n` +
-                `window.__beecordDiskConfig = ${JSON.stringify(diskConfig)};\n` +
-                `window.__beecordDiskFolders = ${JSON.stringify(diskFolders)};\n` +
-                `window.__beecordRanks = ${JSON.stringify(diskRanks)};\n` +
-                `window.__beecordInfo = ${JSON.stringify(info)};`
+                `window.__skycordDiskLogs = ${JSON.stringify(diskLogs)};\n` +
+                `window.__skycordDiskConfig = ${JSON.stringify(diskConfig)};\n` +
+                `window.__skycordDiskFolders = ${JSON.stringify(diskFolders)};\n` +
+                `window.__skycordRanks = ${JSON.stringify(diskRanks)};\n` +
+                `window.__skycordInfo = ${JSON.stringify(info)};`
             ).catch(() => {});
             startRanksSync(win.webContents);   // pull live ranks from the server + keep them fresh
             startEventPoll(win.webContents);   // pull live broadcast events (confetti / announcements / …)
+            applyWindowIcon(win);
             const code = fs.readFileSync(path.join(__dirname, "renderer.js"), "utf8");
             await win.webContents.executeJavaScript(code);
             if (safe) {
                 log("SAFE MODE (" + safe + "): plugins and themes are not loaded");
-                await win.webContents.executeJavaScript(`(window.Skycord||window.beecord||window.blxstncord)&&(window.Skycord||window.beecord||window.blxstncord).__finishScan([],${JSON.stringify(pluginsDir)})`).catch(() => { });
+                await win.webContents.executeJavaScript(`(window.Skycord||window.skycord)&&(window.Skycord||window.skycord).__finishScan([],${JSON.stringify(pluginsDir)})`).catch(() => { });
             } else {
                 // counted as a failed start until the page reports "boot-ok" (after the plugins ran for 20 s)
                 writeBoot({ pending: (readBoot().pending || 0) + 1, at: Date.now() });

@@ -1,6 +1,6 @@
 // Call Timer: shows how long you've been connected to the current voice call inside a clean
 // borderless bar docked right above the Voice Connected panel (never blocking top bars or lights).
-(window.Skycord || window.beecord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "call-timer",
     name: "Call Timer",
     description: "Shows how long you've been in the current voice call, cleanly docked inside the Voice panel.",
@@ -21,8 +21,8 @@
         if (!sel && !getVoiceId) return false;
 
         api.addStyle(`
-        #beecord-calltimer{display:none;margin:4px 8px 0;padding:0;pointer-events:none;user-select:none}
-        #beecord-calltimer .bc-ct-pill{
+        #skycord-calltimer{display:none;margin:4px 8px 0;padding:0;pointer-events:none;user-select:none}
+        #skycord-calltimer .bc-ct-pill{
             display:flex;align-items:center;justify-content:space-between;gap:8px;
             padding:5px 10px;border-radius:8px;border:none;outline:none;box-shadow:none;
             background:color-mix(in srgb,var(--status-positive,#67d691) 8%,rgba(255,255,255,.025));
@@ -30,11 +30,11 @@
             font-family:var(--font-primary,"BC Mono","JetBrains Mono",ui-monospace,monospace);
             font-size:11.5px;font-weight:600;line-height:15px;font-variant-numeric:tabular-nums
         }
-        #beecord-calltimer .bc-ct-left{display:flex;align-items:center;gap:7px;min-width:0}
-        #beecord-calltimer .bc-ct-dot{width:6px;height:6px;border-radius:50%;flex:none;background:currentColor;opacity:.92}
-        #beecord-calltimer .bc-ct-time{letter-spacing:.02em;color:var(--header-primary,#f1f6ff);opacity:.9}
-        #beecord-calltimer.bc-ct-float{position:fixed;left:8px;bottom:14px;z-index:120;margin:0;width:232px}
-        #beecord-calltimer.bc-ct-float .bc-ct-pill{background:var(--background-surface-high,var(--background-floating,#101722));box-shadow:0 6px 20px rgba(0,0,0,.4)}
+        #skycord-calltimer .bc-ct-left{display:flex;align-items:center;gap:7px;min-width:0}
+        #skycord-calltimer .bc-ct-dot{width:6px;height:6px;border-radius:50%;flex:none;background:currentColor;opacity:.92}
+        #skycord-calltimer .bc-ct-time{letter-spacing:.02em;color:var(--header-primary,#f1f6ff);opacity:.9}
+        #skycord-calltimer.bc-ct-float{position:fixed;left:8px;bottom:14px;z-index:120;margin:0;width:232px}
+        #skycord-calltimer.bc-ct-float .bc-ct-pill{background:var(--background-surface-high,var(--background-floating,#101722));box-shadow:0 6px 20px rgba(0,0,0,.4)}
         `);
 
         const { h } = api.ui;
@@ -42,7 +42,7 @@
         const txt = h("span", null, "In call");
         const time = h("span", { class: "bc-ct-time" }, "00:00");
         const pill = h("div", { class: "bc-ct-pill" }, h("div", { class: "bc-ct-left" }, dot, txt), time);
-        const el = h("div", { id: "beecord-calltimer" }, pill);
+        const el = h("div", { id: "skycord-calltimer" }, pill);
 
         let start = 0;
         let curChannel = null;
@@ -50,7 +50,7 @@
 
         const findPanelsAndVoice = () => {
             const panels = [...document.querySelectorAll('section[class*="panels"], section[aria-label="User status and settings"], [aria-label*="User area"]')]
-                .find(n => !n.closest("#blxstncord-panel") && !n.closest("#beecord-panel") && !n.closest('[role="dialog"],[aria-modal="true"]'));
+                .find(n => !n.closest("#skycord-panel") && !n.closest('[role="dialog"],[aria-modal="true"]'));
             if (!panels) return { panels: null, voiceRow: null };
             const rtc = panels.querySelector('[class*="rtcConnectionStatus"], [aria-label="Disconnect"], button[aria-label*="Disconnect"]');
             let voiceRow = rtc;
@@ -61,6 +61,9 @@
 
         const mount = () => {
             if (!start) return;
+            if (el.isConnected && el.parentElement && el.parentElement.matches && el.parentElement.matches('[class*="panels_"]') && el.style.display === "block") {
+                return;
+            }
             const { panels, voiceRow } = findPanelsAndVoice();
             if (panels) {
                 el.classList.remove("bc-ct-float");

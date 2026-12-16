@@ -118,8 +118,8 @@ body { -webkit-font-smoothing: antialiased; }
 [class*="channelTextArea"] > [class*="scrollableContainer"] { border: 1px solid #202020; }
 
 /* messages that mention you, in the accent */
-li[id^="chat-messages-"] [class*="mentioned"]::before { background: #9dbfea !important; }
-li[id^="chat-messages-"] [class*="mentioned"] { background: rgba(157, 191, 234, .07) !important; }
+li[id^="chat-messages-"] [class*="mentioned"]::before { background: var(--brand-500, #9dbfea) !important; }
+li[id^="chat-messages-"] [class*="mentioned"] { background: color-mix(in srgb, var(--brand-500, #9dbfea) 7%, transparent) !important; }
 
 /* scrollbars */
 ::-webkit-scrollbar-thumb { background-color: #262626 !important; border-radius: 4px !important; }

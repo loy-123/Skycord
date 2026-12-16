@@ -1,7 +1,7 @@
 @echo off
 title Skycord safe mode
 rem Starts Discord without Skycord plugins and themes (the Skycord panel still works).
-rem Use it when a plugin makes Discord freeze or crash. Leave safe mode in Discord: Settings > beecord > Status.
+rem Use it when a plugin makes Discord freeze or crash. Leave safe mode in Discord: Plug-in icon > Status.
 cd /d "%~dp0"
 echo delete this file (or use the button in Skycord ^> Status) to leave safe mode> "%~dp0..\safe-mode"
 echo Safe mode is ON. Restarting Discord...

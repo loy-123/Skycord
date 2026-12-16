@@ -1,6 +1,6 @@
 // Text Replace: your own find -> replace rules, applied to messages you send (and edit).
 // Rules, one per line:   shrug => ¯\_(ツ)_/¯      or a regex:   /\bteh\b/gi => the
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "text-replace",
     name: "Text Replace",
     description: "Your own find → replace rules (text or /regex/) applied to messages before they are sent. Great for shortcuts and typo fixes.",

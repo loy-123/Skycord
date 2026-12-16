@@ -1,6 +1,6 @@
 // No Caps: if you fire off a MESSAGE THAT'S MOSTLY SHOUTING, it's quietly toned down to normal case
 // before sending. Start a message with @caps to keep it loud.
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "no-caps",
     name: "No Caps",
     description: "Tones down messages that are mostly UPPERCASE to normal case before sending. Begin with @caps to keep it loud.",

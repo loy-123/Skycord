@@ -1,5 +1,5 @@
 // Mention Guard: asks before sending a message that would ping a lot of people (@everyone, @here, many users/roles).
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "mention-guard",
     name: "Mention Guard",
     description: "Asks for confirmation before you send a message with @everyone, @here, role pings or many user pings.",
@@ -9,10 +9,11 @@
     webpack: false,
 
     start(api) {
-        api.messages.onSend(async (msg, ctx) => {
-            if (ctx.edit || typeof msg.content !== "string") return;
+        api.messages.onSend((msg, ctx) => {
+            if (ctx.edit || typeof msg.content !== "string" || !msg.content.includes("@")) return;
             // ignore mentions inside code
             const text = msg.content.replace(/```[\s\S]*?```|`[^`\n]*`/g, "");
+            if (!text.includes("@")) return;
             const parse = msg.allowed_mentions && Array.isArray(msg.allowed_mentions.parse) ? msg.allowed_mentions.parse : null;
             const reasons = [];
             const mass = text.match(/@(everyone|here)\b/g);
@@ -23,11 +24,12 @@
             const max = Number(api.settings.get("users", 5)) || 5;
             if (users.size >= max) reasons.push(users.size + " user pings");
             if (!reasons.length) return;
-            const ok = await api.ui.confirm("Ping " + reasons.join(", ") + "?",
+            return api.ui.confirm("Ping " + reasons.join(", ") + "?",
                 "This message will notify: " + reasons.join(", ") + ".\n\n" + msg.content.slice(0, 300) + (msg.content.length > 300 ? "…" : ""),
-                "Send", "Don't send");
-            if (!ok) api.toast("Not sent.", "#4e5058", 2500);
-            return ok ? msg : false;
+                "Send", "Don't send").then(ok => {
+                if (!ok) api.toast("Not sent.", "#4e5058", 2500);
+                return ok ? msg : false;
+            });
         }, 80);
     },
 

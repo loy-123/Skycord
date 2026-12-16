@@ -1,6 +1,6 @@
 // Full Timestamps: shows message times the way you want (24h, seconds, always with the date).
 // Safe with React: we never touch Discord's text, we only add a data attribute and show it with CSS ::after.
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "full-timestamps",
     name: "Full Timestamps",
     description: "Shows message times in your format: 24-hour clock, seconds, and the full date instead of \"Today at\" / \"Yesterday at\".",
@@ -26,6 +26,7 @@
             if (mode === "relative" && same(d, y)) return (navigator.language || "").startsWith("pl") ? "wczoraj " + time : "yesterday " + time;
             return date + " " + time;
         };
+        let cachedFs = "";
         const fix = el => {
             const iso = el.getAttribute("datetime");
             if (!iso) return;
@@ -36,16 +37,25 @@
             const text = label(d, short);
             if (el.getAttribute("data-bc-ts") === text) return;
             if (!el.style.getPropertyValue("--bc-ts-fs")) {
-                el.removeAttribute("data-bc-ts");
-                el.style.setProperty("--bc-ts-fs", getComputedStyle(el).fontSize);
+                if (!cachedFs) {
+                    el.removeAttribute("data-bc-ts");
+                    cachedFs = getComputedStyle(el).fontSize || ".75rem";
+                }
+                el.style.setProperty("--bc-ts-fs", cachedFs);
             }
             el.setAttribute("data-bc-ts", text);
         };
-        const scan = root => { for (const el of (root.querySelectorAll ? root.querySelectorAll('li[id^="chat-messages-"] time[datetime]') : [])) fix(el); };
-        // shared core watcher; the 60 s interval also refreshes "today/yesterday" after midnight
-        api.dom.observe(() => scan(document), { interval: 60000 });
-        this.__rescan = () => scan(document);
+        const scanNew = root => {
+            if (!root.querySelectorAll) return;
+            for (const el of root.querySelectorAll('li[id^="chat-messages-"] time[datetime]:not([data-bc-ts])')) fix(el);
+        };
+        const scanAll = () => { for (const el of document.querySelectorAll('li[id^="chat-messages-"] time[datetime]')) fix(el); };
+        // shared core watcher only stamps new timestamps; 60 s interval refreshes relative "today/yesterday" labels
+        api.dom.observe(() => scanNew(document), { throttle: 700 });
+        const midIv = setInterval(() => { if (!document.hidden) scanAll(); }, 60000);
+        this.__rescan = scanAll;
         api.cleanup(() => {
+            clearInterval(midIv);
             this.__rescan = null;
             for (const el of document.querySelectorAll("time[data-bc-ts]")) { el.removeAttribute("data-bc-ts"); el.style.removeProperty("--bc-ts-fs"); }
         });

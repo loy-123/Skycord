@@ -7,16 +7,17 @@ const fs = require("fs");
 const path = require("path");
 const { execFileSync, spawn } = require("child_process");
 
-const MARKER = "/*BEECORD*/";
-const LEGACY_MARKERS = ["/*BLXSTNCORD*/", "/*FAKECORD*/"];
+const MARKER = "/*SKYCORD*/";
+const LEGACY_MARKERS = ["/*BEECORD*/", "/*BLXSTNCORD*/", "/*FAKECORD*/"];
 const discordDir = path.join(process.env.LOCALAPPDATA || "", "Discord");
 
-// Target directories (%APPDATA%\beecord and organized subdirectories)
-const targetRootDir = path.join(process.env.APPDATA || "", "beecord");
+// Target directories (%APPDATA%\skycord and organized subdirectories)
+const targetRootDir = path.join(process.env.APPDATA || "", "skycord");
 const targetDataDir = path.join(targetRootDir, "data");
 const targetPluginsDir = path.join(targetRootDir, "plugins");
 const targetAssetsDir = path.join(targetRootDir, "assets");
 const targetLogsDir = path.join(targetRootDir, "logs");
+const legacyBeecordDir = path.join(process.env.APPDATA || "", "beecord");
 const legacyDataDir = path.join(process.env.APPDATA || "", "blxstncord");
 
 // Source directories (where installer is being run from)
@@ -29,9 +30,13 @@ const sourceAssetsDir = path.join(sourceRootDir, "assets");
 
 // Startup files
 const startupDir = path.join(process.env.APPDATA || "", "Microsoft", "Windows", "Start Menu", "Programs", "Startup");
-const startupFile = path.join(startupDir, "beecord-updater.vbs");
-const legacyStartupFile = path.join(startupDir, "blxstncord-updater.vbs");
-const legacyStartupFiles = [legacyStartupFile, path.join(startupDir, "fakecord-updater.vbs")];
+const startupFile = path.join(startupDir, "skycord-updater.vbs");
+const legacyStartupFile = path.join(startupDir, "beecord-updater.vbs");
+const legacyStartupFiles = [
+    legacyStartupFile,
+    path.join(startupDir, "blxstncord-updater.vbs"),
+    path.join(startupDir, "fakecord-updater.vbs")
+];
 const pidFile = path.join(targetLogsDir, "watcher.pid");
 
 function isNodeProcess(pid) {
@@ -44,6 +49,8 @@ function stopWatcher() {
     const pidsToCheck = [
         pidFile,
         path.join(targetRootDir, "watcher.pid"),
+        path.join(legacyBeecordDir, "logs", "watcher.pid"),
+        path.join(legacyBeecordDir, "watcher.pid"),
         path.join(legacyDataDir, "watcher.pid")
     ];
     for (const pf of pidsToCheck) {
@@ -53,11 +60,11 @@ function stopWatcher() {
         } catch { }
         try { fs.rmSync(pf, { force: true }); } catch { }
     }
-    // Legacy watchers (blxstncord/fakecord) may run without a pid file; two watchers fight over
+    // Legacy watchers (beecord/blxstncord/fakecord) may run without a pid file; two watchers fight over
     // Discord's index.js and restart Discord every 10s. Find them by command line instead.
     try {
         const ps = "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | " +
-            "Where-Object { $_.CommandLine -match '\\\\(beecord|blxstncord|fakecord)\\\\.*watcher\\.js' } | " +
+            "Where-Object { $_.CommandLine -match '\\\\(skycord|beecord|blxstncord|fakecord)\\\\.*watcher\\.js' } | " +
             "ForEach-Object { $_.ProcessId }";
         const out = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { encoding: "utf8", windowsHide: true });
         for (const pid of out.split(/\s+/).map(Number).filter(Boolean)) {
@@ -79,13 +86,13 @@ function installWatcher() {
     for (const f of legacyStartupFiles) { try { fs.rmSync(f, { force: true }); } catch { } }
     fs.writeFileSync(startupFile, `CreateObject("WScript.Shell").Run "${cmd.replace(/"/g, '""')}", 0, False\r\n`);
     spawn(process.execPath, [watcher], { detached: true, stdio: "ignore", windowsHide: true }).unref();
-    console.log("Watcher active: re-patches Discord after Discord updates, and auto-updates beecord from your repo once data\\update.json is set.");
+    console.log("Watcher active: re-patches Discord after Discord updates, and auto-updates Skycord from your repo once data\\update.json is set.");
 }
 
 function removeWatcher() {
     stopWatcher();
     try { fs.rmSync(startupFile, { force: true }); } catch { }
-    try { fs.rmSync(legacyStartupFile, { force: true }); } catch { }
+    for (const f of legacyStartupFiles) { try { fs.rmSync(f, { force: true }); } catch { } }
 }
 
 function safeCopyFile(src, dst) {
@@ -146,7 +153,7 @@ function findCoreFiles() {
 function cleanLegacy() {
     try {
         for (const file of findCoreFiles()) {
-            for (const suffix of [".fakecord.bak", ".blxstncord.bak"]) {
+            for (const suffix of [".fakecord.bak", ".blxstncord.bak", ".beecord.bak"]) {
                 const bak = file + suffix;
                 if (!fs.existsSync(bak)) continue;
                 fs.copyFileSync(bak, file);
@@ -228,6 +235,74 @@ function restartDiscord() {
     }
 }
 
+function findDiscordIconFiles() {
+    const out = [];
+    try {
+        const rootIco = path.join(discordDir, "app.ico");
+        if (fs.existsSync(rootIco)) out.push(rootIco);
+        for (const d of fs.readdirSync(discordDir)) {
+            if (!/^(app|phoenix)-/i.test(d)) continue;
+            const p = path.join(discordDir, d, "app.ico");
+            if (fs.existsSync(p)) out.push(p);
+        }
+    } catch { }
+    return out;
+}
+
+function setDiscordShortcutIcons(iconPath) {
+    try {
+        const ps = [
+            "$ws = New-Object -ComObject WScript.Shell;",
+            "$dirs = @(",
+            "  [Environment]::GetFolderPath('DesktopDirectory'),",
+            "  (Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs\\Discord Inc'),",
+            "  (Join-Path $env:APPDATA 'Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar')",
+            ");",
+            "$ico = " + JSON.stringify(iconPath) + ";",
+            "foreach ($d in $dirs) {",
+            "  if (-not $d -or -not (Test-Path $d)) { continue }",
+            "  Get-ChildItem -LiteralPath $d -Filter '*.lnk' -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -match '^Discord' } | ForEach-Object {",
+            "    try { $sc = $ws.CreateShortcut($_.FullName); $sc.IconLocation = $ico; $sc.Save() } catch {}",
+            "  }",
+            "}"
+        ].join(" ");
+        execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { windowsHide: true });
+        try { execFileSync("ie4uinit.exe", ["-show"], { windowsHide: true }); } catch { }
+    } catch { }
+}
+
+function applyDiscordIcons() {
+    const srcIco = path.join(targetAssetsDir, "skycord.ico");
+    if (!fs.existsSync(srcIco)) return;
+    let buf;
+    try { buf = fs.readFileSync(srcIco); } catch { return; }
+    for (const ico of findDiscordIconFiles()) {
+        try {
+            const bak = ico + ".skycord.bak";
+            if (!fs.existsSync(bak)) {
+                const cur = fs.readFileSync(ico);
+                if (!cur.equals(buf)) fs.writeFileSync(bak, cur);
+            }
+            fs.writeFileSync(ico, buf);
+        } catch { }
+    }
+    setDiscordShortcutIcons(srcIco + ",0");
+}
+
+function restoreDiscordIcons() {
+    for (const ico of findDiscordIconFiles()) {
+        try {
+            const bak = ico + ".skycord.bak";
+            if (fs.existsSync(bak)) {
+                fs.copyFileSync(bak, ico);
+                fs.unlinkSync(bak);
+            }
+        } catch { }
+    }
+    const defaultIco = path.join(discordDir, "app.ico");
+    setDiscordShortcutIcons((fs.existsSync(defaultIco) ? defaultIco : path.join(discordDir, "Update.exe")) + ",0");
+}
+
 function uninstall() {
     console.log("======================================================");
     console.log("               UNINSTALLING SKYCORD");
@@ -235,9 +310,10 @@ function uninstall() {
     removeWatcher();
     cleanLegacy();
     cleanVencord();
+    restoreDiscordIcons();
     let n = 0;
     for (const file of findCoreFiles()) {
-        const bak = file + ".beecord.bak";
+        const bak = file + ".skycord.bak";
         if (fs.existsSync(bak)) {
             fs.copyFileSync(bak, file);
             fs.unlinkSync(bak);
@@ -312,7 +388,7 @@ function install() {
     console.log("[5/5] Patching Discord core...");
     const loaderPath = path.join(targetDataDir, "loader.js");
     const file = files[0];
-    const bak = file + ".beecord.bak";
+    const bak = file + ".skycord.bak";
     let original = fs.readFileSync(file, "utf8");
 
     if (original.startsWith(MARKER)) {
@@ -320,14 +396,17 @@ function install() {
     } else {
         for (const m of LEGACY_MARKERS) {
             if (original.startsWith(m)) {
-                const oldBak = file + ".blxstncord.bak";
-                if (fs.existsSync(oldBak)) original = fs.readFileSync(oldBak, "utf8");
+                for (const suffix of [".beecord.bak", ".blxstncord.bak", ".fakecord.bak"]) {
+                    const oldBak = file + suffix;
+                    if (fs.existsSync(oldBak)) { original = fs.readFileSync(oldBak, "utf8"); break; }
+                }
             }
         }
         fs.writeFileSync(bak, original);
     }
 
     fs.writeFileSync(file, `${MARKER}\nrequire(${JSON.stringify(loaderPath)});\n${original}`);
+    applyDiscordIcons();
     console.log(`\nSuccess! Skycord has been installed to:`);
     console.log(`  Discord: ${file}`);
     console.log(`  Root: ${targetRootDir}`);
@@ -350,6 +429,7 @@ function showLog() {
         path.join(targetLogsDir, "updater.log"),
         path.join(targetRootDir, "log.txt"),
         path.join(targetDataDir, "log.txt"),
+        path.join(legacyBeecordDir, "logs", "log.txt"),
         path.join(legacyDataDir, "log.txt")
     ];
     let lf = candidatePaths.find(p => fs.existsSync(p));

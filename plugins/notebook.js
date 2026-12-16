@@ -1,7 +1,7 @@
 // Notebook: a personal popup (Ctrl+Shift+N) with three tabs — Notes (a scratchpad), Tasks (a checklist),
 // and Saved (snippets you keep). Everything is stored locally in Skycord's settings; nothing is sent.
 // Ctrl+Shift+Y saves the currently selected text straight into Saved.
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "notebook",
     name: "Notebook",
     description: "Personal notes, a task checklist, and saved snippets in one popup (Ctrl+Shift+N). Ctrl+Shift+Y saves the selected text. Local only.",
@@ -86,7 +86,7 @@
         const renderTab = () => { tab === "tasks" ? renderTasks() : tab === "saved" ? renderSaved() : renderNotes(); };
         const open = () => {
             close();
-            wrap = h("div", { id: "beecord-notebook" });
+            wrap = h("div", { id: "skycord-notebook" });
             wrap.style.cssText = "position:fixed;right:24px;bottom:24px;z-index:100001;width:min(420px,92vw);height:min(520px,80vh);display:flex;flex-direction:column;" +
                 "padding:12px;border-radius:14px;background:var(--ig-popup,#141414);border:1px solid var(--ig-border,#202020);box-shadow:0 18px 60px rgba(0,0,0,.6);" +
                 "font:500 13px var(--ig-font,ui-monospace,monospace);color:#dbdee1";

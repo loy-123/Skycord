@@ -1,6 +1,6 @@
 // Kaomoji: type a short code like ;;shrug anywhere in a message and it becomes a kaomoji.
 // Also a one-click picker in the settings that copies a kaomoji to your clipboard.
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "kaomoji",
     name: "Kaomoji",
     description: "Type ;;shrug, ;;flip, ;;happy … to drop in a kaomoji, or pick one from the settings to copy.",

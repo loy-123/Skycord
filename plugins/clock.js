@@ -1,5 +1,5 @@
 // Clock: a small always-visible clock in the corner of Discord (your local time, optional seconds and a second zone).
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "clock",
     name: "Clock",
     description: "A small clock in the corner of Discord, with optional seconds and a second time zone.",
@@ -11,7 +11,7 @@
 
     start(api) {
         const { h } = api.ui;
-        const el = h("div", { id: "beecord-clock" });
+        const el = h("div", { id: "skycord-clock" });
         const pos = api.settings.get("pos", "br");
         const edge = { br: "bottom:8px;right:16px", bl: "bottom:8px;left:76px", tr: "top:8px;right:16px", tl: "top:8px;left:76px" }[pos] || "bottom:8px;right:16px";
         el.style.cssText = "position:fixed;" + edge + ";z-index:1000;pointer-events:none;padding:3px 10px;border-radius:8px;" +

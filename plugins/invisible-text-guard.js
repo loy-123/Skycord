@@ -5,7 +5,7 @@
 //  - removes them from text you copy out of Discord,
 //  - marks received messages that contain them.
 // Emoji keep working: joiners inside emoji (👨‍👩‍👧) and flag tags (🏴󠁧󠁢󠁳󠁣󠁴󠁿) are kept.
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "invisible-text-guard",
     name: "Invisible Text Guard",
     description: "Strips hidden zero-width / bidi / tag characters (used for invisible watermarks) from messages you send and text you copy, and marks messages that contain them.",
@@ -21,7 +21,12 @@
             "(?<!" + PIC + "\\uFE0F?)\\u200D|\\u200D(?!" + PIC + ")" +       // ZWJ not inside an emoji sequence
             "|[\\u200B\\u200C\\u200E\\u200F\\u2060-\\u2064\\u2066-\\u2069\\u202A-\\u202E\\uFEFF\\u180E\\u00AD\\u034F\\u115F\\u1160\\u3164\\uFFA0]" +
             "|(?<!\\u{1F3F4}[\\u{E0020}-\\u{E007E}]*)[\\u{E0000}-\\u{E007F}]", "gu");
-        const count = s => (String(s).match(HIDDEN) || []).length;
+        const QUICK_HIDDEN = /[\u200B-\u200F\u2060-\u2069\u202A-\u202E\uFEFF\u180E\u00AD\u034F\u115F\u1160\u3164\uFFA0\u{E0000}-\u{E007F}]/u;
+        const count = s => {
+            const str = String(s);
+            if (!QUICK_HIDDEN.test(str)) return 0;
+            return (str.match(HIDDEN) || []).length;
+        };
         const clean = s => String(s).replace(HIDDEN, "");
         const decodeTags = s => [...String(s)].filter(c => { const p = c.codePointAt(0); return p >= 0xE0020 && p <= 0xE007E; })
             .map(c => String.fromCharCode(c.codePointAt(0) - 0xE0000)).join("");
@@ -57,8 +62,9 @@
             [data-bc-hidden]::before{content:"⚠ hidden characters: " attr(data-bc-hidden);display:block;width:max-content;margin-bottom:2px;
                 padding:0 6px;border-radius:4px;font-size:11px;font-weight:600;color:#000;background:#f0b232}`);
         const scan = () => {
-            if (!api.settings.get("mark", true)) return;
-            for (const el of document.querySelectorAll('li[id^="chat-messages-"] [id^="message-content-"]')) {
+            if (document.hidden || !api.settings.get("mark", true)) return;
+            const els = [...document.querySelectorAll('li[id^="chat-messages-"] [id^="message-content-"]')].slice(-25);
+            for (const el of els) {
                 const t = el.textContent || "";
                 if (el.__bcText === t) continue;
                 el.__bcText = t;
@@ -70,8 +76,7 @@
                 } else el.removeAttribute("data-bc-hidden");
             }
         };
-        // shared core watcher; the 3 s interval catches messages edited in place (text changes without new nodes)
-        api.dom.observe(scan, { interval: 3000 });
+        api.dom.observe(scan, { throttle: 2000, interval: 8000 });
         api.cleanup(() => { for (const el of document.querySelectorAll("[data-bc-hidden]")) el.removeAttribute("data-bc-hidden"); });
     },
 

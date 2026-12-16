@@ -1,12 +1,12 @@
 # Skycord themed installer (WPF GUI, celestial/imgui look).
-# Runs the existing data\install.js under the hood. Launch via beecord-installer.bat.
+# Runs the existing data\install.js under the hood. Launch via skycord-installer.bat.
 [CmdletBinding()] param()
 $ErrorActionPreference = "Stop"
 try {
     Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml | Out-Null
 
     # ---- paths (works both as a .ps1 and as a compiled .exe, from any start folder) ----
-    # Collect every place the beecord folder might be, then search each (and up to 5 parents) for data\install.js.
+    # Collect every place the skycord folder might be, then search each (and up to 5 parents) for data\install.js.
     $cands = New-Object System.Collections.Generic.List[string]
     if ($PSScriptRoot) { $cands.Add($PSScriptRoot) }
     if ($PSCommandPath) { try { $cands.Add((Split-Path -Parent $PSCommandPath)) } catch {} }
@@ -27,7 +27,8 @@ try {
     if (-not $root) { $root = $scriptDir }
     $installJs = Join-Path $root "data\install.js"
     $fontFile = Join-Path $root "assets\fonts\JetBrainsMono.ttf"
-    $iconFile = Join-Path $root "assets\beecord.ico"
+    $iconFile = Join-Path $root "assets\skycord.ico"
+    $logoFile = Join-Path $root "assets\skycord.png"
 
     $fontRef = "Consolas"
     if (Test-Path $fontFile) {
@@ -48,7 +49,7 @@ try {
     $xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Skycord installer" Width="780" Height="546" WindowStartupLocation="CenterScreen"
+        Title="skycord installer" Width="780" Height="546" WindowStartupLocation="CenterScreen"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
         FontFamily="__FONT__" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display">
   <Window.Resources>
@@ -134,10 +135,11 @@ try {
         <Border x:Name="DragArea" Grid.Column="0" BorderBrush="#161616" BorderThickness="0,0,1,0">
           <DockPanel Margin="16,18,12,14">
             <StackPanel DockPanel.Dock="Top" Orientation="Horizontal">
-              <Border Width="9" Height="9" CornerRadius="2" Background="#9DBFEA" VerticalAlignment="Center">
+              <Image x:Name="BrandLogo" Width="20" Height="20" Stretch="Uniform" VerticalAlignment="Center" Visibility="Collapsed"/>
+              <Border x:Name="BrandDot" Width="9" Height="9" CornerRadius="2" Background="#9DBFEA" VerticalAlignment="Center">
                 <Border.Effect><DropShadowEffect BlurRadius="10" ShadowDepth="0" Color="#9DBFEA" Opacity="0.8"/></Border.Effect>
               </Border>
-              <TextBlock Margin="9,0,0,0" FontSize="17" FontWeight="Bold" VerticalAlignment="Center"><Run Text="bee" Foreground="#E8ECF2"/><Run Text="cord" Foreground="#9DBFEA"/></TextBlock>
+              <TextBlock Margin="9,0,0,0" FontSize="17" FontWeight="Bold" VerticalAlignment="Center"><Run Text="sky" Foreground="#E8ECF2"/><Run Text="cord" Foreground="#9DBFEA"/></TextBlock>
             </StackPanel>
             <TextBlock x:Name="FootVer" DockPanel.Dock="Bottom" Text="installer" Foreground="#4A505C" FontSize="10"/>
             <StackPanel Margin="0,26,0,0">
@@ -213,11 +215,18 @@ try {
 
     # ---- find controls ----
     $C = @{}
-    foreach ($n in "Stars", "DragArea", "FootVer", "Step1", "Step1Dot", "Step1Txt", "Step2", "Step2Dot", "Step2Txt", "Step3", "Step3Dot", "Step3Txt", "Subtitle", "NodeDot", "NodeVal", "DiscordDot", "DiscordVal", "Log", "InstallBtn", "UninstallBtn", "LogBtn", "FolderBtn", "CloseBtn") {
+    foreach ($n in "Stars", "DragArea", "BrandLogo", "BrandDot", "FootVer", "Step1", "Step1Dot", "Step1Txt", "Step2", "Step2Dot", "Step2Txt", "Step3", "Step3Dot", "Step3Txt", "Subtitle", "NodeDot", "NodeVal", "DiscordDot", "DiscordVal", "Log", "InstallBtn", "UninstallBtn", "LogBtn", "FolderBtn", "CloseBtn") {
         $C[$n] = $window.FindName($n)
     }
 
     try { if (Test-Path $iconFile) { $window.Icon = New-Object System.Windows.Media.Imaging.BitmapImage ([Uri]$iconFile) } } catch {}
+    try {
+        if (Test-Path $logoFile) {
+            $C.BrandLogo.Source = New-Object System.Windows.Media.Imaging.BitmapImage ([Uri]$logoFile)
+            $C.BrandLogo.Visibility = "Visible"
+            $C.BrandDot.Visibility = "Collapsed"
+        }
+    } catch {}
 
     # ---- helpers ----
     $script:running = $false
@@ -250,10 +259,10 @@ try {
     }
 
     if (-not (Test-Path $installJs)) {
-        $C.Subtitle.Text = "Couldn't find Skycord's files. Keep this installer inside the beecord folder (next to the 'data' folder)."
+        $C.Subtitle.Text = "Couldn't find Skycord's files. Keep this installer inside the skycord folder (next to the 'data' folder)."
         $C.Subtitle.Foreground = (& $brush "#E88080")
         Add-Log ("Looked for data\install.js near: " + $scriptDir)
-        Add-Log "Move beecord-installer.exe into the extracted beecord folder (the one containing 'data', 'plugins', 'assets') and reopen it."
+        Add-Log "Move skycord-installer.exe into the extracted skycord folder (the one containing 'data', 'plugins', 'assets') and reopen it."
     }
     $C.FootVer.Text = "node " + ($(if ($nodeOk) { "ok" } else { "missing" }))
     if (-not ($nodeOk -and (Test-Path $installJs))) { $C.InstallBtn.IsEnabled = $false; $C.UninstallBtn.IsEnabled = $false; $C.LogBtn.IsEnabled = $false }
@@ -317,7 +326,7 @@ try {
             param($code)
             if ($code -eq 0) {
                 Set-Step 2 "done"; Set-Step 3 "done"
-                $C.Subtitle.Text = "Installed. Open Discord and click the plug-in icon next to Inbox."
+                $C.Subtitle.Text = "Installed. Open Discord > plug-in icon next to Inbox."
                 $C.Subtitle.Foreground = (& $brush "#80D09C")
                 Add-Log "`r`nDone. Skycord is installed."
             } else {
@@ -341,7 +350,7 @@ try {
         Start-Node @($installJs, "log") { param($code) }
     })
     $C.FolderBtn.Add_Click({
-        $target = Join-Path $env:APPDATA "beecord"
+        $target = Join-Path $env:APPDATA "skycord"
         if (-not (Test-Path $target)) { $target = $root }
         try { Start-Process explorer.exe $target } catch {}
     })

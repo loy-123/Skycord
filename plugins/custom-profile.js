@@ -7,7 +7,7 @@ let bcpBridgeBound = false;
 const bcpSavePending = new Map();
 const bcpCheckPending = new Map();
 
-(window.Skycord || window.beecord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "custom-profile",
     name: "Custom Profile",
     description: "Claim a 1+ char unique client-sided Skycord username, unlock all Discord avatar decorations free & equip all 23 Discord badges, synced for all Skycord users.",
@@ -119,7 +119,7 @@ const bcpCheckPending = new Map();
         .bcp-badge-item:hover{transform:scale(1.12)}
         .bcp-badge-item img{width:18px;height:18px;min-width:18px;object-fit:contain;display:block;pointer-events:none}
 
-        .bcp-ed-card,#blxstncord-panel .bcp-ed-card{margin:10px 0;padding:14px 15px;border-radius:12px;
+        .bcp-ed-card,#skycord-panel .bcp-ed-card{margin:10px 0;padding:14px 15px;border-radius:12px;
             background:linear-gradient(180deg,color-mix(in srgb,var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea))) 7%,var(--background-surface-high,var(--ig-panel,#111622))),var(--background-surface-high,var(--ig-panel,#111622)));
             border:1px solid color-mix(in srgb,var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea))) 28%,var(--border-subtle,rgba(255,255,255,.1)));
             box-shadow:0 6px 20px rgba(0,0,0,.22);
@@ -144,18 +144,18 @@ const bcpCheckPending = new Map();
         .bcp-ed-sec{margin-top:10px}
         .bcp-ed-sec-h{display:flex;align-items:center;justify-content:space-between;font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
             color:var(--text-muted,#949ba4);margin-bottom:6px;padding-left:2px}
-        .bcp-ed-grid,#blxstncord-panel .bcp-ed-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(42px,1fr));gap:6px}
-        .bcp-ed-card button.bcp-ed-b,#blxstncord-panel .bcp-ed-card button.bcp-ed-b{
+        .bcp-ed-grid,#skycord-panel .bcp-ed-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(42px,1fr));gap:6px}
+        .bcp-ed-card button.bcp-ed-b,#skycord-panel .bcp-ed-card button.bcp-ed-b{
             position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:40px;border-radius:9px;cursor:pointer;
             background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);box-sizing:border-box;
             transition:transform .14s ease,border-color .14s ease,background .14s ease,box-shadow .14s ease}
-        .bcp-ed-card button.bcp-ed-b:hover,#blxstncord-panel .bcp-ed-card button.bcp-ed-b:hover{
+        .bcp-ed-card button.bcp-ed-b:hover,#skycord-panel .bcp-ed-card button.bcp-ed-b:hover{
             transform:translateY(-2px);background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.26)}
-        .bcp-ed-card button.bcp-ed-b.on,#blxstncord-panel .bcp-ed-card button.bcp-ed-b.on{
+        .bcp-ed-card button.bcp-ed-b.on,#skycord-panel .bcp-ed-card button.bcp-ed-b.on{
             background:color-mix(in srgb,var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea))) 20%,rgba(255,255,255,.04));
             border-color:var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea)));
             box-shadow:0 0 12px color-mix(in srgb,var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea))) 26%,transparent)}
-        .bcp-ed-card button.bcp-ed-b.on::after,#blxstncord-panel .bcp-ed-card button.bcp-ed-b.on::after{
+        .bcp-ed-card button.bcp-ed-b.on::after,#skycord-panel .bcp-ed-card button.bcp-ed-b.on::after{
             content:"";position:absolute;top:4px;right:4px;width:5px;height:5px;border-radius:50%;
             background:var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea)));
             box-shadow:0 0 5px var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea)))}
@@ -169,13 +169,13 @@ const bcpCheckPending = new Map();
             color:var(--header-primary,var(--ig-bright,#fff));background:var(--input-background,var(--ig-input,rgba(0,0,0,.32)));
             border:1px solid var(--border-normal,var(--ig-input-border,rgba(255,255,255,.14)))}
         .bcp-ed-in:focus{border-color:var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea)))}
-        .bcp-ed-card button.bcp-ed-btn,#blxstncord-panel .bcp-ed-card button.bcp-ed-btn{
+        .bcp-ed-card button.bcp-ed-btn,#skycord-panel .bcp-ed-card button.bcp-ed-btn{
             display:inline-flex;align-items:center;justify-content:center;height:33px;padding:0 13px;border-radius:9px;border:none;cursor:pointer;
             font:700 12px var(--font-primary,sans-serif);color:#fff;background:var(--bc-user-accent,var(--ig-accent,var(--brand-500,#5865f2)));
             transition:filter .14s,transform .1s}
-        .bcp-ed-card button.bcp-ed-btn:hover,#blxstncord-panel .bcp-ed-card button.bcp-ed-btn:hover{filter:brightness(1.1)}
-        .bcp-ed-card button.bcp-ed-btn:active,#blxstncord-panel .bcp-ed-card button.bcp-ed-btn:active{transform:scale(.97)}
-        .bcp-ed-card button.bcp-ed-btn.ghost,#blxstncord-panel .bcp-ed-card button.bcp-ed-btn.ghost{
+        .bcp-ed-card button.bcp-ed-btn:hover,#skycord-panel .bcp-ed-card button.bcp-ed-btn:hover{filter:brightness(1.1)}
+        .bcp-ed-card button.bcp-ed-btn:active,#skycord-panel .bcp-ed-card button.bcp-ed-btn:active{transform:scale(.97)}
+        .bcp-ed-card button.bcp-ed-btn.ghost,#skycord-panel .bcp-ed-card button.bcp-ed-btn.ghost{
             background:rgba(255,255,255,.08);color:var(--text-default,var(--ig-feature,#dbdee1))}
         .bcp-ed-status{font-size:11.5px;min-height:16px;margin-top:4px;color:var(--text-muted,#949ba4)}
         .bcp-ed-status.ok{color:var(--status-positive,#67d691)}
@@ -185,28 +185,28 @@ const bcpCheckPending = new Map();
         .bcp-ed-pv-av{width:32px;height:32px;border-radius:50%;object-fit:cover;display:block;background:rgba(255,255,255,.08)}
         .bcp-ed-pv-deco{position:absolute;inset:0;width:40px;height:40px;object-fit:contain;pointer-events:none;z-index:2}
         .bcp-ed-tabs{display:flex;gap:5px;flex-wrap:wrap;margin:8px 0}
-        .bcp-ed-card button.bcp-ed-tab,#blxstncord-panel .bcp-ed-card button.bcp-ed-tab{
+        .bcp-ed-card button.bcp-ed-tab,#skycord-panel .bcp-ed-card button.bcp-ed-tab{
             flex:1 1 auto;min-width:86px;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:29px;padding:0 9px;border-radius:8px;cursor:pointer;
             font:700 11px var(--font-primary,sans-serif);color:var(--text-muted,#a6b0c3);
             background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);transition:all .14s ease;white-space:nowrap}
-        .bcp-ed-card button.bcp-ed-tab.on,#blxstncord-panel .bcp-ed-card button.bcp-ed-tab.on{
+        .bcp-ed-card button.bcp-ed-tab.on,#skycord-panel .bcp-ed-card button.bcp-ed-tab.on{
             color:#fff;background:color-mix(in srgb,var(--bc-user-accent,var(--ig-accent,var(--brand-500,#5865f2))) 24%,rgba(255,255,255,.06));
             border-color:var(--bc-user-accent,var(--ig-accent,var(--brand-500,#5865f2)))}
         .bcp-deco-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0}
         .bcp-deco-cats{display:flex;gap:5px;flex-wrap:nowrap;overflow-x:auto;padding:2px 0 6px;scrollbar-width:thin}
-        .bcp-ed-card button.bcp-deco-cat,#blxstncord-panel .bcp-ed-card button.bcp-deco-cat{
+        .bcp-ed-card button.bcp-deco-cat,#skycord-panel .bcp-ed-card button.bcp-deco-cat{
             flex:none;height:24px;padding:0 9px;border-radius:99px;cursor:pointer;font:600 11px var(--font-primary,sans-serif);
             color:var(--text-muted,#a6b0c3);background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);white-space:nowrap}
-        .bcp-ed-card button.bcp-deco-cat.on,#blxstncord-panel .bcp-ed-card button.bcp-deco-cat.on{
+        .bcp-ed-card button.bcp-deco-cat.on,#skycord-panel .bcp-ed-card button.bcp-deco-cat.on{
             color:#fff;background:var(--bc-user-accent,var(--ig-accent,var(--brand-500,#5865f2)));border-color:transparent}
         .bcp-deco-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(56px,1fr));gap:7px;max-height:256px;overflow-y:auto;padding:3px 2px}
-        .bcp-ed-card button.bcp-deco-tile,#blxstncord-panel .bcp-ed-card button.bcp-deco-tile{
+        .bcp-ed-card button.bcp-deco-tile,#skycord-panel .bcp-ed-card button.bcp-deco-tile{
             position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:56px;border-radius:10px;cursor:pointer;
             background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09);box-sizing:border-box;
             transition:transform .13s ease,border-color .13s ease,background .13s ease,box-shadow .13s ease}
-        .bcp-ed-card button.bcp-deco-tile:hover,#blxstncord-panel .bcp-ed-card button.bcp-deco-tile:hover{
+        .bcp-ed-card button.bcp-deco-tile:hover,#skycord-panel .bcp-ed-card button.bcp-deco-tile:hover{
             transform:translateY(-2px);background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.28)}
-        .bcp-ed-card button.bcp-deco-tile.on,#blxstncord-panel .bcp-ed-card button.bcp-deco-tile.on{
+        .bcp-ed-card button.bcp-deco-tile.on,#skycord-panel .bcp-ed-card button.bcp-deco-tile.on{
             background:color-mix(in srgb,var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea))) 22%,rgba(255,255,255,.05));
             border-color:var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea)));
             box-shadow:0 0 12px color-mix(in srgb,var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea))) 30%,transparent)}
@@ -214,11 +214,11 @@ const bcpCheckPending = new Map();
         .bcp-deco-tile-fg{position:absolute;width:44px;height:44px;object-fit:contain;pointer-events:none}
 
         .bcp-fx-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:7px;max-height:264px;overflow-y:auto;padding:3px 2px}
-        .bcp-ed-card button.bcp-fx-tile,#blxstncord-panel .bcp-ed-card button.bcp-fx-tile{
+        .bcp-ed-card button.bcp-fx-tile,#skycord-panel .bcp-ed-card button.bcp-fx-tile{
             position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;width:100%;height:112px;border-radius:10px;overflow:hidden;cursor:pointer;
             background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09);box-sizing:border-box;transition:transform .13s ease,border-color .13s ease,box-shadow .13s ease}
-        .bcp-ed-card button.bcp-fx-tile:hover,#blxstncord-panel .bcp-ed-card button.bcp-fx-tile:hover{transform:translateY(-2px);border-color:rgba(255,255,255,.28)}
-        .bcp-ed-card button.bcp-fx-tile.on,#blxstncord-panel .bcp-ed-card button.bcp-fx-tile.on{
+        .bcp-ed-card button.bcp-fx-tile:hover,#skycord-panel .bcp-ed-card button.bcp-fx-tile:hover{transform:translateY(-2px);border-color:rgba(255,255,255,.28)}
+        .bcp-ed-card button.bcp-fx-tile.on,#skycord-panel .bcp-ed-card button.bcp-fx-tile.on{
             border-color:var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea)));
             box-shadow:0 0 12px color-mix(in srgb,var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea))) 34%,transparent)}
         .bcp-fx-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
@@ -226,12 +226,12 @@ const bcpCheckPending = new Map();
             background:linear-gradient(transparent,rgba(0,0,0,.84));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box}
 
         .bcp-np-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:7px;max-height:264px;overflow-y:auto;padding:3px 2px}
-        .bcp-ed-card button.bcp-np-tile,#blxstncord-panel .bcp-ed-card button.bcp-np-tile{
+        .bcp-ed-card button.bcp-np-tile,#skycord-panel .bcp-ed-card button.bcp-np-tile{
             position:relative;display:flex;align-items:center;gap:8px;width:100%;height:48px;padding:0 10px;border-radius:10px;overflow:hidden;cursor:pointer;
             background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);box-sizing:border-box;text-align:left;
             transition:transform .13s ease,border-color .13s ease,box-shadow .13s ease}
-        .bcp-ed-card button.bcp-np-tile:hover,#blxstncord-panel .bcp-ed-card button.bcp-np-tile:hover{transform:translateY(-1px);border-color:rgba(255,255,255,.28)}
-        .bcp-ed-card button.bcp-np-tile.on,#blxstncord-panel .bcp-ed-card button.bcp-np-tile.on{
+        .bcp-ed-card button.bcp-np-tile:hover,#skycord-panel .bcp-ed-card button.bcp-np-tile:hover{transform:translateY(-1px);border-color:rgba(255,255,255,.28)}
+        .bcp-ed-card button.bcp-np-tile.on,#skycord-panel .bcp-ed-card button.bcp-np-tile.on{
             border-color:var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea)));
             box-shadow:0 0 12px color-mix(in srgb,var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea))) 34%,transparent)}
         .bcp-np-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;z-index:1}
@@ -239,11 +239,11 @@ const bcpCheckPending = new Map();
         .bcp-np-name{position:relative;z-index:2;font-size:11.5px;font-weight:700;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.85);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
         .bcp-th-presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(122px,1fr));gap:6px;margin:6px 0 10px}
-        .bcp-ed-card button.bcp-th-chip,#blxstncord-panel .bcp-ed-card button.bcp-th-chip{
+        .bcp-ed-card button.bcp-th-chip,#skycord-panel .bcp-ed-card button.bcp-th-chip{
             display:flex;align-items:center;gap:7px;height:34px;padding:0 9px;border-radius:9px;cursor:pointer;font:700 11px var(--font-primary,sans-serif);
             color:#f1f5f9;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09);box-sizing:border-box;transition:all .13s ease}
-        .bcp-ed-card button.bcp-th-chip:hover,#blxstncord-panel .bcp-ed-card button.bcp-th-chip:hover{transform:translateY(-1px);border-color:rgba(255,255,255,.28)}
-        .bcp-ed-card button.bcp-th-chip.on,#blxstncord-panel .bcp-ed-card button.bcp-th-chip.on{
+        .bcp-ed-card button.bcp-th-chip:hover,#skycord-panel .bcp-ed-card button.bcp-th-chip:hover{transform:translateY(-1px);border-color:rgba(255,255,255,.28)}
+        .bcp-ed-card button.bcp-th-chip.on,#skycord-panel .bcp-ed-card button.bcp-th-chip.on{
             border-color:var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea)));box-shadow:0 0 10px color-mix(in srgb,var(--bc-user-accent,#9dbfea) 30%,transparent)}
         .bcp-th-sw{width:18px;height:18px;border-radius:50%;flex:none;border:1px solid rgba(255,255,255,.25)}
         .bcp-th-pick-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px;border-radius:9px;background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.07)}
@@ -252,16 +252,16 @@ const bcpCheckPending = new Map();
         .bcp-deco-empty{padding:18px 10px;text-align:center;font-size:12px;color:var(--text-muted,#949ba4);background:rgba(0,0,0,.18);border-radius:9px}
         .bcp-hs-box{margin-top:10px;padding:9px 10px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08)}
         .bcp-hs-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px}
-        .bcp-ed-card button.bcp-hs-btn,#blxstncord-panel .bcp-ed-card button.bcp-hs-btn{
+        .bcp-ed-card button.bcp-hs-btn,#skycord-panel .bcp-ed-card button.bcp-hs-btn{
             display:inline-flex;align-items:center;gap:6px;height:31px;padding:0 10px;border-radius:8px;cursor:pointer;
             font:700 11px var(--font-primary,sans-serif);color:var(--text-default,#dbdee1);
             background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);transition:all .14s ease}
-        .bcp-ed-card button.bcp-hs-btn:hover,#blxstncord-panel .bcp-ed-card button.bcp-hs-btn:hover{
+        .bcp-ed-card button.bcp-hs-btn:hover,#skycord-panel .bcp-ed-card button.bcp-hs-btn:hover{
             transform:translateY(-1px);background:rgba(255,255,255,.09);border-color:var(--hs,rgba(255,255,255,.3));color:#fff}
-        .bcp-ed-card button.bcp-hs-btn.on,#blxstncord-panel .bcp-ed-card button.bcp-hs-btn.on{
+        .bcp-ed-card button.bcp-hs-btn.on,#skycord-panel .bcp-ed-card button.bcp-hs-btn.on{
             background:color-mix(in srgb,var(--hs,#9c84ef) 22%,rgba(255,255,255,.05));
             border-color:var(--hs,#9c84ef);color:#fff;box-shadow:0 0 10px color-mix(in srgb,var(--hs,#9c84ef) 28%,transparent)}
-        .bcp-ed-card button.bcp-hs-btn:disabled,#blxstncord-panel .bcp-ed-card button.bcp-hs-btn:disabled{opacity:.55;cursor:default;transform:none}
+        .bcp-ed-card button.bcp-hs-btn:disabled,#skycord-panel .bcp-ed-card button.bcp-hs-btn:disabled{opacity:.55;cursor:default;transform:none}
         .bcp-hs-btn img{width:16px;height:16px;object-fit:contain;flex:none;pointer-events:none}
         .bcp-hs-sub{font-size:10.5px;color:var(--text-muted,#949ba4);margin-top:5px}
         `);
@@ -334,20 +334,34 @@ const bcpCheckPending = new Map();
             } catch { return null; }
         };
 
+        let cachedLocalSelf = null;
+        let cachedProfiles = null;
+        let cachedRegRef = null;
+        let cachedMeId = null;
+
+        let profileVer = 1;
+        const invalidateProfileCache = () => {
+            cachedLocalSelf = null;
+            cachedProfiles = null;
+            profileVer++;
+        };
+
         const readLocalSelf = () => {
+            if (cachedLocalSelf) return cachedLocalSelf;
             try {
                 const raw = localStorage.getItem(SELF_CACHE_KEY);
                 const d = raw ? JSON.parse(raw) : null;
-                if (!d || typeof d !== "object") return { handle: "", displayName: "", badges: [], decoration: null, nameplate: null, profileEffect: null, profileFrame: null, themeColors: null };
+                if (!d || typeof d !== "object") return (cachedLocalSelf = { handle: "", displayName: "", badges: [], decoration: null, nameplate: null, profileEffect: null, profileFrame: null, themeColors: null });
                 const deco = d.decoration && d.decoration.asset ? { asset: String(d.decoration.asset), skuId: String(d.decoration.skuId || "0"), name: String(d.decoration.name || "") } : null;
                 const np = d.nameplate && d.nameplate.asset ? { asset: String(d.nameplate.asset), skuId: String(d.nameplate.skuId || "0"), palette: String(d.nameplate.palette || "none"), label: String(d.nameplate.label || d.nameplate.name || "") } : null;
                 const pe = d.profileEffect && d.profileEffect.skuId ? { skuId: String(d.profileEffect.skuId), id: String(d.profileEffect.id || d.profileEffect.skuId), name: String(d.profileEffect.name || "") } : null;
                 const pf = d.profileFrame && d.profileFrame.asset ? { asset: String(d.profileFrame.asset), skuId: String(d.profileFrame.skuId || "0"), name: String(d.profileFrame.name || "") } : null;
                 const tc = Array.isArray(d.themeColors) && d.themeColors.length === 2 ? [Number(d.themeColors[0]) & 0xffffff, Number(d.themeColors[1]) & 0xffffff] : null;
-                return { handle: String(d.handle || ""), displayName: String(d.displayName || ""), badges: normBadges(d.badges), decoration: deco, nameplate: np, profileEffect: pe, profileFrame: pf, themeColors: tc };
-            } catch { return { handle: "", displayName: "", badges: [], decoration: null, nameplate: null, profileEffect: null, profileFrame: null, themeColors: null }; }
+                return (cachedLocalSelf = { handle: String(d.handle || ""), displayName: String(d.displayName || ""), badges: normBadges(d.badges), decoration: deco, nameplate: np, profileEffect: pe, profileFrame: pf, themeColors: tc });
+            } catch { return (cachedLocalSelf = { handle: "", displayName: "", badges: [], decoration: null, nameplate: null, profileEffect: null, profileFrame: null, themeColors: null }); }
         };
         const writeLocalSelf = prof => {
+            invalidateProfileCache();
             try {
                 localStorage.setItem(SELF_CACHE_KEY, JSON.stringify({
                     handle: prof.handle || "",
@@ -363,8 +377,9 @@ const bcpCheckPending = new Map();
         };
 
         const getAllProfiles = () => {
-            const reg = (window.__beecordRanks && window.__beecordRanks.customProfiles) || {};
+            const reg = (window.__skycordRanks && window.__skycordRanks.customProfiles) || {};
             const me = myId();
+            if (cachedProfiles && cachedRegRef === reg && cachedMeId === me) return cachedProfiles;
             const out = Object.assign({}, reg);
             const loc = readLocalSelf();
             if (me) {
@@ -380,6 +395,9 @@ const bcpCheckPending = new Map();
                     out[me] = merged;
                 }
             }
+            cachedRegRef = reg;
+            cachedMeId = me;
+            cachedProfiles = out;
             return out;
         };
 
@@ -395,12 +413,12 @@ const bcpCheckPending = new Map();
         // ---------- IPC worker bridge ----------
         if (!bcpBridgeBound) {
             bcpBridgeBound = true;
-            window.addEventListener("beecord-profile-save-res", e => {
+            window.addEventListener("skycord-profile-save-res", e => {
                 const d = e.detail || {};
                 const fn = d.reqId && bcpSavePending.get(d.reqId);
                 if (fn) { bcpSavePending.delete(d.reqId); fn(d); }
             });
-            window.addEventListener("beecord-handle-check-res", e => {
+            window.addEventListener("skycord-handle-check-res", e => {
                 const d = e.detail || {};
                 const fn = d.reqId && bcpCheckPending.get(d.reqId);
                 if (fn) { bcpCheckPending.delete(d.reqId); fn(d); }
@@ -440,7 +458,7 @@ const bcpCheckPending = new Map();
                 if (bcpSavePending.has(reqId)) { bcpSavePending.delete(reqId); resolve({ ok: false, status: 0, error: "Server timeout — quit Discord completely (tray) & reopen to update loader.js" }); }
             }, 6000);
             bcpSavePending.set(reqId, res => { clearTimeout(timer); resolve(res); });
-            console.log("[beecord] cmd:bc:profile-save:" + JSON.stringify({
+            console.log("[skycord] cmd:bc:profile-save:" + JSON.stringify({
                 reqId, userId: uid, handle: cleanHandle, badges: cleanBadges,
                 decoration, nameplate, profileEffect, profileFrame, themeColors
             }));
@@ -453,7 +471,7 @@ const bcpCheckPending = new Map();
                 if (bcpCheckPending.has(reqId)) { bcpCheckPending.delete(reqId); resolve({ ok: false, available: !findLocalOwner(handle, uid) }); }
             }, 4000);
             bcpCheckPending.set(reqId, res => { clearTimeout(timer); resolve(res); });
-            console.log("[beecord] cmd:bc:handle-check:" + JSON.stringify({ reqId, handle, userId: uid }));
+            console.log("[skycord] cmd:bc:handle-check:" + JSON.stringify({ reqId, handle, userId: uid }));
         });
 
         // ---------- safe DOM text + badge rendering ----------
@@ -1822,8 +1840,8 @@ const bcpCheckPending = new Map();
                 } else if (res.status === 404) {
                     const uid = myId();
                     if (uid) {
-                        window.__beecordRanks = Object.assign({}, window.__beecordRanks);
-                        window.__beecordRanks.customProfiles = Object.assign({}, window.__beecordRanks.customProfiles, {
+                        window.__skycordRanks = Object.assign({}, window.__skycordRanks);
+                        window.__skycordRanks.customProfiles = Object.assign({}, window.__skycordRanks.customProfiles, {
                             [uid]: Object.assign({ handle: clean, badges: cleanBadges.slice() },
                                 cleanDisplay ? { displayName: cleanDisplay } : {},
                                 draftDeco ? { decoration: draftDeco } : {},
@@ -1832,7 +1850,7 @@ const bcpCheckPending = new Map();
                                 draftFrame ? { profileFrame: draftFrame } : {},
                                 draftTheme ? { themeColors: draftTheme } : {})
                         });
-                        window.dispatchEvent(new CustomEvent("beecord-ranks"));
+                        window.dispatchEvent(new CustomEvent("skycord-ranks"));
                     }
                     setStatus("Applied locally. Redeploy server/ranks-worker.js in Cloudflare so all Skycord users see everything!", "");
                     applyAllDecorations();
@@ -1884,75 +1902,92 @@ const bcpCheckPending = new Map();
             return null;
         };
 
+        let hadChatNameEdits = false;
         const scan = () => {
             if (document.hidden) return;
             const profiles = getAllProfiles();
             const replaceChat = api.settings.get("replaceChatNames", true) !== false;
-            applyAllDecorations();
+            const profKeys = Object.keys(profiles);
 
-            const profs = [...document.querySelectorAll(PROF_SEL)];
-            const innerProfs = profs.filter(p => !profs.some(o => o !== p && p.contains(o)));
-            for (const prof of innerProfs) {
-                const uid = profileOwnerId(prof);
-                const p = uid && profiles[uid];
-                ensureProfileBadgeRow(prof, (p && Array.isArray(p.badges)) ? p.badges : []);
+            if (profKeys.length) {
+                const profs = [...document.querySelectorAll(PROF_SEL)];
+                const innerProfs = profs.length > 1 ? profs.filter(p => !profs.some(o => o !== p && p.contains(o))) : profs;
+                for (const prof of innerProfs) {
+                    const uid = profileOwnerId(prof);
+                    const p = uid && profiles[uid];
+                    ensureProfileBadgeRow(prof, (p && Array.isArray(p.badges)) ? p.badges : []);
 
-                for (const t of prof.querySelectorAll('[class*="userTagUsername_"], [class*="userTagNoNickname_"]')) {
-                    if (p && p.handle) {
-                        const raw = t.dataset.bcpOrig !== undefined ? t.dataset.bcpOrig : t.textContent;
-                        setSafeText(t, (raw.startsWith("@") ? "@" : "") + p.handle);
-                    } else {
-                        restoreSafeText(t);
+                    for (const t of prof.querySelectorAll('[class*="userTagUsername_"], [class*="userTagNoNickname_"]')) {
+                        if (p && p.handle) {
+                            const raw = t.dataset.bcpOrig !== undefined ? t.dataset.bcpOrig : t.textContent;
+                            setSafeText(t, (raw.startsWith("@") ? "@" : "") + p.handle);
+                        } else {
+                            restoreSafeText(t);
+                        }
+                    }
+                    const wantProfDisplay = effectiveDisplay(uid, p);
+                    for (const n of prof.querySelectorAll('[class*="nickname_"], [class*="displayName_"]')) {
+                        if (wantProfDisplay) setSafeText(n, wantProfDisplay);
+                        else restoreSafeText(n);
                     }
                 }
-                const wantProfDisplay = effectiveDisplay(uid, p);
-                for (const n of prof.querySelectorAll('[class*="nickname_"], [class*="displayName_"]')) {
-                    if (wantProfDisplay) setSafeText(n, wantProfDisplay);
-                    else restoreSafeText(n);
+
+                // Fallback: also catch any visible standalone profile badge rows inside dialogs/popouts not matched by PROF_SEL
+                for (const row of document.querySelectorAll(ROW_SEL)) {
+                    if (!isValidBadgeRow(row) || innerProfs.some(pr => pr.contains(row))) continue;
+                    const uid = ownerId(row) || (() => {
+                        const box = row.closest('[role="dialog"], [class*="outer_"], [class*="layer_"]');
+                        return box ? profileOwnerId(box) : null;
+                    })();
+                    const p = uid && profiles[uid];
+                    appendCustomBadges(row, (p && Array.isArray(p.badges)) ? p.badges : []);
+                }
+
+                const hasAnyCustomName = replaceChat && profKeys.some(k => {
+                    const p = profiles[k];
+                    return p && (p.displayName || (p.handle && !origGlobalOf(k)));
+                });
+                if (hasAnyCustomName || hadChatNameEdits) {
+                    hadChatNameEdits = hasAnyCustomName;
+                    for (const el of document.querySelectorAll('[id^="chat-messages-"] [class*="username_"]')) {
+                        if (el.__bcpV === profileVer && !hadChatNameEdits) continue;
+                        if (el.__bcpV === profileVer) continue;
+                        el.__bcpV = profileVer;
+                        const aid = hasAnyCustomName ? msgAuthorId(el) : null;
+                        const p = aid && profiles[aid];
+                        const want = effectiveDisplay(aid, p);
+                        if (want) setSafeText(el, want);
+                        else restoreSafeText(el);
+                    }
+                    for (const row of document.querySelectorAll('[class*="privateChannels_"] [class*="channel_"]')) {
+                        if (row.__bcpV === profileVer) continue;
+                        row.__bcpV = profileVer;
+                        const nameEl = row.querySelector('[class*="name_"] [class*="overflow_"], [class*="name_"]');
+                        if (!nameEl) continue;
+                        const uid = hasAnyCustomName ? ownerId(row) : null;
+                        const p = uid && profiles[uid];
+                        const want = effectiveDisplay(uid, p);
+                        if (want) setSafeText(nameEl, want);
+                        else restoreSafeText(nameEl);
+                    }
                 }
             }
 
-            // Fallback: also catch any visible standalone profile badge rows inside dialogs/popouts not matched by PROF_SEL
-            for (const row of document.querySelectorAll(ROW_SEL)) {
-                if (!isValidBadgeRow(row) || innerProfs.some(pr => pr.contains(row))) continue;
-                const uid = ownerId(row) || (() => {
-                    const box = row.closest('[role="dialog"], [class*="outer_"], [class*="layer_"]');
-                    return box ? profileOwnerId(box) : null;
-                })();
-                const p = uid && profiles[uid];
-                appendCustomBadges(row, (p && Array.isArray(p.badges)) ? p.badges : []);
+            if (document.querySelector('[class*="standardSidebarView_"], [class*="profileCustomization_"]')) {
+                ensureProfileSettingsEditor();
             }
-
-            for (const el of document.querySelectorAll('[id^="chat-messages-"] [class*="username_"]')) {
-                const aid = replaceChat ? msgAuthorId(el) : null;
-                const p = aid && profiles[aid];
-                const want = effectiveDisplay(aid, p);
-                if (want) setSafeText(el, want);
-                else restoreSafeText(el);
-            }
-            for (const row of document.querySelectorAll('[class*="privateChannels_"] [class*="channel_"]')) {
-                const nameEl = row.querySelector('[class*="name_"] [class*="overflow_"], [class*="name_"]');
-                if (!nameEl) continue;
-                const uid = replaceChat ? ownerId(row) : null;
-                const p = uid && profiles[uid];
-                const want = effectiveDisplay(uid, p);
-                if (want) setSafeText(nameEl, want);
-                else restoreSafeText(nameEl);
-            }
-
-            ensureProfileSettingsEditor();
         };
 
-        refreshCustomProfile = scan;
-        api.dom.observe(scan, { throttle: 140 });
-        api.on(window, "beecord-ranks", () => { applyAllDecorations(); scan(); });
+        refreshCustomProfile = () => { invalidateProfileCache(); applyAllDecorations(); scan(); };
+        api.dom.observe(scan, { throttle: 750 });
+        api.on(window, "skycord-ranks", () => { invalidateProfileCache(); applyAllDecorations(); scan(); });
         applyAllDecorations();
         scan();
 
         const loc = readLocalSelf();
         const me = myId();
         if (me && (loc.handle || loc.badges.length || loc.decoration || loc.nameplate || loc.profileEffect || loc.profileFrame || loc.themeColors)) {
-            const remote = window.__beecordRanks?.customProfiles?.[me];
+            const remote = window.__skycordRanks?.customProfiles?.[me];
             if (!remote) {
                 saveRemoteProfile(loc.handle, loc.badges, {
                     decoration: loc.decoration,

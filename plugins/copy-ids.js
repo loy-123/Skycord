@@ -1,7 +1,7 @@
 // Copy IDs: copy message and user IDs without turning on Developer Mode.
 //   Alt+Shift+Click a message  -> copies the message ID
 //   Alt+Shift+Click an avatar   -> copies that user's ID
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "copy-ids",
     name: "Copy IDs",
     description: "Alt+Shift+Click a message to copy its ID, or an avatar to copy the user ID — no Developer Mode needed.",

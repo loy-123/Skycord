@@ -1,6 +1,6 @@
 // Character Counter: live counter anchored above the top-right corner of the message box,
 // styled dynamically from the active Skycord / Discord theme variables.
-(window.Skycord || window.beecord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "char-counter",
     name: "Character Counter",
     description: "Shows a live character counter above your message box while typing (adapts to your active theme).",
@@ -11,7 +11,7 @@
     start(api) {
         api.addStyle(`
         .bcc-pill{
-            position:fixed;z-index:1000;pointer-events:none;display:none;
+            position:fixed;z-index:1000;pointer-events:none;opacity:0;visibility:hidden;
             padding:2px 8px;white-space:nowrap;
             border-radius:var(--radius-md,6px);
             font-family:var(--font-primary,"gg sans","Noto Sans",sans-serif);
@@ -20,8 +20,8 @@
             background:var(--background-surface-higher,var(--channeltextarea-background,var(--background-floating,var(--background-secondary-alt,#141414))));
             border:1px solid color-mix(in srgb,var(--brand-500,#9dbfea) 35%,var(--border-normal,var(--border-subtle,rgba(255,255,255,.14))));
             box-shadow:0 2px 8px rgba(0,0,0,.28);
-            transition:color .15s,background-color .15s,border-color .15s
         }
+        .bcc-pill.vis{opacity:1;visibility:visible}
         .bcc-pill.warn{
             color:var(--status-warning,var(--text-warning,#f4ca6c));
             border-color:color-mix(in srgb,var(--status-warning,#f4ca6c) 60%,var(--border-normal,rgba(255,255,255,.16)))
@@ -42,10 +42,12 @@
         let lastState = "";
         let lastRight = "";
         let lastBottom = "";
+        let cachedBox = null;
+        let cachedAnchor = null;
         let observedAnchor = null;
 
         const ro = typeof ResizeObserver === "function"
-            ? new ResizeObserver(() => { if (lastN > 0) position(); })
+            ? new ResizeObserver(() => { if (lastN > 0) position(true); })
             : null;
 
         const observeAnchor = anchor => {
@@ -56,28 +58,34 @@
         };
 
         const getBoxAndAnchor = () => {
+            if (cachedBox && cachedBox.isConnected && cachedAnchor && cachedAnchor.isConnected) {
+                return { box: cachedBox, anchor: cachedAnchor };
+            }
             const act = document.activeElement;
             const isBox = act && act.matches && act.matches('[role="textbox"]');
             const box = isBox ? act
                 : (document.querySelector('[role="textbox"][data-slate-editor="true"]') || document.querySelector('[role="textbox"]'));
-            if (!box) return { box: null, anchor: null };
+            if (!box) { cachedBox = null; cachedAnchor = null; return { box: null, anchor: null }; }
             const anchor = (box.closest && (box.closest('[class*="channelTextArea"]') || box.closest('[class*="scrollableContainer"]'))) || box;
+            cachedBox = box;
+            cachedAnchor = anchor;
             return { box, anchor };
         };
 
-        function position() {
+        function position(forceRect) {
             if (!el.isConnected) getHost().append(el);
             const { box, anchor } = getBoxAndAnchor();
             if (!box || !anchor || !anchor.isConnected) {
-                el.style.display = "none";
+                el.classList.remove("vis");
                 lastN = 0;
-                observeAnchor(null);
                 return false;
             }
-            observeAnchor(anchor);
+            const anchorChanged = observedAnchor !== anchor;
+            if (anchorChanged) observeAnchor(anchor);
+            if (!forceRect && !anchorChanged && lastRight && lastBottom) return true;
             const r = anchor.getBoundingClientRect();
             if (r.width < 1 || r.height < 1) {
-                el.style.display = "none";
+                el.classList.remove("vis");
                 lastN = 0;
                 return false;
             }
@@ -88,26 +96,41 @@
             return true;
         }
 
+        let updateTimer = 0;
+        let updateRaf = 0;
+        const scheduleUpdate = () => {
+            if (updateTimer || updateRaf) return;
+            updateTimer = setTimeout(() => {
+                updateTimer = 0;
+                updateRaf = requestAnimationFrame(() => { updateRaf = 0; update(); });
+            }, 45);
+        };
+
         const update = () => {
             if (document.hidden) return;
             const { box } = getBoxAndAnchor();
-            const text = box ? (box.textContent || "").replace(/[\uFEFF\u200B\n]/g, "") : "";
-            const n = text.length;
+            const raw = box ? (box.textContent || "") : "";
+            let n = 0;
+            for (let i = 0; i < raw.length; i++) {
+                const c = raw.charCodeAt(i);
+                if (c !== 0xFEFF && c !== 0x200B && c !== 10) n++;
+            }
             if (!n) {
                 if (lastN !== 0) {
                     lastN = 0;
-                    el.style.display = "none";
-                    observeAnchor(null);
+                    el.classList.remove("vis");
                 }
                 return;
             }
 
-            if (!position()) return;
+            if (lastN <= 0 || !lastRight) {
+                if (!position(false)) return;
+            }
 
             const limit = api.settings.get("limit", 2000);
             const state = n > limit ? "over" : n >= limit * 0.9 ? "warn" : "";
 
-            if (lastN <= 0) el.style.display = "block";
+            if (lastN <= 0) el.classList.add("vis");
             if (n !== lastN || limit !== lastLimit) {
                 lastN = n;
                 lastLimit = limit;
@@ -120,14 +143,15 @@
             }
         };
 
-        api.on(document, "input", update, true);
-        api.on(document, "keyup", update, true);
-        api.on(document, "focusin", update, true);
-        api.on(window, "resize", () => { if (lastN > 0) position(); });
-        const t = setInterval(update, 1200);
+        api.on(document, "input", scheduleUpdate, true);
+        api.on(document, "focusin", () => { cachedBox = null; cachedAnchor = null; scheduleUpdate(); }, true);
+        api.on(window, "resize", () => { if (lastN > 0) position(true); });
+        const t = setInterval(() => { if (!document.hidden && document.hasFocus()) scheduleUpdate(); }, 5000);
 
         api.cleanup(() => {
             clearInterval(t);
+            clearTimeout(updateTimer);
+            if (updateRaf) cancelAnimationFrame(updateRaf);
             if (ro) ro.disconnect();
             el.remove();
         });

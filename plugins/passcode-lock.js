@@ -5,7 +5,7 @@
 // Self-only and local: the passcode hash never leaves this machine (PBKDF2, stored in
 // Skycord's config). If anything ever gets stuck, run  window.__skycordPCLReset()  in the
 // devtools console, or just toggle the plugin off.
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "passcode-lock",
     name: "Passcode Lock",
     description: "Protect Discord with a passcode. Lock with Ctrl+L, from the panel, or automatically after being away.",
@@ -134,8 +134,8 @@
             isLocked = false;
             setData({ locked: false });
         }
-        window.__skycordPCLReset = window.__beecordPCLReset = () => forceReset("manual window.__skycordPCLReset()");
-        api.cleanup(() => { try { delete window.__beecordPCLReset; delete window.__skycordPCLReset; delete window.__skycordPCLReset; } catch { } });
+        window.__skycordPCLReset = () => forceReset("manual window.__skycordPCLReset()");
+        api.cleanup(() => { try { delete window.__skycordPCLReset; } catch { } });
 
         // Build + show an overlay. type: "default" (unlock) | "editor" (set/confirm new code)
         function openLocker(type, button, onDone) {

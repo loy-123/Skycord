@@ -5,7 +5,7 @@
 //  - WebP: drops EXIF and XMP chunks. Lossless.
 //  - Every file: the name can be replaced (names like "IMG_20240101_Jan_Kowalski.jpg" leak info).
 // Works on paste, drag & drop and the upload button, before Discord sees the file.
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "metadata-stripper",
     name: "Metadata Stripper",
     description: "Removes EXIF/GPS and other hidden metadata from images you upload (JPEG, PNG, WebP) and can rename files to random names.",
@@ -133,7 +133,10 @@
             return (spoiler ? "SPOILER_" : "") + base + (ext ? "." + ext : "");
         }
 
+        const isGif = file => !!file && ((file.type || "").toLowerCase() === "image/gif" || /\.gif$/i.test(file.name || ""));
+
         async function clean(file) {
+            if (isGif(file) && api.settings.get("skipGifs", true)) return file;
             stats.files++;
             const type = (file.type || "").toLowerCase();
             const isJpeg = type === "image/jpeg" || /\.jpe?g$/i.test(file.name);
@@ -166,9 +169,13 @@
             out.forEach(f => dt.items.add(f));
             return dt;
         }
-        const wanted = files => files && files.length > 0;
+        const wanted = files => {
+            if (!files || !files.length) return false;
+            if (api.settings.get("skipGifs", true) && ![...files].some(f => !isGif(f))) return false;
+            return true;
+        };
         // never touch Skycord's own panel (its theme-link field etc.)
-        const inPanel = e => { const t = e.target; return t && t.closest && (t.closest("#blxstncord-panel") || t.closest("#beecord-panel")); };
+        const inPanel = e => { const t = e.target; return t && t.closest && t.closest("#skycord-panel"); };
 
         // paste into the message box
         api.on(window, "paste", e => {
@@ -217,6 +224,7 @@
         const s = this.__stats || { files: 0, stripped: 0, bytes: 0 };
         return [
             api.ui.row("Remove metadata from images (JPEG, PNG, WebP)", api.ui.toggle(api.settings.get("strip", true), v => api.settings.set("strip", v))),
+            api.ui.row("Skip GIFs (leave .gif files untouched)", api.ui.toggle(api.settings.get("skipGifs", true), v => api.settings.set("skipGifs", v))),
             api.ui.row("File names", api.ui.select([["random", "Random (a3f9c01b2e.jpg)"], ["generic", "Generic (image.jpg)"], ["keep", "Keep original"]],
                 api.settings.get("rename", "random"), v => api.settings.set("rename", v))),
             api.ui.row("Upload every file as spoiler", api.ui.toggle(api.settings.get("spoiler", false), v => api.settings.set("spoiler", v))),

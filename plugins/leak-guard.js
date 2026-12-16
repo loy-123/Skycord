@@ -2,7 +2,7 @@
 // Discord tokens, API keys, private keys, passwords, e-mails, phone numbers, IP addresses, card numbers (Luhn),
 // IBANs, PESEL numbers, GPS coordinates and your own custom words (real name, street, school, ...).
 // Found something -> you get a dialog and decide. Tokens and private keys can be blocked outright.
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "leak-guard",
     name: "Leak Guard",
     description: "Warns before you send tokens, API keys, passwords, e-mails, phone numbers, IPs, card/IBAN/PESEL numbers, GPS coordinates or your own private words.",
@@ -45,35 +45,52 @@
             // Discord markup (timestamps, mentions, channels, custom emoji) is full of long numbers -> remove first
             const base = text.replace(/<(?:t:-?\d+(?::[tTdDfFR])?|@[!&]?\d+|#\d+|a?:\w+:\d+|\/[\w -]+:\d+)>/g, " ");
             const noUrl = base.replace(/https?:\/\/\S+/gi, " ");
+            // Fast pre-gates skip backtracking regexes on ordinary chat / spam messages
+            const len = base.length;
+            const hasAt = base.includes("@");
+            const hasSep = base.includes(":") || base.includes("=");
+            const hasDigits = /\d{4,}|\d\.\d/.test(noUrl);
             for (const [id, label, re, ok, block] of CHECKS) {
                 if (!api.settings.get("c_" + id, true)) continue;
+                if ((id === "token" || id === "apikey" || id === "privkey") && len < 20) continue;
+                if (id === "email" && !hasAt) continue;
+                if (id === "password" && !hasSep) continue;
+                if (id === "gps" && !noUrl.includes(",")) continue;
+                if ((id === "phone" || id === "ip" || id === "card" || id === "iban" || id === "pesel" || id === "gps") && !hasDigits) continue;
                 re.lastIndex = 0;
                 const found = [...(NUMERIC.has(id) ? noUrl : base).matchAll(re)].map(m => m[0].trim()).filter(m => !ok || ok(m));
                 if (found.length) hits.push({ id, label, block: block && api.settings.get("hardBlock", true), samples: [...new Set(found)].slice(0, 3).map(mask) });
             }
-            const words = String(api.settings.get("words", "")).split(/\r?\n|,/).map(w => w.trim()).filter(w => w.length >= 3);
-            const lower = text.toLowerCase();
-            const wf = words.filter(w => lower.includes(w.toLowerCase()));
-            if (wf.length) hits.push({ id: "words", label: "Your private words", block: false, samples: wf.slice(0, 3).map(mask) });
+            const rawWords = String(api.settings.get("words", "") || "");
+            if (rawWords.trim()) {
+                const words = rawWords.split(/\r?\n|,/).map(w => w.trim()).filter(w => w.length >= 3);
+                if (words.length) {
+                    const lower = text.toLowerCase();
+                    const wf = words.filter(w => lower.includes(w.toLowerCase()));
+                    if (wf.length) hits.push({ id: "words", label: "Your private words", block: false, samples: wf.slice(0, 3).map(mask) });
+                }
+            }
             return hits;
         };
         this.__scan = scan;
 
-        api.messages.onSend(async (msg, ctx) => {
+        api.messages.onSend((msg, ctx) => {
             if (typeof msg.content !== "string" || !msg.content) return;
             if (ctx.edit && !api.settings.get("edits", true)) return;
             const hits = scan(msg.content);
             if (!hits.length) return;
             const list = hits.map(h => "• " + h.label + ": " + h.samples.join(", ")).join("\n");
             if (hits.some(h => h.block)) {
-                await api.ui.confirm("Blocked: secret detected", "This message contains something that gives full access to an account:\n\n" + list +
-                    "\n\nIt was NOT sent. If you really need to send it, turn off \"Always block tokens and keys\" in Leak Guard.", "OK", "Close");
-                api.toast("Leak Guard: message not sent", "#da373c", 4000);
-                return false;
+                return api.ui.confirm("Blocked: secret detected", "This message contains something that gives full access to an account:\n\n" + list +
+                    "\n\nIt was NOT sent. If you really need to send it, turn off \"Always block tokens and keys\" in Leak Guard.", "OK", "Close").then(() => {
+                    api.toast("Leak Guard: message not sent", "#da373c", 4000);
+                    return false;
+                });
             }
-            const ok = await api.ui.confirm("Send personal data?", "This message seems to contain:\n\n" + list + "\n\nSend it anyway?", "Send anyway", "Don't send");
-            if (!ok) api.toast("Leak Guard: not sent.", "#4e5058", 2500);
-            return ok ? msg : false;
+            return api.ui.confirm("Send personal data?", "This message seems to contain:\n\n" + list + "\n\nSend it anyway?", "Send anyway", "Don't send").then(ok => {
+                if (!ok) api.toast("Leak Guard: not sent.", "#4e5058", 2500);
+                return ok ? msg : false;
+            });
         }, 70);
     },
 

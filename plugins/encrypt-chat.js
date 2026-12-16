@@ -1,7 +1,7 @@
 // Encrypted Messages: end-to-end encrypt your messages with a shared password (AES-256-GCM).
 // Anyone with the same password set in this plugin sees the real text; everyone else sees only ciphertext.
 // Nothing is sent anywhere except the normal Discord message. All crypto is done locally with Web Crypto.
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "encrypt-chat",
     name: "Encrypted Messages",
     description: "End-to-end encrypt messages with a shared password (AES-256-GCM). Only people with the same password can read them.",

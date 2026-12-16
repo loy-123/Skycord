@@ -1,7 +1,7 @@
 // Fancy Fonts: start a message with ;style to send it in a Unicode style (everyone sees the same text).
 //   ;bold hello   ;italic hi   ;mono code   ;tiny small   ;flip woah   ;clap say it   ;spread wide
 // Full list in the plugin's settings. The ;style prefix is removed before sending.
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "fancy-fonts",
     name: "Fancy Fonts",
     description: "Type ;bold, ;italic, ;mono, ;tiny, ;cursive, ;flip, ;clap, ;spread … to send your message in a Unicode style.",

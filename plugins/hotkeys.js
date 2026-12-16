@@ -1,7 +1,7 @@
 // Hotkeys: bind your own keyboard shortcuts to common actions — open Skycord, toggle mute/deafen,
 // toggle invisible, mark the current channel read, or reload. Each shortcut needs a modifier
 // (Ctrl/Shift/Alt). Actions that rely on a Discord module degrade to a toast if it isn't found.
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "hotkeys",
     name: "Hotkeys",
     description: "Assign custom keyboard shortcuts to actions: open Skycord, toggle mute/deafen, toggle invisible, mark read, reload. Each needs a modifier.",
@@ -38,7 +38,7 @@
         };
 
         const ACTIONS = [
-            { id: "panel", label: "Open Skycord panel", run: () => { const bc = window.Skycord || window.Skycord || window.blxstncord; bc && bc.open ? bc.open() : api.toast("Skycord panel unavailable", "#e8c478", 1600); } },
+            { id: "panel", label: "Open Skycord panel", run: () => { const bc = window.Skycord; bc && bc.open ? bc.open() : api.toast("Skycord panel unavailable", "#e8c478", 1600); } },
             { id: "mute", label: "Toggle mute", run: () => callProp("toggleSelfMute") },
             { id: "deafen", label: "Toggle deafen", run: () => callProp("toggleSelfDeaf") },
             { id: "invisible", label: "Toggle invisible", run: toggleInvisible },

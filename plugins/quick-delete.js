@@ -1,6 +1,6 @@
 // Quick Delete: hold Shift and click one of YOUR messages to delete it instantly (no menu).
 // Only ever deletes your own messages. Uses Discord's own delete action (no token handling).
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "quick-delete",
     name: "Quick Delete",
     description: "Shift+click your own message to delete it right away — only your messages, through Discord's normal delete.",

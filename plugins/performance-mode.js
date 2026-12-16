@@ -1,6 +1,6 @@
 // Performance Mode: makes Discord lighter by turning off the eye-candy that costs the most CPU/GPU —
 // animations, transitions, background effects and blurs. Pure CSS, instant on/off.
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "performance-mode",
     name: "Performance Mode",
     description: "Cuts Discord's animations, transitions and blur effects so the app runs lighter and smoother.",

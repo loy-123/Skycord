@@ -1,5 +1,5 @@
 // No Reply Mention: replies no longer ping the person you reply to (the "@ ON" switch is turned off for you).
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "no-reply-mention",
     name: "No Reply Mention",
     description: "Your replies don't ping the author of the original message. Start a reply with @ping to ping anyway.",

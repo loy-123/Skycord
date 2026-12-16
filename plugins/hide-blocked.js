@@ -1,5 +1,5 @@
 // Hide Blocked: fully hides messages from users you've blocked or ignored, plus the "N blocked messages" dividers.
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "hide-blocked",
     name: "Hide Blocked",
     description: "Completely hides messages and “blocked messages” dividers from users you've blocked or ignored.",

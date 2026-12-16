@@ -1,5 +1,5 @@
 // Scroll Tools: a floating button to jump to the newest message, and a key (Home-like) to jump to the top.
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "scroll-tools",
     name: "Scroll Tools",
     description: "A “jump to newest” button when you scroll up, and Alt+Home to jump to the very start of a chat.",
@@ -18,7 +18,7 @@
         const p = document.createElementNS(NS, "path");
         p.setAttribute("fill", "currentColor"); p.setAttribute("d", "M12 16 6 10l1.4-1.4L12 13.2l4.6-4.6L18 10z");
         svg.appendChild(p);
-        const btn = h("div", { id: "beecord-scrolltools", title: "Jump to newest" }, svg);
+        const btn = h("div", { id: "skycord-scrolltools", title: "Jump to newest" }, svg);
         btn.style.cssText = "position:fixed;right:28px;bottom:92px;z-index:1000;width:38px;height:38px;border-radius:50%;display:none;align-items:center;justify-content:center;cursor:pointer;" +
             "background:var(--ig-input,#181818);border:1px solid var(--ig-input-border,#262626);color:var(--ig-accent,#9dbfea);box-shadow:0 4px 16px rgba(0,0,0,.4);transition:transform .15s";
         btn.addEventListener("mouseenter", () => btn.style.transform = "scale(1.1)");

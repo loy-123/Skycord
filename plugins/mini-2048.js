@@ -1,6 +1,6 @@
 // 2048: a quick self-contained mini-game in a Skycord popup. Open with Ctrl+Shift+G, play with the
 // arrow keys (or WASD), R for a new game, Esc to close. Your best score is saved. No Discord data touched.
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "mini-2048",
     name: "2048",
     description: "A tiny 2048 game. Ctrl+Shift+G to open, arrow keys / WASD to play, R for new game. Best score is saved.",
@@ -76,7 +76,7 @@
         const close = () => { if (wrap) { wrap.remove(); wrap = null; tiles = []; } };
         const open = () => {
             close();
-            wrap = h("div", { id: "beecord-2048" });
+            wrap = h("div", { id: "skycord-2048" });
             wrap.style.cssText = "position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:100001;padding:16px;border-radius:14px;" +
                 "background:var(--ig-popup,#141414);border:1px solid var(--ig-border,#202020);box-shadow:0 18px 60px rgba(0,0,0,.6);" +
                 "font:600 13px var(--ig-font,ui-monospace,monospace);color:#dbdee1;user-select:none";

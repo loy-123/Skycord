@@ -1,6 +1,6 @@
 // Quick Reactions: hover a message to get a little row of your favourite emoji; click one to react.
 // Uses Discord's own reaction action (no token handling).
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "quick-reactions",
     name: "Quick Reactions",
     description: "Hover a message to get one-click buttons for your favourite reactions.",
@@ -16,7 +16,7 @@
         const { h } = api.ui;
         const favs = () => { const v = api.settings.get("favs", "👍 ❤️ 😂 🔥 👀"); return String(v).trim().split(/\s+/).filter(Boolean).slice(0, 8); };
 
-        const bar = h("div", { id: "beecord-quickreact" });
+        const bar = h("div", { id: "skycord-quickreact" });
         bar.style.cssText = "position:fixed;z-index:9999;display:none;gap:2px;padding:3px;border-radius:8px;background:var(--ig-popup,#141414);border:1px solid var(--ig-border,#202020);box-shadow:0 4px 16px rgba(0,0,0,.4)";
         document.body.append(bar);
         api.cleanup(() => bar.remove());
@@ -49,7 +49,7 @@
         };
         api.on(document, "mouseover", e => {
             const t = e.target;
-            if (t === bar || (t.closest && t.closest("#beecord-quickreact"))) { clearTimeout(hideT); return; }
+            if (t === bar || (t.closest && t.closest("#skycord-quickreact"))) { clearTimeout(hideT); return; }
             const li = t.closest && t.closest('li[id^="chat-messages-"]');
             if (li) { clearTimeout(hideT); place(li); }
             else if (cur) { clearTimeout(hideT); hideT = setTimeout(hide, 200); }

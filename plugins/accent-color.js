@@ -2,7 +2,7 @@
 // Spotify embed, active channels, buttons, and HUDs using your chosen accent color live.
 let applyAccent = null;
 
-(window.Skycord || window.beecord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "accent-color",
     name: "Accent Color",
     description: "Recolor Skycord, server rail/folders, Discord theme accents, Spotify & HUDs to any color. Live presets + custom hex.",
@@ -38,10 +38,10 @@ let applyAccent = null;
                 --ig-accent-active:color-mix(in srgb,${hex} 82%,#000)!important;
                 --bc-user-accent:${hex}!important
             }
-            [data-bc-xmas="on"] #blxstncord-panel .fc-item.open{
+            [data-bc-xmas="on"] #skycord-panel .fc-item.open{
                 border-color:rgba(${r},${g},${b},.34)!important
             }
-            #blxstncord-panel .fc-btn{
+            #skycord-panel .fc-btn{
                 color:${contrastText}!important
             }`;
 

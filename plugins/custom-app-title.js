@@ -1,6 +1,6 @@
 // Custom App Title: set your own text for the Discord window title.
 //   {unread} = number of unread pings, {time} = current time. Example: "Discord {unread}"
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "custom-app-title",
     name: "Custom Window Title",
     description: "Set your own Discord window title. Use {unread} for ping count and {time} for the clock.",

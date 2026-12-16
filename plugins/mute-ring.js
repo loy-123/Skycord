@@ -1,6 +1,6 @@
 // Mute Call Ring: adds an extra button on incoming calls to mute the ringing sound and
 // notification without declining, rejecting, or disconnecting the call.
-(window.Skycord || window.beecord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "mute-ring",
     name: "Mute Call Ring",
     description: "Adds an extra button when someone calls you on Discord to mute the ringing sound/notification without hanging up or declining.",
@@ -27,8 +27,8 @@
         };
 
         const isSelfUi = el => !el || !!(
-            el.closest("#blxstncord-panel") ||
-            el.closest("#beecord-panel") ||
+            el.closest("#skycord-panel") ||
+            el.closest("#skycord-panel") ||
             el.closest("#bc-mute-ring-pill") ||
             el.closest("#bsp-card, .bsp-card, [data-bsp]")
         );
@@ -386,14 +386,15 @@
                 }
             }
 
-            // 2. Fallback structural match: Accept + Decline buttons inside same call card / dialog / DM call banner
-            const allBtns = [...document.querySelectorAll('[role="dialog"] button, [class*="layer"] button, [class*="popout"] button, [class*="call"] button, [class*="wrapper_"] button')]
+            // 2. Scoped fallback for incoming call dialogs (avoid scanning all [class*="wrapper_"] buttons in Discord)
+            if (found.length || !ringingCalls.size) return found;
+            const allBtns = [...document.querySelectorAll('[role="dialog"] button, [class*="incomingCall"] button, [class*="callContainer"] button')]
                 .filter(b => !isSelfUi(b) && !isPanelArea(b) && !b.hasAttribute("data-bc-mr"));
 
             const btnText = b => ((b.getAttribute("aria-label") || b.getAttribute("data-tooltip-content") || b.textContent || "")).trim();
             const declines = allBtns.filter(b => DECLINE_RE.test(btnText(b)));
             for (const dec of declines) {
-                const container = dec.closest('[class*="incomingCall"], [class*="callContainer"], [class*="root_"], [class*="popout"], [role="dialog"], [class*="wrapper_"]') || dec.parentElement?.parentElement;
+                const container = dec.closest('[class*="incomingCall"], [class*="callContainer"], [role="dialog"]') || dec.parentElement?.parentElement;
                 if (!container || isSelfUi(container) || isPanelArea(container)) continue;
                 const peers = [...container.querySelectorAll('button, [role="button"]')].filter(b => !isSelfUi(b) && !b.hasAttribute("data-bc-mr"));
                 const acc = peers.find(b => b !== dec && ACCEPT_RE.test(btnText(b)));
@@ -477,8 +478,12 @@
         };
 
         const ensureUi = () => {
+            if (!ringingCalls.size && !mountedBtns.size && !hasActiveRingAudio() && !document.querySelector('[class*="incomingCall"]')) {
+                if (pill.style.display !== "none" && pill.style.display !== "") pill.style.display = "none";
+                return;
+            }
             syncFromStores();
-            const bars = findCallActionBars();
+            const bars = (ringingCalls.size || document.querySelector('[class*="incomingCall"]')) ? findCallActionBars() : [];
             for (const { row, channelId } of bars) {
                 let btn = row.querySelector('[data-bc-mr="1"]');
                 if (!btn) {
@@ -716,12 +721,12 @@
         patchAudioClass();
         patchSoundModule();
 
-        api.dom.observe(() => { try { ensureUi(); } catch { } }, { throttle: 250 });
+        api.dom.observe(() => { try { ensureUi(); } catch { } }, { throttle: 900 });
         const pollTimer = setInterval(() => {
-            if (isActivelyRinging() || mountedBtns.size > 0) {
+            if (!document.hidden && (isActivelyRinging() || mountedBtns.size > 0)) {
                 try { ensureUi(); } catch { }
             }
-        }, 1200);
+        }, 2000);
 
         try { ensureUi(); } catch { }
 

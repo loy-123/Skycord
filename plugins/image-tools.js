@@ -1,5 +1,5 @@
 // Image Tools: hover an image in chat to get Copy / Save / Open buttons, and scroll to zoom the full-size view.
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "image-tools",
     name: "Image Tools",
     description: "Hover a chat image for Copy / Save / Open buttons, and scroll on the full-size image to zoom.",
@@ -12,7 +12,7 @@
     start(api) {
         const { h } = api.ui;
         // ----- hover toolbar on message images -----
-        const bar = h("div", { id: "beecord-imgtools" });
+        const bar = h("div", { id: "skycord-imgtools" });
         bar.style.cssText = "position:fixed;z-index:9999;display:none;gap:3px;padding:3px;border-radius:8px;background:rgba(10,10,10,.85);border:1px solid var(--ig-border,#202020)";
         const mk = (label, fn) => { const b = h("button", { type: "button", style: "all:unset;cursor:pointer;padding:3px 8px;border-radius:5px;color:#dbdee1;font:600 11px var(--ig-font,ui-monospace,monospace)" }, label); b.addEventListener("mouseenter", () => b.style.background = "rgba(255,255,255,.1)"); b.addEventListener("mouseleave", () => b.style.background = ""); b.addEventListener("click", e => { e.stopPropagation(); e.preventDefault(); fn(); }); return b; };
         let curSrc = "";
@@ -30,9 +30,9 @@
         const hide = () => { bar.style.display = "none"; };
         api.on(document, "mouseover", e => {
             const t = e.target;
-            if (t === bar || (t.closest && t.closest("#beecord-imgtools"))) { clearTimeout(hideT); return; }
+            if (t === bar || (t.closest && t.closest("#skycord-imgtools"))) { clearTimeout(hideT); return; }
             const img = t.closest && t.closest('li[id^="chat-messages-"] img[src*="cdn.discordapp"], [class*="imageWrapper"] img, [class*="imageContainer"] img');
-            if (img && img.closest && !img.closest("#blxstncord-panel") && img.naturalWidth > 40) {
+            if (img && img.closest && !img.closest("#skycord-panel") && img.naturalWidth > 40) {
                 curSrc = fullSrc(img.currentSrc || img.src);
                 const r = img.getBoundingClientRect();
                 bar.style.display = "flex";

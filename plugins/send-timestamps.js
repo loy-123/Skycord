@@ -4,7 +4,7 @@
 //   {24.12 18:00} {24.12.2026 18:00} {2026-12-24 18:00}
 //   {in 2h} {in 30m} {in 1d 3h}  ({za 2h} too)     -> <t:…:R>  ("in 2 hours")
 //   add |R |F |f |t |T |d |D to pick the style:  {18:30|R}
-(window.Skycord || window.Skycord || window.Skycord || window.blxstncord).definePlugin({
+window.Skycord.definePlugin({
     id: "send-timestamps",
     name: "Send Timestamps",
     description: "Type {18:30}, {tomorrow 9:00}, {24.12 18:00} or {in 2h} and it is sent as a Discord timestamp everyone sees in their own time zone.",
