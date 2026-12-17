@@ -1449,10 +1449,12 @@ function applyWindowIcon(win) {
 })();
 
 app.on("browser-window-created", (_event, win) => {
+    const wc = safeCall(() => win && win.webContents);
+    if (!wc) return;
     const initialTitle = safeCall(() => win.getTitle()) || "";
     if (/overlay/i.test(initialTitle)) {
         overlayWindows.add(win);
-        overlayWebContents.add(win.webContents);
+        overlayWebContents.add(wc);
     } else {
         applyWindowIcon(win);
         win.once("ready-to-show", () => {
@@ -1461,34 +1463,34 @@ app.on("browser-window-created", (_event, win) => {
         });
     }
 
-    win.webContents.on("did-create-window", (child, details) => {
+    wc.on("did-create-window", (child, details) => {
         try {
-            if (!child || !isOverlayWindowDetails(details)) return;
+            if (!child || child.isDestroyed() || !isOverlayWindowDetails(details)) return;
             overlayWindows.add(child);
             if (child.webContents) overlayWebContents.add(child.webContents);
         } catch { }
     });
 
-    win.webContents.on("console-message", (...args) => {
+    wc.on("console-message", (...args) => {
         const msg = typeof args[2] === "string" ? args[2] : (args[0] && args[0].message);
         if (typeof msg !== "string" || (!msg.includes("[skycord]") && !msg.includes("[beecord]") && !msg.includes("[blxstncord]"))) return;
         const mCmd = /^\[(?:skycord|beecord|blxstncord)\]\s+(cmd:.*)$/s.exec(msg);
         if (!mCmd) { log(msg); return; }
         const cmd = mCmd[1];
-        if (cmd.startsWith("cmd:themes:")) { themesCommand(win.webContents, cmd); return; }
+        if (cmd.startsWith("cmd:themes:")) { themesCommand(wc, cmd); return; }
         if (cmd === "cmd:boot-ok") { writeBoot({ pending: 0, at: Date.now() }); return; }
         if (cmd.startsWith("cmd:safe-mode:")) {
             const on = /^cmd:safe-mode:on\b/.test(cmd);
             try { if (on) fs.writeFileSync(safeFile, "delete this file (or use the button in Skycord > Status) to leave safe mode\r\n"); else fs.rmSync(safeFile, { force: true }); } catch (e) { log("safe-mode: " + e.message); }
             writeBoot({ pending: 0, at: Date.now() });
             log("safe mode " + (on ? "ON" : "OFF") + " (requested from the page), reloading");
-            setTimeout(() => { if (!win.webContents.isDestroyed()) win.webContents.reload(); }, 200);
+            setTimeout(() => { if (!wc.isDestroyed()) wc.reload(); }, 200);
             return;
         }
         if (cmd === "cmd:settings:export" || cmd === "cmd:settings:import") {
             const fn = cmd === "cmd:settings:export" ? exportSettings : importSettings;
-            fn(win.webContents).then(r => replyTo(win.webContents, Object.assign({ type: "settings" }, r)),
-                e => replyTo(win.webContents, { type: "settings", ok: false, msg: "Failed: " + e.message }));
+            fn(wc).then(r => replyTo(wc, Object.assign({ type: "settings" }, r)),
+                e => replyTo(wc, { type: "settings", ok: false, msg: "Failed: " + e.message }));
             return;
         }
         if (cmd.startsWith("cmd:resources:")) {
@@ -1500,17 +1502,17 @@ app.on("browser-window-created", (_event, win) => {
                     const pr = applyCpuPriorityLive(next.cpuPriority);
                     const needsRestart = resourcesNeedRestart(next, bootResources);
                     log("resources saved: preset=" + next.preset + " ram=" + (next.ramMb || "auto") + "MB cpu=" + next.cpuPriority + " (" + pr.applied + " procs) threads=" + (next.rasterThreads || "auto") + " gpu=" + next.gpuMode + " cache=" + (next.diskCacheMb || "auto") + "MB");
-                    replyTo(win.webContents, {
+                    replyTo(wc, {
                         type: "resources", ok: true, resources: next, bootResources,
                         metrics: getLiveMetrics(), appliedPids: pr.applied, needsRestart
                     });
                 } catch (e) {
-                    replyTo(win.webContents, { type: "resources", ok: false, msg: "Failed to save: " + (e && e.message || e) });
+                    replyTo(wc, { type: "resources", ok: false, msg: "Failed to save: " + (e && e.message || e) });
                 }
                 return;
             }
             if (sub === "metrics") {
-                replyTo(win.webContents, {
+                replyTo(wc, {
                     type: "resources-metrics", ok: true,
                     resources: activeResources, bootResources,
                     metrics: getLiveMetrics(), needsRestart: resourcesNeedRestart(activeResources, bootResources)
@@ -1520,13 +1522,13 @@ app.on("browser-window-created", (_event, win) => {
             if (sub === "trim") {
                 (async () => {
                     try {
-                        if (win && !win.isDestroyed() && win.webContents && win.webContents.session) {
-                            await win.webContents.session.clearCache().catch(() => { });
+                        if (!wc.isDestroyed() && wc.session) {
+                            await wc.session.clearCache().catch(() => { });
                         }
                     } catch { }
                     const m = getLiveMetrics();
                     log("resources: cache cleared (live RAM ~" + m.ramUsedMb + " MB across " + m.procCount + " procs)");
-                    replyTo(win.webContents, { type: "resources-trim", ok: true, metrics: m });
+                    replyTo(wc, { type: "resources-trim", ok: true, metrics: m });
                 })();
                 return;
             }
@@ -1549,10 +1551,10 @@ app.on("browser-window-created", (_event, win) => {
             }
             return;
         }
-        if (cmd === "cmd:rescan") { if (!safeModeReason) injectPlugins(win.webContents); return; }
+        if (cmd === "cmd:rescan") { if (!safeModeReason) injectPlugins(wc); return; }
         if (cmd === "cmd:open-folder") { shell.openPath(pluginsDir); return; }
         if (cmd === "cmd:open-logs-folder") { shell.openPath(logsDir); return; }
-        if (cmd.startsWith("cmd:media:")) { mediaCommand(win.webContents, cmd); return; }
+        if (cmd.startsWith("cmd:media:")) { mediaCommand(wc, cmd); return; }
         if (cmd.startsWith("cmd:save-config:")) {
             try {
                 saveDiskConfig(JSON.parse(cmd.slice(16)));
@@ -1587,15 +1589,15 @@ app.on("browser-window-created", (_event, win) => {
             return;
         }
         if (cmd.startsWith("cmd:bc:profile-save:")) {
-            try { const p = JSON.parse(cmd.slice(20).trim()); if (p && /^\d{15,22}$/.test(String(p.userId || ""))) skycordProfileSave(p, win.webContents); } catch { }
+            try { const p = JSON.parse(cmd.slice(20).trim()); if (p && /^\d{15,22}$/.test(String(p.userId || ""))) skycordProfileSave(p, wc); } catch { }
             return;
         }
         if (cmd.startsWith("cmd:bc:translate:")) {
-            try { const p = JSON.parse(cmd.slice(17).trim()); if (p) skycordTranslate(p, win.webContents); } catch { }
+            try { const p = JSON.parse(cmd.slice(17).trim()); if (p) skycordTranslate(p, wc); } catch { }
             return;
         }
         if (cmd.startsWith("cmd:bc:handle-check:")) {
-            try { const p = JSON.parse(cmd.slice(20).trim()); if (p) skycordHandleCheck(p, win.webContents); } catch { }
+            try { const p = JSON.parse(cmd.slice(20).trim()); if (p) skycordHandleCheck(p, wc); } catch { }
             return;
         }
         if (cmd.startsWith("cmd:log-entry:")) {
@@ -1620,50 +1622,55 @@ app.on("browser-window-created", (_event, win) => {
         log(msg);
     });
 
-    win.webContents.on("destroyed", () => {
-        const hadMedia = mediaClients.delete(win.webContents);
-        if (hadMedia && mediaClients.size === 0) mediaStopProc();
-        pages.delete(win.webContents);
+    wc.on("destroyed", () => {
+        try {
+            const hadMedia = mediaClients.delete(wc);
+            if (hadMedia && mediaClients.size === 0) mediaStopProc();
+            mediaArtSeen.delete(wc);
+            pages.delete(wc);
+        } catch { }
     });
 
-    win.webContents.on("dom-ready", async () => {
+    wc.on("dom-ready", async () => {
         try {
-            mediaArtSeen.delete(win.webContents);
-            const url = win.webContents.getURL();
+            if (wc.isDestroyed()) return;
+            mediaArtSeen.delete(wc);
+            const url = wc.getURL();
             if (!/discord\.com/.test(url)) return;
             // Discord's in-game overlay (legacy /overlay and Overlay v3 DISCORD_OutOfProcessOverlay on /popout)
             // runs inside its own transparent discord.com webContents. Never inject Skycord or themes there,
             // or theme backgrounds and HUDs paint over the game screen.
             const winTitle = safeCall(() => win.getTitle()) || "";
             const winKey = safeCall(() => win.windowKey) || "";
-            if (overlayWindows.has(win) || overlayWebContents.has(win.webContents)
+            if (overlayWindows.has(win) || overlayWebContents.has(wc)
                 || /(^|\/|\.|_)overlay(\/|$|\?|#|_|\.)/i.test(url)
                 || /overlay/i.test(initialTitle) || /overlay/i.test(winTitle) || /overlay/i.test(winKey)) {
                 overlayWindows.add(win);
-                overlayWebContents.add(win.webContents);
+                overlayWebContents.add(wc);
                 log("skipping Discord overlay: " + url + (winKey ? " [" + winKey + "]" : ""));
                 return;
             }
-            const overlayProbe = await win.webContents.executeJavaScript(
+            const overlayProbe = await wc.executeJavaScript(
                 `(() => { try { return { overlay: window.__OVERLAY__ === true, name: String(window.name || ""), title: String(document.title || ""), dom: !!document.querySelector("#overlay-mount, .platform-overlay") }; } catch { return {}; } })()`
             ).catch(() => ({}));
-            if (win.isDestroyed() || win.webContents.isDestroyed()) return;
+            if (win.isDestroyed() || wc.isDestroyed()) return;
             if (overlayProbe && (overlayProbe.overlay || /overlay/i.test(overlayProbe.name) || /discord overlay/i.test(overlayProbe.title) || overlayProbe.dom)) {
                 overlayWindows.add(win);
-                overlayWebContents.add(win.webContents);
-                pages.delete(win.webContents);
+                overlayWebContents.add(wc);
+                pages.delete(wc);
                 log("skipping Discord overlay (probe): " + url + (overlayProbe.name ? " [" + overlayProbe.name + "]" : ""));
                 return;
             }
-            pages.add(win.webContents);
+            pages.add(wc);
             ensureWatcher();   // make sure the auto-updater is running (independent of system Node)
             // HWID ban: if this machine is banned by the owner, show a full-screen notice with a countdown,
             // inject nothing, and CLOSE Discord when the countdown ends. Fail-open on network error (checkHwidBan).
             const ban = await checkHwidBan();
+            if (win.isDestroyed() || wc.isDestroyed()) return;
             if (ban && ban.banned) {
                 const secs = 10;
                 log("HWID banned — showing countdown, Discord will close in " + secs + "s");
-                try { await win.webContents.executeJavaScript(banScreenJs(secs, ban.reason)).catch(() => { }); } catch { }
+                try { await wc.executeJavaScript(banScreenJs(secs, ban.reason)).catch(() => { }); } catch { }
                 setTimeout(() => {
                     try { app.quit(); } catch { }
                     setTimeout(() => { try { app.exit(0); } catch { } }, 1500);   // force-close if Discord traps quit
@@ -1678,8 +1685,9 @@ app.on("browser-window-created", (_event, win) => {
                     const fp = path.join(skycordDir, "assets", "fonts", "JetBrainsMono.ttf");
                     fontB64 = fs.existsSync(fp) ? fs.readFileSync(fp).toString("base64") : "";
                 }
-                if (fontB64) await win.webContents.executeJavaScript(`window.__skycordFont = ${JSON.stringify(fontB64)};`).catch(() => { });
+                if (fontB64 && !wc.isDestroyed()) await wc.executeJavaScript(`window.__skycordFont = ${JSON.stringify(fontB64)};`).catch(() => { });
             } catch (e) { log("font: " + e.message); }
+            if (wc.isDestroyed()) return;
             const diskLogs = loadAllLogsFromDisk();
             const diskConfig = loadDiskConfig();
             const diskFolders = loadDiskFolders();
@@ -1691,25 +1699,27 @@ app.on("browser-window-created", (_event, win) => {
                 version: ver.sha, versionAt: ver.at, repo: ver.repo, branch: ver.branch,
                 hardware: HW_INFO, resources: activeResources, bootResources,
                 metrics: getLiveMetrics(), resourcesNeedsRestart: resourcesNeedRestart(activeResources, bootResources) };
-            await win.webContents.executeJavaScript(
+            await wc.executeJavaScript(
                 `window.__skycordDiskLogs = ${JSON.stringify(diskLogs)};\n` +
                 `window.__skycordDiskConfig = ${JSON.stringify(diskConfig)};\n` +
                 `window.__skycordDiskFolders = ${JSON.stringify(diskFolders)};\n` +
                 `window.__skycordRanks = ${JSON.stringify(diskRanks)};\n` +
                 `window.__skycordInfo = ${JSON.stringify(info)};`
             ).catch(() => {});
-            startRanksSync(win.webContents);   // pull live ranks from the server + keep them fresh
-            startEventPoll(win.webContents);   // pull live broadcast events (confetti / announcements / …)
+            if (wc.isDestroyed()) return;
+            startRanksSync(wc);   // pull live ranks from the server + keep them fresh
+            startEventPoll(wc);   // pull live broadcast events (confetti / announcements / …)
             applyWindowIcon(win);
             const code = fs.readFileSync(path.join(__dirname, "renderer.js"), "utf8");
-            await win.webContents.executeJavaScript(code);
+            await wc.executeJavaScript(code);
+            if (wc.isDestroyed()) return;
             if (safe) {
                 log("SAFE MODE (" + safe + "): plugins and themes are not loaded");
-                await win.webContents.executeJavaScript(`(window.Skycord||window.skycord)&&(window.Skycord||window.skycord).__finishScan([],${JSON.stringify(pluginsDir)})`).catch(() => { });
+                await wc.executeJavaScript(`(window.Skycord||window.skycord)&&(window.Skycord||window.skycord).__finishScan([],${JSON.stringify(pluginsDir)})`).catch(() => { });
             } else {
                 // counted as a failed start until the page reports "boot-ok" (after the plugins ran for 20 s)
                 writeBoot({ pending: (readBoot().pending || 0) + 1, at: Date.now() });
-                await injectPlugins(win.webContents);
+                await injectPlugins(wc);
             }
         } catch (e) {
             log("loader error: " + e);
