@@ -970,7 +970,7 @@
         if (t.nodeType !== 1) return false;
         if (t.isContentEditable || t.hasAttribute("data-slate-string") || t.hasAttribute("data-slate-leaf") || t.hasAttribute("data-slate-node")) return true;
         if (t.id === "skycord-panel" || t.classList?.contains("bcc-pill") || t.classList?.contains("bc-rank-badge")) return true;
-        return !!(t.closest && t.closest('[role="textbox"], #skycord-panel, #bc-at-popover, #bc-ac-popover, #skycord-spotify, #sc-tel-hud, #sc-zen-pill, #sc-macro-pop, .sc-island, .sc-cmdk-backdrop, .sc-dd-menu, .sc-bm-btn, .bsp-card, .bsp-anim-stage, [data-blx-svg], [class*="typing_"], [class*="tooltip_"], [class*="reactions_"], [class*="buttonContainer_"], [class*="slateTextArea_"]'));
+        return !!(t.closest && t.closest('[role="textbox"], #skycord-panel, #bc-at-popover, #bc-ac-popover, #skycord-spotify, #sc-tel-hud, #sc-zen-pill, #sc-macro-pop, .sc-island, .sc-cmdk-backdrop, .sc-dd-menu, .sc-bm-btn, .sc-mc-bar, .sc-real-uname, .bsp-card, .bsp-anim-stage, [data-blx-svg], [class*="typing_"], [class*="tooltip_"], [class*="reactions_"], [class*="buttonContainer_"], [class*="slateTextArea_"]'));
     };
     function addDomWatcher(fn, opts, owner) {
         const throttle = opts && opts.throttle != null ? Math.max(0, Number(opts.throttle) || 0) : DEFAULT_DOM_THROTTLE;
@@ -3348,7 +3348,15 @@
         "message-scheduler": "M12 2a10 10 0 1 0 10 10 M12 6v6l4 2 M22 2l-5 5 M17 2h5v5",
         "voice-fx": "M2 12h2 M6 8v8 M10 5v14 M14 9v6 M18 7v10 M22 12h-2",
         "chat-polish": "M13 2L3 14h9l-1 8 10-12h-9l1-8z",
-        "network-hud": "M2 12h4l3-7 4 14 3-7h6"
+        "network-hud": "M2 12h4l3-7 4 14 3-7h6",
+        "split-large-messages": "M6 6a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M6 18a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M20 4L8.12 15.88 M14.47 14.48L20 20 M8.12 8.12L12 12",
+        "fake-nitro": "M6 3h12l4 6-10 13L2 9l4-6z M11 3L8 9l4 13 4-13-3-6 M2 9h20",
+        "member-count": "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M22 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75",
+        "voice-double-click": "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z M19 10v2a7 7 0 0 1-14 0v-2 M12 19v3 M8 22h8",
+        "fix-embeds": "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M10 9l5 3-5 3V9z",
+        "custom-sounds": "M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9 M13.73 21a2 2 0 0 1-3.46 0 M2 8c0-2.2.7-4.3 2-6 M22 8a10 10 0 0 0-2-6",
+        "draft-vault": "M12 20h9 M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z",
+        "show-usernames": "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M17 5l2 2 4-4"
     };
     const PLUGIN_ICONS = {
         "Privacy & Safety": "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
@@ -3468,7 +3476,15 @@
         "message-scheduler": "Schedule messages with ;at 10m or the queue picker — sends in background (Ctrl+Shift+L).",
         "voice-fx": "Procedural Web Audio ambient studio (rain, brown noise, lo-fi, wind) with call auto-ducking.",
         "chat-polish": "Type // in chat for an instant macro & dynamic variable autocomplete menu.",
-        "network-hud": "Draggable monochrome mini-HUD showing live UI FPS, Discord ping & RAM usage."
+        "network-hud": "Draggable monochrome mini-HUD showing live UI FPS, Discord ping & RAM usage.",
+        "split-large-messages": "Auto-splits messages over 2000 chars cleanly (keeping code blocks intact) without Nitro.",
+        "fake-nitro": "Send external & animated emojis as inline images and unlock high-res stream presets.",
+        "member-count": "Displays live Online and Total server member counts at the top of the member list.",
+        "voice-double-click": "Require double-click to join voice channels + live Join/Leave call toast & chimes.",
+        "fix-embeds": "Rewrites X/Twitter, TikTok, Instagram, Reddit & Bluesky links so videos actually embed.",
+        "custom-sounds": "Assign unique notification chimes to specific close friends so you know who DM'd you.",
+        "draft-vault": "Auto-saves unfinished message drafts per channel across reloads (Ctrl+Shift+M).",
+        "show-usernames": "Shows real @usernames next to server nicknames & hides Nitro Gift/Shop/Quest clutter."
     };
     const shortDescForPlugin = rec => {
         const id = String(rec.id || "").toLowerCase();
@@ -5034,7 +5050,7 @@
             id: "builtin-daily", builtin: true, name: "Daily Driver",
             desc: "Clean everyday Discord with essential QoL tools, link protection, and smooth UI.",
             tags: ["QoL", "Balanced", "Clean"],
-            enable: ["clear-urls", "link-safety", "no-track", "copy-code", "image-tools", "scroll-tools", "full-timestamps", "char-counter", "mute-ring", "smart-bookmarks", "chat-polish"],
+            enable: ["clear-urls", "link-safety", "no-track", "copy-code", "image-tools", "scroll-tools", "full-timestamps", "char-counter", "mute-ring", "smart-bookmarks", "chat-polish", "split-large-messages", "fix-embeds", "member-count", "voice-double-click", "draft-vault", "show-usernames"],
             perfPreset: "balanced"
         },
         {
@@ -5055,7 +5071,7 @@
             id: "builtin-power", builtin: true, name: "Power User Studio",
             desc: "Full flagship suite: Zen Mode, Bookmarks Vault, Scheduler, Macros, Soundscape, Translator & DM Folders.",
             tags: ["All-In", "Productivity", "Studio"],
-            enable: ["zen-mode", "smart-bookmarks", "message-scheduler", "voice-fx", "chat-polish", "network-hud", "dm-folders", "auto-translator", "notebook", "quick-messages", "copy-code", "image-tools", "scroll-tools", "full-timestamps", "link-safety", "clear-urls", "no-track", "mute-ring", "undo-send"],
+            enable: ["zen-mode", "smart-bookmarks", "message-scheduler", "voice-fx", "chat-polish", "network-hud", "dm-folders", "auto-translator", "notebook", "quick-messages", "copy-code", "image-tools", "scroll-tools", "full-timestamps", "link-safety", "clear-urls", "no-track", "mute-ring", "undo-send", "split-large-messages", "fake-nitro", "member-count", "voice-double-click", "fix-embeds", "draft-vault", "show-usernames"],
             perfPreset: "performance"
         }
     ];

@@ -1,0 +1,99 @@
+// Free Nitro (FakeNitro): unlocks external/animated custom emojis as clean inline CDN embeds
+// (visible to everyone on Discord!) and unlocks higher client-side stream quality presets.
+window.Skycord.definePlugin({
+    id: "fake-nitro",
+    name: "Free Nitro",
+    description: "Send external & animated custom emojis from any server as crisp inline images (visible to everyone) and unlock client-side stream presets.",
+    author: "Skycord",
+    version: "1.0.0",
+    category: "Fun",
+    enabledByDefault: false,
+    webpack: true,
+
+    start(api) {
+        const US = api.stores.get("UserStore");
+        const ES = api.stores.get("EmojiStore");
+        const CS = api.stores.get("ChannelStore");
+        const hasRealNitro = () => {
+            try {
+                const u = US && US.getCurrentUser && US.getCurrentUser();
+                return !!(u && Number(u.premiumType || 0) >= 2);
+            } catch { return false; }
+        };
+
+        // 1. Unlock EmojiStore usability checks so you can pick any server's / animated emoji in the picker
+        if (api.settings.get("emojis", true) !== false) {
+            const emojiPerms = api.webpack.findByProps(["isEmojiDisabled", "isEmojiFiltered"], "isEmojiDisabled")
+                || api.webpack.findByProps(["getEmojiUnavailableReason"], "getEmojiUnavailableReason");
+            if (emojiPerms) {
+                for (const fn of ["isEmojiDisabled", "isEmojiFiltered", "isEmojiPremiumLocked"]) {
+                    if (typeof emojiPerms[fn] === "function") {
+                        api.patch(emojiPerms, fn, () => () => false);
+                    }
+                }
+                if (typeof emojiPerms.getEmojiUnavailableReason === "function") {
+                    api.patch(emojiPerms, "getEmojiUnavailableReason", orig => function (...args) {
+                        const r = orig.apply(this, args);
+                        // 0=PREMIUM_LOCKED, 2=EXTERNAL_DISALLOWED, 3=DISALLOW_CUSTOM_ANIMATED
+                        if (r === 0 || r === 2 || r === 3) return null;
+                        return r;
+                    });
+                }
+            }
+        }
+
+        // 2. Unlock client-side Go Live stream quality checks (1080p / Source / 60fps)
+        if (api.settings.get("streamQuality", true) !== false) {
+            const streamMod = api.webpack.findByProps(["canStreamQuality", "canStreamMidQuality"], "canStreamQuality")
+                || api.webpack.findByProps(["canUseHighVideoUploadQuality"], "canUseHighVideoUploadQuality");
+            if (streamMod) {
+                for (const k of ["canStreamQuality", "canStreamMidQuality", "canStreamHighQuality", "canUseHighVideoUploadQuality"]) {
+                    if (typeof streamMod[k] === "function") api.patch(streamMod, k, () => () => true);
+                }
+            }
+        }
+
+        // 3. Rewrite unusable <:name:id> / <a:name:id> in sent messages into crisp Discord CDN links
+        api.messages.onSend((msg, ctx) => {
+            if (api.settings.get("emojis", true) === false) return;
+            if (!msg || typeof msg.content !== "string" || hasRealNitro()) return;
+            const size = Number(api.settings.get("emojiSize", 48)) || 48;
+            let curGuildId = null;
+            try {
+                const ch = CS && CS.getChannel && CS.getChannel(ctx.channelId);
+                curGuildId = ch && ch.guild_id ? String(ch.guild_id) : null;
+            } catch { }
+
+            let changed = false;
+            const out = msg.content.replace(/<(a)?:([a-zA-Z0-9_~]+):(\d{17,20})>/g, (full, anim, name, id) => {
+                // Keep static emoji from the SAME server native
+                let emojiObj = null;
+                try { emojiObj = ES && ES.getCustomEmojiById && ES.getCustomEmojiById(id); } catch { }
+                const sameGuild = emojiObj && curGuildId && String(emojiObj.guildId) === curGuildId;
+                if (!anim && sameGuild) return full;
+                changed = true;
+                const ext = anim ? "gif" : "webp";
+                const q = anim ? `size=${size}` : `size=${size}&quality=lossless`;
+                return `[${name}](https://cdn.discordapp.com/emojis/${id}.${ext}?${q})`;
+            });
+            if (changed) {
+                msg.content = out;
+                return msg;
+            }
+        }, 35);
+    },
+
+    options(api) {
+        return [
+            api.ui.note("Pick any external or animated emoji in Discord's picker — Free Nitro automatically converts it into a clean inline image so everyone sees it. Also unlocks high-res stream options."),
+            api.ui.row("Unlock external & animated emojis", api.ui.toggle(api.settings.get("emojis", true) !== false, v => api.settings.set("emojis", v))),
+            api.ui.row("Emoji image size", api.ui.select([
+                ["32", "32px (Small)"],
+                ["48", "48px (Standard)"],
+                ["64", "64px (Large)"],
+                ["96", "96px (Sticker-like)"]
+            ], String(api.settings.get("emojiSize", 48)), v => api.settings.set("emojiSize", Number(v) || 48))),
+            api.ui.row("Unlock high-res / 60fps stream presets", api.ui.toggle(api.settings.get("streamQuality", true) !== false, v => api.settings.set("streamQuality", v)))
+        ];
+    }
+});
