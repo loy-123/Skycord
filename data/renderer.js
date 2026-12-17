@@ -1941,6 +1941,28 @@
     #skycord-panel .sc-perf-tag.live{background:rgba(74,222,128,.16);color:var(--ig-success)}
     #skycord-panel .sc-perf-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-top:14px;padding-top:12px;
         border-top:1px solid rgba(255,255,255,.075)}
+    #skycord-panel .sc-perf-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px;padding:11px 15px;margin-bottom:14px;
+        border-radius:12px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08)}
+    #skycord-panel .sc-perf-bar-items{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;font-size:12.5px;color:var(--ig-feature2)}
+    #skycord-panel .sc-perf-bar-items b{color:#ffffff;font-weight:700;margin-left:5px}
+    #skycord-panel .sc-adv-btn{display:flex;align-items:center;justify-content:space-between;width:100%;padding:10px 2px;margin-top:4px;
+        border:0;border-top:1px solid rgba(255,255,255,.07);background:transparent;color:var(--ig-secondary);font:600 12.5px var(--ig-font);cursor:pointer;
+        transition:color .15s var(--ig-ease)}
+    #skycord-panel .sc-adv-btn:hover{color:#ffffff}
+    #skycord-panel .sc-adv-btn span{font:600 11px var(--ig-mono);opacity:.8}
+    #skycord-panel .sc-adv-body{display:none;padding-top:2px}
+    #skycord-panel .sc-adv-body.open{display:block}
+    #skycord-panel .sc-sys-hero{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:14px 16px;margin-bottom:14px;
+        border-radius:13px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.09)}
+    #skycord-panel .sc-sys-state{display:flex;align-items:center;gap:10px}
+    #skycord-panel .sc-sys-dot{width:9px;height:9px;border-radius:50%;background:var(--ig-success);box-shadow:0 0 10px rgba(74,222,128,.75);flex:none}
+    #skycord-panel .sc-sys-dot.warn{background:var(--ig-caution);box-shadow:0 0 10px rgba(250,204,21,.7)}
+    #skycord-panel .sc-sys-dot.bad{background:var(--ig-danger);box-shadow:0 0 10px rgba(242,95,102,.8)}
+    #skycord-panel .sc-sys-state b{display:block;font:700 14px var(--ig-font);color:#ffffff}
+    #skycord-panel .sc-sys-state small{display:block;font-size:12px;color:var(--ig-secondary);margin-top:1px}
+    #skycord-panel .sc-sys-about{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px;padding:13px 16px;margin-top:12px;
+        border-radius:13px;background:rgba(255,255,255,.025);border:1px solid rgba(255,255,255,.075);font-size:12px;color:var(--ig-secondary)}
+    #skycord-panel .sc-sys-about b{color:#ffffff;font-weight:700}
 
     /* plugin favorites star button on tile */
     #skycord-panel .sc-tile-star{position:absolute;top:7px;right:24px;z-index:2;width:24px;height:24px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;
@@ -2263,17 +2285,16 @@
 
     // ---------- celestial-style window: own sidebar + starfield ----------
     const IG_TABS = [
-        ["Mods & Options", "plugins", "Plugins", () => ICON_PLUGINS, () => listedPlugins().length],
-        ["Mods & Options", "profiles", "Profiles", () => ICON_PROFILES, () => getCustomProfiles().length + BUILTIN_PROFILES.length],
-        ["Mods & Options", "profile", "Custom Profile", () => ICON_PROFILE, () => ""],
-        ["Mods & Options", "themes", "Themes", () => ICON_THEMES, () => themeState.list.length],
+        ["Mods", "plugins", "Plugins", () => ICON_PLUGINS, () => listedPlugins().length],
+        ["Mods", "profiles", "Profiles", () => ICON_PROFILES, () => getCustomProfiles().length + BUILTIN_PROFILES.length],
+        ["Mods", "profile", "Custom Profile", () => ICON_PROFILE, () => ""],
+        ["Mods", "themes", "Themes", () => ICON_THEMES, () => themeState.list.length],
         ["Skycord", "performance", "Performance", () => ICON_PERF, () => (resState && resState.needsRestart) ? "!" : ""],
         ["Skycord", "logs", "Logs", () => ICON_LOGS, () => { let n = 0; for (const s of logSources.values()) { try { n += (s.list() || []).length; } catch { } } return n; }],
-        ["Skycord", "status", "Status", () => ICON_STATUS, () => {
+        ["Skycord", "status", "System", () => ICON_STATUS, () => {
             const n = [...plugins.values()].filter(p => isEnabled(p) && p.status !== "ok" && p.status !== "waiting").length + Object.keys(loadErrors).length;
             return SAFE_MODE ? "safe" : n ? n + " !" : "";
-        }],
-        ["Skycord", "credits", "Credits", () => ICON_CREDITS, () => ""]
+        }]
     ];
     const ICON_CLOUD = "M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z";
     const ICON_PROFILES = "M12 2L2 7l10 5 10-5-10-5zm0 11.18L4.26 9.31 2 10.5l10 5 10-5-2.26-1.19L12 13.18zm0 4L4.26 13.31 2 14.5l10 5 10-5-2.26-1.19L12 17.18z";
@@ -2456,7 +2477,7 @@
         for (const [, view, , , count] of IG_TABS) {
             const tab = sidebarTabEls.get(view);
             if (!tab) continue;
-            tab.classList.toggle("on", panelView === view);
+            tab.classList.toggle("on", panelView === view || (view === "status" && panelView === "credits"));
             const cntEl = tab.querySelector(".ig-count");
             if (cntEl) {
                 let n = ""; try { n = count(); } catch { }
@@ -2475,18 +2496,13 @@
             svgIcon(ICON_CLOUD),
             h("span", null, "SKY", h("em", null, "CORD")));
 
-        const searchBtn = h("div", { class: "ig-side-search", role: "button", tabindex: "0", title: "Open Command Palette (Ctrl+K here · Alt+K anywhere)" },
-            svgIcon(ICO.search), h("span", null, "Command"), h("kbd", null, "Ctrl K"));
+        const searchBtn = h("div", { class: "ig-side-search", role: "button", tabindex: "0", title: "Search everything (Ctrl+K here · Alt+K anywhere)" },
+            svgIcon(ICO.search), h("span", null, "Search"), h("kbd", null, "Ctrl K"));
         const triggerPalette = () => openCommandPalette();
         searchBtn.addEventListener("click", triggerPalette);
         searchBtn.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); triggerPalette(); } });
 
-        const qtBtn = h("div", { class: "ig-side-search", role: "button", tabindex: "0", style: "margin-top:-8px", title: "1-click launcher for Zen Mode, Bookmarks, Scheduler, Drafts & Soundscape" },
-            svgIcon(ICO.sparkles), h("span", null, "Quick Tools"), h("kbd", null, "1-Click"));
-        qtBtn.addEventListener("click", e => { e.stopPropagation(); openQuickTools(qtBtn); });
-        qtBtn.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openQuickTools(qtBtn); } });
-
-        const side = h("div", { class: "ig-side" }, brand, searchBtn, qtBtn);
+        const side = h("div", { class: "ig-side" }, brand, searchBtn);
         sidebarTabEls = new Map();
         let sec = null;
         for (const [section, view, label, icon, count] of IG_TABS) {
@@ -3226,7 +3242,7 @@
         const list = listedPlugins();
         const running = list.filter(p => p.status === "ok").length;
         const sub = panel.querySelector(".fc-top .fc-sub");
-        if (sub) sub.textContent = list.length ? running + "/" + list.length + " active" : "Empty";
+        if (sub) sub.textContent = list.length ? running + " active · click any tile to toggle" : "Empty";
         const catStats = new Map();
         for (const p of list) {
             const c = categoryOf(p);
@@ -3328,8 +3344,8 @@
         if (typeof c === "string" && c.trim()) return c.trim();
         return CATEGORIES[CATEGORY_OF[rec.id] !== undefined ? CATEGORY_OF[rec.id] : 4];
     };
-    let catFilter = "All";
-    try { catFilter = localStorage.getItem("skycord_plugin_cat") || "All"; } catch { }
+    let catFilter = "Essentials";
+    try { catFilter = localStorage.getItem("skycord_plugin_cat") || "Essentials"; } catch { }
 
     // "what changed": new plugins and new versions since the panel was last opened
     function pluginChanges() {
@@ -3832,7 +3848,7 @@
             body.append(gear);
         }
 
-        const bar = h("div", { class: "sc-tile-bar", title: "Click to toggle ON / OFF" }, h("span", null, rec.name));
+        const bar = h("div", { class: "sc-tile-bar", title: "Click to toggle ON / OFF · Right-click for settings" }, h("span", null, rec.name));
 
         const doToggle = () => {
             const next = !isEnabled(rec);
@@ -3848,15 +3864,17 @@
             if (typeof onToggleChange === "function") onToggleChange();
         };
 
-        bar.addEventListener("click", e => { e.stopPropagation(); doToggle(); });
-        body.addEventListener("click", () => {
-            if (hasOpts) {
-                activePluginId = rec.id;
-                animateNext = false;
-                openPanel(panelLeft, "plugins");
-            } else {
-                doToggle();
-            }
+        const openSettings = () => {
+            activePluginId = rec.id;
+            animateNext = false;
+            openPanel(panelLeft, "plugins");
+        };
+
+        tile.addEventListener("click", () => doToggle());
+        tile.addEventListener("contextmenu", e => {
+            e.preventDefault();
+            e.stopPropagation();
+            openSettings();
         });
 
         tile.append(body, bar);
@@ -3929,8 +3947,9 @@
         }
         grid.append(frag);
 
-        const SPECIAL_CATS = ["All", "Essentials", "Enabled", "Favorites"];
-        if (!SPECIAL_CATS.includes(catFilter) && !groups.has(catFilter)) catFilter = "All";
+        const SPECIAL_CATS = ["Essentials", "Enabled", "Favorites", "All"];
+        const CAT_LABELS = { "Enabled": "Active", "Privacy & Safety": "Privacy" };
+        if (!SPECIAL_CATS.includes(catFilter) && !groups.has(catFilter)) catFilter = "Essentials";
         const initFavCount = list.filter(p => getFavoritesSet().has(p.id)).length;
         const initEssCount = list.filter(p => ESSENTIAL_PLUGINS.has(String(p.id || "").toLowerCase())).length;
         const initOnCount = list.filter(isEnabled).length;
@@ -3939,7 +3958,7 @@
             const cntNode = h("i", null, String(cntNum));
             if (c === "Favorites") favCountEl = cntNode;
             if (c === "Enabled") onCountEl = cntNode;
-            const chip = h("button", { type: "button", class: "fc-cat" + (catFilter === c ? " on" : "") }, c, cntNode);
+            const chip = h("button", { type: "button", class: "fc-cat" + (catFilter === c ? " on" : "") }, CAT_LABELS[c] || c, cntNode);
             chip.addEventListener("click", () => {
                 catFilter = c;
                 try { localStorage.setItem("skycord_plugin_cat", c); } catch { }
@@ -3966,12 +3985,12 @@
                 if (hit) shown++;
             }
             empty.textContent = shown ? "" : catFilter === "Favorites" && !q
-                ? "No favorite plugins yet — hover any tile and click the ★ star to pin it here."
+                ? "No favorites yet — click ★ on any plugin tile to pin it here."
                 : catFilter === "Enabled" && !q
-                    ? "No plugins are currently enabled — click any tile's bottom bar to turn it on."
+                    ? "No active plugins yet — click any plugin tile to turn it on."
                     : (list.length + errs.length)
                         ? "No plugins match \u201c" + searchText.trim() + "\u201d."
-                        : "No plugins found. Put .js files in the plugins folder, then press Rescan.";
+                        : "No plugins found. Open System → Rescan after adding .js files.";
             empty.style.display = shown ? "none" : "";
             grid.style.display = shown ? "" : "none";
         };
@@ -3979,10 +3998,10 @@
 
         const banners = [];
         if (SAFE_MODE) banners.push(h("div", { class: "fc-banner warn" }, h("b", null, "Safe mode"),
-            h("span", null, "Plugins and themes are not loaded" + (SAFE_MODE === "crash" ? " because Discord didn't start properly 3 times in a row." : ".")),
+            h("span", null, "Plugins and themes are paused" + (SAFE_MODE === "crash" ? " after 3 startup crashes." : ".")),
             btn("Leave safe mode", ICO.refresh, () => log("cmd:safe-mode:off"))));
         if (broken.length) banners.push(h("div", { class: "fc-banner bad" }, h("b", null, broken.length + " not working"),
-            h("span", null, broken.map(p => p.name).join(", ")), btn("Details", ICO.chevron, () => openPanel(panelLeft, "status"), true)));
+            h("span", null, broken.map(p => p.name).join(", ")), btn("Fix", ICO.chevron, () => openPanel(panelLeft, "status"), true)));
         const ch = pluginChanges();
         if (ch) {
             const parts = [];
@@ -3993,20 +4012,15 @@
             banners.push(b);
         }
 
-        const rescanBtn = h("button", { type: "button", class: "sc-navbtn", title: "Rescan plugins folder" }, svgIcon(ICO.refresh));
-        rescanBtn.addEventListener("click", () => { log("cmd:rescan"); toast("Rescanning plugins…", "#ffffff", 1800); setTimeout(() => { animateNext = false; refreshPanel(); }, 2200); });
-        const folderBtn = h("button", { type: "button", class: "sc-navbtn", title: pluginsDir ? "Open folder: " + pluginsDir : "Open plugins folder" }, svgIcon(ICO.folder));
-        folderBtn.addEventListener("click", () => log("cmd:open-folder"));
-
         const el = h("div", panelAttrs(), closeBtn(),
             h("div", { class: "fc-wrap" },
                 h("div", { class: "fc-top" },
                     h("div", { class: "fc-top-left" },
                         h("h1", null, "Plugins"),
-                        h("p", { class: "fc-sub" }, list.length ? running + "/" + list.length + " active" : "Empty")),
+                        h("p", { class: "fc-sub" }, list.length ? running + " active · click any tile to toggle" : "Empty")),
                     h("div", { class: "fc-top-right" },
                         h("div", { class: "fc-searchwrap" }, svgIcon(ICO.search), search),
-                        sortSel, rescanBtn, folderBtn)),
+                        sortSel)),
                 ...banners,
                 chipBar,
                 grid, empty));
@@ -4935,16 +4949,18 @@
         }
     });
     let lastMetricsPull = 0;
+    let perfAdvOpen = false;
+    let sysDiagOpen = false;
     const fmtTime = t => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
     function buildPerformance() {
         const cfg = resState.cfg;
         const m = resState.metrics || {};
-        const fmtRam = mb => !mb ? "Auto (Default)" : (mb >= 1024 ? (mb % 1024 === 0 ? (mb / 1024) + " GB" : (mb / 1024).toFixed(1) + " GB") : mb + " MB");
-        const shortCpu = String(HW.cpuModel || "Unknown CPU").replace(/\(R\)|\(TM\)|CPU|Processor|with Radeon.*|@\s*[\d.]+\s*GHz/gi, "").replace(/\s+/g, " ").trim();
+        const fmtRam = mb => !mb ? "Auto" : (mb >= 1024 ? (mb % 1024 === 0 ? (mb / 1024) + " GB" : (mb / 1024).toFixed(1) + " GB") : mb + " MB");
+        const shortCpu = String(HW.cpuModel || "CPU").replace(/\(R\)|\(TM\)|CPU|Processor|with Radeon.*|@\s*[\d.]+\s*GHz/gi, "").replace(/\s+/g, " ").trim();
 
-        const ramChoices = [["0", "Auto (Discord default)"]];
-        for (const mb of [512, 1024, 1536, 2048, 3072, 4096, 6144, 8192, 12288, 16384]) {
+        const ramChoices = [["0", "Auto (Default)"]];
+        for (const mb of [512, 1024, 2048, 4096, 6144, 8192, 12288, 16384]) {
             if (mb <= HW.maxSafeRamMb) ramChoices.push([String(mb), fmtRam(mb)]);
         }
         if (cfg.ramMb > 0 && !ramChoices.some(([v]) => Number(v) === cfg.ramMb)) {
@@ -4956,56 +4972,60 @@
         for (let i = 1; i <= maxThreads; i++) threadChoices.push([String(i), i + (i === 1 ? " thread" : " threads")]);
 
         const gpuChoices = [
-            ["auto", "Standard (Discord default)"],
-            ["boost", "GPU Boost (Zero-Copy + GPU Raster)"],
-            ["low_end", "Low-VRAM Safe (Lighter GPU)"],
-            ["disable", "Disable Hardware Acceleration (CPU only)"]
+            ["auto", "Standard (Default)"],
+            ["boost", "GPU Boost (Faster)"],
+            ["low_end", "Low-VRAM Safe"],
+            ["disable", "CPU Only (No GPU)"]
         ];
         const cacheChoices = [
-            ["0", "Auto (Default)"],
-            ["128", "128 MB (Low disk)"],
+            ["0", "Auto"],
+            ["128", "128 MB"],
             ["256", "256 MB"],
             ["512", "512 MB"],
-            ["1024", "1 GB (Fast switching)"],
-            ["2048", "2 GB (Max cache)"]
+            ["1024", "1 GB"],
+            ["2048", "2 GB"]
         ];
         const liteChoices = [
-            ["auto", "Auto (" + (LOW_SPEC_HW ? "Low-spec -> Lite" : "Standard") + ")"],
-            ["on", "Lite (Max smoothness, 0 background canvas)"],
-            ["off", "Standard (Full Skycord effects)"]
+            ["auto", "Auto (" + (LOW_SPEC_HW ? "Lite" : "Standard") + ")"],
+            ["on", "Lite (Fastest UI)"],
+            ["off", "Standard (Full effects)"]
         ];
 
-        const statsRow = h("div", { class: "sc-perf-stats" },
-            h("div", { class: "sc-perf-stat" },
-                h("small", null, "Detected CPU"),
-                h("b", null, HW.cpuThreads + " threads"),
-                h("span", { title: HW.cpuModel }, shortCpu || "CPU")),
-            h("div", { class: "sc-perf-stat" },
-                h("small", null, "System RAM"),
-                h("b", null, HW.totalRamGb + " GB"),
-                h("span", null, "Safe limit: up to " + fmtRam(HW.maxSafeRamMb))),
-            h("div", { class: "sc-perf-stat" },
-                h("small", null, "Discord RAM (Live)"),
-                h("b", null, m.ramUsedMb ? m.ramUsedMb + " MB" : "…"),
-                h("span", null, (m.procCount || 1) + " process" + ((m.procCount || 1) === 1 ? "" : "es") + (cfg.ramMb ? " · cap " + fmtRam(cfg.ramMb) : " · cap Auto"))),
-            h("div", { class: "sc-perf-stat" },
-                h("small", null, "OS CPU Priority"),
-                h("b", null, PRIO_LABELS[cfg.cpuPriority] || "Normal"),
-                h("span", null, "Applies live to all processes")));
+        const summaryBar = h("div", { class: "sc-perf-bar" },
+            h("div", { class: "sc-perf-bar-items" },
+                h("span", { title: HW.cpuModel }, shortCpu, h("b", null, HW.cpuThreads + "T")),
+                h("span", null, "PC RAM", h("b", null, HW.totalRamGb + " GB")),
+                h("span", null, "Discord Now", h("b", null, m.ramUsedMb ? m.ramUsedMb + " MB" : "…"))),
+            h("div", { style: "display:flex;gap:6px" },
+                btn("Refresh", ICO.refresh, () => { lastMetricsPull = Date.now(); log("cmd:resources:metrics"); }, true),
+                btn("Clear Cache", ICO.trash || ICO.close, () => { lastMetricsPull = Date.now(); log("cmd:resources:trim"); }, true)));
 
-        const presetsGrid = h("div", { class: "sc-perf-presets" }, ...PERF_PRESETS.map(pr => {
-            const b = h("button", { type: "button", class: "sc-perf-preset" + (cfg.preset === pr.id ? " on" : "") },
-                h("b", null, pr.name),
-                h("span", null, pr.desc));
+        const SIMPLE_MODES = [
+            { id: "potato", name: "Low-End PC", desc: "1 GB RAM · Lite UI · Zero lag" },
+            { id: "gaming", name: "Gaming", desc: "2 GB RAM · Keeps game FPS high" },
+            { id: "balanced", name: "Balanced", desc: "Smooth Discord defaults" },
+            { id: "max", name: "Max Speed", desc: "Up to 8 GB RAM · High CPU · GPU Boost" }
+        ];
+        const presetsGrid = h("div", { class: "sc-perf-presets" }, ...SIMPLE_MODES.map(sm => {
+            const pr = PERF_PRESETS.find(x => x.id === sm.id);
+            const isAct = cfg.preset === sm.id || (sm.id === "max" && cfg.preset === "performance");
+            const b = h("button", { type: "button", class: "sc-perf-preset" + (isAct ? " on" : "") },
+                h("b", null, sm.name),
+                h("span", null, sm.desc));
             b.addEventListener("click", () => {
-                if (pr.lite) applyLiteMode(pr.lite);
-                saveResourcesNow(pr.make(), false);
+                if (pr && pr.lite) applyLiteMode(pr.lite);
+                if (pr) saveResourcesNow(pr.make(), false);
             });
             return b;
         }));
 
-        const prioSeg = h("div", { class: "sc-perf-seg" }, ...Object.entries(PRIO_LABELS).map(([key, label]) => {
-            const b = h("button", { type: "button", class: cfg.cpuPriority === key ? "on" : "" }, label);
+        const simplePrios = [
+            ["below_normal", "Low", cfg.cpuPriority === "low" || cfg.cpuPriority === "below_normal"],
+            ["normal", "Normal", cfg.cpuPriority === "normal"],
+            ["high", "High", cfg.cpuPriority === "above_normal" || cfg.cpuPriority === "high"]
+        ];
+        const prioSeg = h("div", { class: "sc-perf-seg" }, ...simplePrios.map(([key, label, on]) => {
+            const b = h("button", { type: "button", class: on ? "on" : "" }, label);
             b.addEventListener("click", () => {
                 saveResourcesNow({ preset: "custom", cpuPriority: key }, false);
             });
@@ -5019,64 +5039,72 @@
         const ramSel = select(ramChoices, String(cfg.ramMb || 0), v => {
             saveResourcesNow({ preset: "custom", ramMb: Number(v) || 0 }, false);
         });
-        ramSel.style.minWidth = "190px";
+        ramSel.style.minWidth = "175px";
         const thrSel = select(threadChoices, String(cfg.rasterThreads || 0), v => {
             saveResourcesNow({ preset: "custom", rasterThreads: Number(v) || 0 }, false);
         });
-        thrSel.style.minWidth = "190px";
+        thrSel.style.minWidth = "175px";
         const gpuSel = select(gpuChoices, cfg.gpuMode || "auto", v => {
             saveResourcesNow({ preset: "custom", gpuMode: v }, false);
         });
-        gpuSel.style.minWidth = "230px";
+        gpuSel.style.minWidth = "195px";
         const cacheSel = select(cacheChoices, String(cfg.diskCacheMb || 0), v => {
             saveResourcesNow({ preset: "custom", diskCacheMb: Number(v) || 0 }, false);
         });
-        cacheSel.style.minWidth = "190px";
+        cacheSel.style.minWidth = "175px";
         const liteSel = select(liteChoices, getLitePref(), v => {
             applyLiteMode(v);
-            toast("Skycord UI mode: " + (isLiteMode() ? "Lite" : "Standard"), "#4ade80", 2000);
+            toast("Skycord UI: " + (isLiteMode() ? "Lite" : "Standard"), "#4ade80", 2000);
             refreshPanel();
         });
-        liteSel.style.minWidth = "230px";
+        liteSel.style.minWidth = "195px";
+
+        const advBody = h("div", { class: "sc-adv-body" + (perfAdvOpen ? " open" : "") },
+            row(labelWith("Render Threads", "CPU worker threads used to draw images and UI.", "Restart"), thrSel),
+            row(labelWith("GPU Mode", "Hardware acceleration behavior.", "Restart"), gpuSel),
+            row(labelWith("Media Cache", "Disk cache for images and avatars.", "Restart"), cacheSel),
+            row(labelWith("Prevent Background Slowdown", "Stop Windows from throttling Discord while minimized.", "Restart"),
+                toggle(!!cfg.noBgThrottle, v => saveResourcesNow({ preset: "custom", noBgThrottle: v }, false))),
+            row(labelWith("Low-Memory Mode", "Extra RAM savings for 2–4 GB PCs.", "Restart"),
+                toggle(!!cfg.v8OptimizeSize, v => saveResourcesNow({ preset: "custom", v8OptimizeSize: v }, false))));
+        const advArrow = h("span", null, perfAdvOpen ? "Hide ▲" : "Show ▾");
+        const advToggle = h("button", { type: "button", class: "sc-adv-btn" }, "Advanced Settings (Threads, GPU, Cache)", advArrow);
+        advToggle.addEventListener("click", () => {
+            perfAdvOpen = !perfAdvOpen;
+            advBody.classList.toggle("open", perfAdvOpen);
+            advArrow.textContent = perfAdvOpen ? "Hide ▲" : "Show ▾";
+        });
 
         const controlsCard = h("div", { class: "sc-detail-card" },
-            row(labelWith("RAM Allocation (V8 Heap Limit)", "Maximum JS memory Discord can use (safely capped at 75% of your PC's RAM).", "Restart"), ramSel),
-            row(labelWith("OS CPU Priority", "Windows process scheduling priority for Discord main, renderer & GPU processes.", "Live", true), prioSeg),
-            row(labelWith("CPU Raster / Render Threads", "Number of CPU worker threads Chromium uses to draw UI & images.", "Restart"), thrSel),
-            row(labelWith("GPU Rendering Mode", "Boost hardware rasterization on capable GPUs or disable GPU acceleration on weak/buggy drivers.", "Restart"), gpuSel),
-            row(labelWith("Media & Disk Cache", "Higher cache keeps channel images, avatars & assets loaded faster.", "Restart"), cacheSel),
-            row(labelWith("Disable Background Throttling & EcoQoS", "Stops Windows 11 Efficiency Mode & Chromium from slowing Discord when minimized or in games.", "Restart"),
-                toggle(!!cfg.noBgThrottle, v => saveResourcesNow({ preset: "custom", noBgThrottle: v }, false))),
-            row(labelWith("Low-Memory V8 Mode (--optimize-for-size)", "Aggressively reduces JavaScript memory footprint — recommended for 2–4 GB RAM PCs.", "Restart"),
-                toggle(!!cfg.v8OptimizeSize, v => saveResourcesNow({ preset: "custom", v8OptimizeSize: v }, false))),
-            row(labelWith("Skycord UI Lite Mode", "Disables panel shadows, global snow & animated starfield loops for zero-lag UI.", "Live", true), liteSel),
+            row(labelWith("RAM Limit", "Max memory Discord can use (safe cap: " + fmtRam(HW.maxSafeRamMb) + ").", "Restart"), ramSel),
+            row(labelWith("CPU Priority", "How much CPU priority Windows gives Discord.", "Live", true), prioSeg),
+            row(labelWith("Skycord UI Mode", "Lite mode removes shadows & animations for zero lag.", "Live", true), liteSel),
+            advToggle,
+            advBody,
             h("div", { class: "sc-perf-foot" },
                 h("span", { class: "fc-note" }, resState.needsRestart
-                    ? "Pending boot changes — restart Discord to activate RAM / Thread / GPU / Cache limits."
-                    : "All saved resource settings match the currently running Discord session."),
+                    ? "Restart Discord to apply RAM / GPU / cache changes."
+                    : "All settings are active."),
                 h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" },
-                    btn("Reset to Default", ICO.close, () => {
+                    btn("Reset", ICO.close, () => {
                         applyLiteMode("auto");
                         saveResourcesNow(PERF_PRESETS[2].make(), false);
                     }, true),
-                    btn("Apply & Restart Discord", ICO.refresh, () => {
-                        toast("Restarting Discord with your resource limits…", "#ffffff", 4000);
+                    btn("Restart Discord", ICO.refresh, () => {
+                        toast("Restarting Discord…", "#ffffff", 4000);
                         setTimeout(() => log("cmd:resources:restart"), 220);
-                    }))));
+                    }, !resState.needsRestart))));
 
-        const refreshBtn = btn("Refresh", ICO.refresh, () => { lastMetricsPull = Date.now(); log("cmd:resources:metrics"); }, true);
-        const trimBtn = btn("Clear cache", ICO.trash || ICO.close, () => { lastMetricsPull = Date.now(); log("cmd:resources:trim"); }, true);
         const restartBanner = resState.needsRestart
             ? h("div", { class: "fc-banner info" },
-                h("b", null, "Restart required"),
-                h("span", null, "RAM, CPU thread, GPU or cache limits were updated. Restart Discord to launch with the new flags."),
-                btn("Restart Discord", ICO.refresh, () => {
-                    toast("Restarting Discord with your resource limits…", "#ffffff", 4000);
+                h("b", null, "Restart needed"),
+                h("span", null, "Click Restart Discord to apply your new memory & hardware limits."),
+                btn("Restart Now", ICO.refresh, () => {
+                    toast("Restarting Discord…", "#ffffff", 4000);
                     setTimeout(() => log("cmd:resources:restart"), 220);
                 }))
             : null;
 
-        // Pull fresh live RAM/process metrics once when entering Performance (3s cooldown prevents refresh loops)
         if (Date.now() - lastMetricsPull > 3000) {
             lastMetricsPull = Date.now();
             setTimeout(() => { if (panel && panelView === "performance") log("cmd:resources:metrics"); }, 120);
@@ -5086,11 +5114,10 @@
             h("div", { class: "fc-wrap" },
                 h("div", { class: "fc-top" },
                     h("div", { class: "fc-top-left" },
-                        h("h1", null, "Performance & Resources"),
-                        h("p", { class: "fc-sub" }, "Allocate RAM, CPU priority, render threads, GPU & cache")),
-                    h("div", { class: "fc-top-right" }, refreshBtn, trimBtn)),
+                        h("h1", null, "Performance"),
+                        h("p", { class: "fc-sub" }, "Pick a preset or tune Discord's RAM & CPU"))),
                 restartBanner,
-                statsRow,
+                summaryBar,
                 presetsGrid,
                 controlsCard));
     }
@@ -5100,102 +5127,110 @@
         const enabled = list.filter(isEnabled);
         const running = enabled.filter(p => p.status === "ok");
         const bad = enabled.filter(p => p.status !== "ok");
+        const loadErrEntries = Object.entries(loadErrors);
         const st = stats();
         const disp = req ? !!getFluxMain() : false;
         if (req) indexStores(false);
+
+        const issueCount = bad.length + loadErrEntries.length;
+        const allGood = !SAFE_MODE && !issueCount && (!req || (disp && storeIndex.size > 0));
+        const dotCls = SAFE_MODE ? "warn" : allGood ? "" : "bad";
+        const stateTitle = SAFE_MODE ? "Safe Mode Active" : allGood ? "Everything is running smoothly" : (issueCount + " plugin issue" + (issueCount === 1 ? "" : "s"));
+        const stateSub = running.length + " of " + enabled.length + " enabled plugins running · " + list.length + " installed";
+
+        const tool = (label, icon, fn, sec) => { const b = btn(label, icon, fn, sec); b.classList.add("st-sm"); return b; };
+
+        const hero = h("div", { class: "sc-sys-hero" },
+            h("div", { class: "sc-sys-state" },
+                h("span", { class: "sc-sys-dot " + dotCls }),
+                h("div", null, h("b", null, stateTitle), h("small", null, stateSub))),
+            h("div", { style: "display:flex;gap:7px;flex-wrap:wrap" },
+                tool("Rescan Plugins", ICO.refresh, () => { log("cmd:rescan"); toast("Rescanning plugins…", "#ffffff", 1800); setTimeout(() => { animateNext = false; refreshPanel(); }, 2000); }, true),
+                tool("Open Folder", ICO.folder, () => log("cmd:open-root-folder"), true),
+                tool("Reload Discord", ICO.refresh, () => location.reload(), true)));
+
+        const xmasOn = isXmasOn();
+        const liteOn = isLiteMode();
+        const quickCard = h("div", { class: "sc-detail-card" },
+            row(h("div", { class: "sc-perf-rowmeta" }, h("span", null, "Lite UI Mode"), h("small", null, "Turns off background animations and shadows for maximum smoothness.")),
+                toggle(liteOn, v => { applyLiteMode(v ? "on" : "off"); refreshPanel(); })),
+            row(h("div", { class: "sc-perf-rowmeta" }, h("span", null, "Christmas Effects"), h("small", null, "Festive string lights and snow overlay.")),
+                toggle(xmasOn, v => { applyXmasMode(v); refreshPanel(); })),
+            h("div", { class: "st-actions", style: "padding-top:10px;border-top:1px solid rgba(255,255,255,.07)" },
+                tool("Quick Setup Wizard", ICO.sparkles, () => openOnboarding(true), true),
+                tool("Replay Intro", ICO.sparkles, () => playSkycordIntro(true), true),
+                tool("Export Settings", ICO.copy, () => log("cmd:settings:export"), true),
+                tool("Import Settings", ICO.folder, () => log("cmd:settings:import"), true),
+                SAFE_MODE
+                    ? tool("Leave Safe Mode", ICO.refresh, () => log("cmd:safe-mode:off"))
+                    : tool("Safe Mode", ICO.close, () => log("cmd:safe-mode:on"), true)),
+            lastCoreMsg ? h("div", { class: "st-none " + (lastCoreMsg.ok ? "ok" : "bad") }, lastCoreMsg.msg) : null);
+
         const card = (title, ...kids) => h("section", { class: "st-card" }, h("header", null, title), h("div", { class: "st-body" }, kids));
         const kv = (k, v, cls) => h("div", { class: "st-kv" }, h("span", null, k), h("b", { class: cls || "" }, v));
         const okv = (k, good, txtGood, txtBad) => kv(k, good ? txtGood : txtBad, good ? "ok" : "bad");
 
-        const allGood = !SAFE_MODE && !bad.length && !Object.keys(loadErrors).length && (!req || (disp && storeIndex.size > 0));
-        const sub = h("p", { class: "fc-sub" }, SAFE_MODE ? "Safe mode" : allGood ? "Everything looks fine" : (bad.length + Object.keys(loadErrors).length) + " problem(s)");
-
-        const internals = card("Discord internals",
-            okv("webpack", !!req, "ready (" + st.runtimes + " runtime" + (st.runtimes === 1 ? "" : "s") + ")", "waiting for Discord…"),
-            kv("modules", req ? st.loaded + " loaded / " + st.defined + " defined" : "-"),
-            okv("stores", storeIndex.size > 0, storeIndex.size + " found", req ? "none found" : "-"),
-            okv("dispatcher", disp, "found", req ? "NOT found" : "-"));
+        const internals = card("Discord Internals",
+            okv("webpack", !!req, "ready (" + st.runtimes + " runtime" + (st.runtimes === 1 ? "" : "s") + ")", "waiting…"),
+            kv("modules", req ? st.loaded + " / " + st.defined : "-"),
+            okv("stores", storeIndex.size > 0, storeIndex.size + " indexed", req ? "none" : "-"),
+            okv("dispatcher", disp, "ready", req ? "missing" : "-"));
 
         const pluginRows = bad.map(p => {
-            const retry = btn("Retry", ICO.refresh, () => { tryStart(p, true); logChanges(); refreshPanel(); }, true);
-            retry.classList.add("st-sm");
+            const retry = tool("Retry", ICO.refresh, () => { tryStart(p, true); logChanges(); refreshPanel(); }, true);
             return h("div", { class: "st-plug" }, h("span", null, p.name), h("em", { title: p.status }, p.status), retry);
         });
-        for (const [f, m] of Object.entries(loadErrors)) pluginRows.push(h("div", { class: "st-plug" }, h("span", null, f), h("em", { title: m }, "couldn't load: " + m)));
-        const pluginsCard = card("Plugins",
-            kv("running", running.length + " of " + enabled.length + " enabled (" + list.length + " installed)", bad.length ? "warn" : "ok"),
-            pluginRows.length ? h("div", { class: "st-list" }, pluginRows) : h("div", { class: "st-none" }, "No problems."));
+        for (const [f, m] of loadErrEntries) pluginRows.push(h("div", { class: "st-plug" }, h("span", null, f), h("em", { title: m }, m)));
+        const pluginsCard = card("Plugin Issues",
+            pluginRows.length ? h("div", { class: "st-list" }, pluginRows) : h("div", { class: "st-none" }, "No plugin errors."));
 
-        const watchers = [...domWatchers].sort((a, b) => (b.cost / Math.max(1, b.runs)) - (a.cost / Math.max(1, a.runs)));
-        const perf = card("Performance",
-            kv("page watchers", watchers.length + " (one shared observer)"),
-            kv("page updates handled", String(domFlushes)),
-            h("div", { class: "st-list" }, watchers.slice(0, 6).map(w => h("div", { class: "st-plug" }, h("span", null, w.owner),
-                h("em", null, w.runs + " runs · " + (w.cost / Math.max(1, w.runs)).toFixed(2) + " ms avg" + (w.errors ? " · " + w.errors + " errors" : ""))))));
-
-        const probs = problems.slice(-15).reverse();
-        const copyBtn = btn("Copy report", ICO.copy, async lbl => {
+        const probs = problems.slice(-12).reverse();
+        const copyBtn = tool("Copy Report", ICO.copy, async lbl => {
             const rep = ["Skycord status report " + new Date().toISOString(),
                 "Discord " + (INFO.discord || "?") + ", Electron " + (INFO.electron || "?") + ", safe mode: " + (SAFE_MODE || "off"),
                 "webpack: " + JSON.stringify(st) + ", stores " + storeIndex.size + ", dispatcher " + (disp ? "found" : "not found"),
-                "plugins: " + running.length + "/" + enabled.length + " running; not working: " + (bad.map(p => p.name + " (" + p.status + ")").join(", ") || "none"),
+                "plugins: " + running.length + "/" + enabled.length + " running; issues: " + (bad.map(p => p.name + " (" + p.status + ")").join(", ") || "none"),
                 "problems:", ...problems.map(p => "  " + fmtTime(p.t) + "  " + p.line)].join("\n");
             try { await navigator.clipboard.writeText(rep); lbl.textContent = "Copied!"; } catch { lbl.textContent = "Couldn't copy"; }
-            setTimeout(() => { if (lbl.isConnected) lbl.textContent = "Copy report"; }, 1500);
+            setTimeout(() => { if (lbl.isConnected) lbl.textContent = "Copy Report"; }, 1500);
         }, true);
-        copyBtn.classList.add("st-sm");
-        const problemsCard = card("Recent problems",
+        const problemsCard = card("Recent Logs",
             probs.length ? h("div", { class: "st-log" }, probs.map(p => h("div", null, h("time", null, fmtTime(p.t)), h("span", null, p.line))))
                 : h("div", { class: "st-none" }, "Nothing logged."),
-            h("div", { class: "st-actions" }, copyBtn, (() => { const b = btn("Open log folder", ICO.folder, () => log("cmd:open-logs-folder"), true); b.classList.add("st-sm"); return b; })()));
+            h("div", { class: "st-actions" }, copyBtn, tool("Open Log Folder", ICO.folder, () => log("cmd:open-logs-folder"), true)));
 
-        const tool = (label, icon, fn, sec) => { const b = btn(label, icon, fn, sec); b.classList.add("st-sm"); return b; };
-        const tools = card("Tools",
-            kv("Discord", (INFO.discord || "?") + " · Electron " + (INFO.electron || "?")),
-            kv("Skycord folder", INFO.dir || "-"),
-            h("div", { class: "st-actions" },
-                tool("Export settings", ICO.copy, () => log("cmd:settings:export"), true),
-                tool("Import settings", ICO.folder, () => log("cmd:settings:import"), true),
-                tool("Open Skycord folder", ICO.folder, () => log("cmd:open-root-folder"), true),
-                tool("Reload Discord", ICO.refresh, () => location.reload(), true),
-                SAFE_MODE ? tool("Leave safe mode", ICO.refresh, () => log("cmd:safe-mode:off"))
-                    : tool("Restart in safe mode", ICO.close, () => log("cmd:safe-mode:on"), true)),
-            lastCoreMsg ? h("div", { class: "st-none " + (lastCoreMsg.ok ? "ok" : "bad") }, lastCoreMsg.msg) : null,
-            h("div", { class: "st-none" }, "Safe mode starts Discord with Skycord's panel only (no plugins, no themes). If Discord won't open at all, run data\\safe-mode.bat in the Skycord folder."));
+        const showDiagInit = sysDiagOpen || issueCount > 0;
+        const diagBody = h("div", { class: "sc-adv-body" + (showDiagInit ? " open" : "") },
+            h("div", { class: "st-grid", style: "margin-top:8px" }, internals, pluginsCard),
+            problemsCard);
+        const diagArrow = h("span", null, showDiagInit ? "Hide ▲" : "Show ▾");
+        const diagToggle = h("button", { type: "button", class: "sc-adv-btn", style: "margin-top:12px" },
+            "Advanced Diagnostics" + (issueCount ? " (" + issueCount + " issue" + (issueCount === 1 ? "" : "s") + ")" : ""), diagArrow);
+        diagToggle.addEventListener("click", () => {
+            sysDiagOpen = !diagBody.classList.contains("open");
+            diagBody.classList.toggle("open", sysDiagOpen);
+            diagArrow.textContent = sysDiagOpen ? "Hide ▲" : "Show ▾";
+        });
 
-        const motionOn = getMotionPref() === "on";
-        const xmasOn = isXmasOn();
-        const litePref = getLitePref();
-        const liteOn = isLiteMode();
-        const liteLabel = litePref === "auto"
-            ? (liteOn ? "auto · lite (low-spec detected)" : "auto · standard")
-            : (litePref === "on" ? "lite (max smoothness)" : "standard");
-        const nextLite = litePref === "auto" ? "on" : litePref === "on" ? "off" : "auto";
-        const nextLiteLabel = nextLite === "on" ? "Force Lite mode" : nextLite === "off" ? "Use Standard mode" : "Reset Lite to Auto";
-        const appearance = card("Appearance & Performance",
-            okv("performance mode", !liteOn, liteLabel, liteLabel),
-            okv("christmas theme", xmasOn, "on (snow, lights & reindeer)", "off"),
-            okv("animations", motionOn, "smooth (always on)", "following system"),
-            h("div", { class: "st-actions" },
-                tool(nextLiteLabel, ICO.sparkles, () => {
-                    applyLiteMode(nextLite); refreshPanel();
-                }, true),
-                tool(xmasOn ? "Turn off Christmas theme" : "Turn on Christmas theme", ICO.sparkles, () => {
-                    applyXmasMode(!xmasOn); refreshPanel();
-                }, true),
-                tool(motionOn ? "Follow system reduce-motion" : "Always keep animations smooth", ICO.sparkles, () => {
-                    applyMotion(motionOn ? "system" : "on"); refreshPanel();
-                }, true)),
-            h("div", { class: "st-none" }, "Lite mode turns off heavy shadows, background snow canvases, and starfield loops while keeping the UI crisp and instant — ideal for older or low-spec PCs."));
+        const sha = INFO.version ? String(INFO.version).slice(0, 7) : "dev";
+        const aboutStrip = h("div", { class: "sc-sys-about" },
+            h("span", null, h("b", null, "Skycord"), " · Made by ", h("b", null, "otw"), " · build ", h("b", null, sha)),
+            h("span", null, "Discord ", INFO.discord || "?", " · Electron ", INFO.electron || "?"));
 
         return h("div", panelAttrs(), closeBtn(),
             h("div", { class: "fc-wrap" },
-                h("div", { class: "fc-top" }, h("h1", null, "Status"), sub),
+                h("div", { class: "fc-top" },
+                    h("div", { class: "fc-top-left" },
+                        h("h1", null, "System"),
+                        h("p", { class: "fc-sub" }, "Health, backups, settings & about Skycord"))),
                 SAFE_MODE ? h("div", { class: "fc-banner warn" }, h("b", null, "Safe mode"),
-                    h("span", null, SAFE_MODE === "crash" ? "Discord didn't start properly 3 times in a row, so plugins and themes were skipped." : "You turned safe mode on."),
-                    btn("Leave safe mode", ICO.refresh, () => log("cmd:safe-mode:off"))) : null,
-                h("div", { class: "st-grid" }, internals, pluginsCard, perf, appearance, tools),
-                problemsCard));
+                    h("span", null, SAFE_MODE === "crash" ? "Plugins were paused after 3 startup crashes." : "Plugins and themes are paused."),
+                    btn("Leave Safe Mode", ICO.refresh, () => log("cmd:safe-mode:off"))) : null,
+                hero,
+                quickCard,
+                aboutStrip,
+                diagToggle,
+                diagBody));
     }
 
     // Measure Discord's settings content box (the area right of its category sidebar) as insets from each
@@ -5471,7 +5506,8 @@
             { group: "Pages", id: "nav:performance", title: "Open Performance & Resources", sub: "Allocate Discord RAM, CPU priority, threads & GPU mode", icon: ICON_PERF, filled: true, run: () => openPanel(0, "performance") },
             { group: "Pages", id: "nav:themes", title: "Open Themes", sub: "Manage custom CSS themes", icon: ICON_THEMES, filled: true, run: () => openPanel(0, "themes") },
             { group: "Pages", id: "nav:logs", title: "Open Logs", sub: "Deleted messages, friendship alerts & tracked keywords", icon: ICON_LOGS, filled: true, run: () => openPanel(0, "logs") },
-            { group: "Pages", id: "nav:status", title: "Open Status & Health", sub: "Diagnostics, watchers & tools", icon: ICON_STATUS, filled: true, run: () => openPanel(0, "status") },
+            { group: "Pages", id: "nav:status", title: "Open System & Health", sub: "Quick settings, backups, diagnostics & about", icon: ICON_STATUS, filled: true, run: () => openPanel(0, "status") },
+            { group: "Quick Actions", id: "act:qt", title: "Open Quick Tools Menu", sub: "1-click Zen Mode, Bookmarks, Scheduler, Drafts & Soundscape", icon: ICO.sparkles, filled: true, run: () => openQuickTools() },
             { group: "Quick Actions", id: "act:lite", title: isLiteMode() ? "Switch Skycord UI to Standard Mode" : "Switch Skycord UI to Lite Mode (Low-Spec)", sub: "Toggle zero-lag UI mode live", icon: ICON_PERF, filled: true, run: () => { applyLiteMode(isLiteMode() ? "off" : "on"); toast("Skycord UI: " + (isLiteMode() ? "Lite Mode" : "Standard Mode"), "#4ade80", 2200); } },
             { group: "Quick Actions", id: "act:trim", title: "Clear Discord Cache", sub: "Free cached media & check live RAM usage", icon: ICO.refresh, filled: true, run: () => log("cmd:resources:trim") },
             { group: "Quick Actions", id: "act:xmas", title: isXmasOn() ? "Turn Off Christmas Effects" : "Turn On Christmas Effects", sub: "Toggle festive snow & lights", icon: ICO.sparkles, filled: true, run: () => { applyXmasMode(!isXmasOn()); toast("Christmas mode " + (isXmasOn() ? "ON" : "OFF"), "#ffffff", 2000); } },
@@ -5606,20 +5642,19 @@
         inp.focus();
     }
 
-    // ---------- Unforgettable Cinematic Startup Launch Island ----------
+    // ---------- Minimal Startup Launch Island ----------
     function showLaunchIsland(pluginCount) {
         if (!document.body) return;
         ensureStyle();
         for (const old of document.querySelectorAll(".sc-island")) old.remove();
-        const activeProf = [...getCustomProfiles(), ...BUILTIN_PROFILES].find(p => p.id === getActiveProfileId());
-        const durMs = 4600;
+        const durMs = 2800;
         const bar = h("div", { class: "sc-island-bar" }, h("i", { style: "--sc-dur:" + (durMs / 1000) + "s" }));
         const openBtn = h("button", { type: "button", class: "sc-island-btn" }, "Open");
         const island = h("div", { class: "sc-island", role: "status" },
             h("div", { class: "sc-island-ico" }, svgIcon(ICON_CLOUD)),
             h("div", { class: "sc-island-txt" },
-                h("b", null, "SKYCORD", h("em", null, pluginCount + " MODS")),
-                h("small", null, (activeProf ? activeProf.name + " · " : "") + "Alt+K Command Palette · Cloud icon to open")),
+                h("b", null, "SKYCORD", h("em", null, "READY")),
+                h("small", null, pluginCount + " plugins · Press Alt+K to search")),
             openBtn,
             bar);
         let hovered = false, closed = false, timer = 0;
@@ -5628,18 +5663,18 @@
             closed = true;
             clearTimeout(timer);
             island.classList.add("out");
-            setTimeout(() => island.remove(), 230);
+            setTimeout(() => island.remove(), 220);
         };
         const arm = ms => { clearTimeout(timer); timer = setTimeout(() => { if (!hovered) dismiss(); }, ms); };
         island.addEventListener("mouseenter", () => { hovered = true; clearTimeout(timer); });
-        island.addEventListener("mouseleave", () => { hovered = false; arm(1600); });
+        island.addEventListener("mouseleave", () => { hovered = false; arm(1200); });
         island.addEventListener("click", () => { dismiss(); openPanel(0, "plugins"); });
         openBtn.addEventListener("click", e => { e.stopPropagation(); dismiss(); openPanel(0, "plugins"); });
         document.body.append(island);
         arm(durMs);
     }
 
-    // ---------- Cinematic Full-Screen Skycord Startup Intro Animation ----------
+    // ---------- Crisp Full-Screen Skycord Startup Intro ----------
     let introPlayed = false;
     function playSkycordIntro(force) {
         if (!force && (introPlayed || SAFE_MODE || (typeof isOverlayRuntime === "function" && isOverlayRuntime()))) return;
@@ -5648,7 +5683,6 @@
         ensureStyle();
         for (const old of document.querySelectorAll("#sc-intro")) old.remove();
 
-        const hwLine = HW.cpuThreads + "T · " + HW.totalRamGb + " GB RAM · MONOCHROME ENGINE";
         const splash = h("div", { id: "sc-intro", role: "presentation" },
             h("div", { class: "sc-intro-glow" }),
             h("div", { class: "sc-intro-mark" },
@@ -5656,9 +5690,9 @@
                 h("div", { class: "sc-intro-ring2" }),
                 h("div", { class: "sc-intro-emblem" }, svgIcon(ICON_CLOUD))),
             h("h1", { class: "sc-intro-title" }, "SKYCORD"),
-            h("div", { class: "sc-intro-sub" }, hwLine),
+            h("div", { class: "sc-intro-sub" }, "CLEAN · FAST · SIMPLE"),
             h("div", { class: "sc-intro-track" }, h("div", { class: "sc-intro-fill" })),
-            h("div", { class: "sc-intro-hint" }, "Click or press Esc to skip"));
+            h("div", { class: "sc-intro-hint" }, "Click or Esc to skip"));
 
         let done = false, t1 = 0, t2 = 0;
         const finish = () => {
@@ -5667,7 +5701,7 @@
             clearTimeout(t1);
             document.removeEventListener("keydown", onKey, true);
             splash.classList.add("out");
-            t2 = setTimeout(() => { splash.remove(); }, 430);
+            t2 = setTimeout(() => { splash.remove(); }, 380);
         };
         const onKey = e => {
             if (e.key === "Escape" || e.key === " " || e.key === "Enter") {
@@ -5678,49 +5712,35 @@
         splash.addEventListener("click", finish);
         document.addEventListener("keydown", onKey, true);
         (document.body || document.documentElement).append(splash);
-        t1 = setTimeout(finish, 1850);
+        t1 = setTimeout(finish, 1450);
     }
 
-    // ---------- Interactive First-Launch Setup Wizard ----------
+    // ---------- Simple 1-Step First-Launch Setup ----------
     function openOnboarding(force) {
         if (!force && (SAFE_MODE || config.flags.onboarded)) return;
         if (!document.body) return;
         ensureStyle();
         for (const old of document.querySelectorAll(".sc-onboard-bg")) old.remove();
 
-        let pickPerf = LOW_SPEC_HW ? "potato" : (HW.totalRamGb >= 16 ? "performance" : "balanced");
-        let pickBundle = LOW_SPEC_HW ? "builtin-gaming" : "builtin-daily";
-
-        const perfGrid = h("div", { class: "sc-onboard-grid" });
-        const perfChoices = [
-            ["potato", "Potato / Low-Spec", "1 GB RAM · Lite UI · Zero lag"],
-            ["gaming", "Gaming", "2 GB RAM · Keeps game FPS high"],
-            ["balanced", "Balanced", "Default Discord resource limits"],
-            ["performance", "Performance", "4 GB RAM · Above Normal CPU · GPU Boost"],
-            ["max", "Max Power", "Up to 8 GB RAM · High CPU priority"]
+        const MODES = [
+            { id: "light", name: "Light & Fast", desc: "Best for gaming or older PCs · Low RAM & Lite UI", perf: LOW_SPEC_HW ? "potato" : "gaming", bundle: "builtin-gaming" },
+            { id: "balanced", name: "Balanced (Recommended)", desc: "Best everyday plugins & smooth default speed", perf: "balanced", bundle: "builtin-daily" },
+            { id: "studio", name: "All-In Studio", desc: "Full power · Extra RAM, productivity & customization", perf: "max", bundle: "builtin-studio" }
         ];
-        const renderPerf = () => {
-            perfGrid.textContent = "";
-            for (const [id, name, desc] of perfChoices) {
-                const b = h("button", { type: "button", class: "sc-onboard-opt" + (pickPerf === id ? " on" : "") }, h("b", null, name), h("small", null, desc));
-                b.addEventListener("click", () => { pickPerf = id; renderPerf(); });
-                perfGrid.append(b);
+        let pick = LOW_SPEC_HW ? "light" : "balanced";
+
+        const grid = h("div", { class: "sc-onboard-grid" });
+        const renderModes = () => {
+            grid.textContent = "";
+            for (const m of MODES) {
+                const b = h("button", { type: "button", class: "sc-onboard-opt" + (pick === m.id ? " on" : "") },
+                    h("b", null, m.name),
+                    h("small", null, m.desc));
+                b.addEventListener("click", () => { pick = m.id; renderModes(); });
+                grid.append(b);
             }
         };
-
-        const bundleGrid = h("div", { class: "sc-onboard-grid" });
-        const renderBundles = () => {
-            bundleGrid.textContent = "";
-            for (const p of BUILTIN_PROFILES) {
-                const b = h("button", { type: "button", class: "sc-onboard-opt" + (pickBundle === p.id ? " on" : "") },
-                    h("b", null, p.name), h("small", null, p.tags.join(" · ")));
-                b.addEventListener("click", () => { pickBundle = p.id; renderBundles(); });
-                bundleGrid.append(b);
-            }
-        };
-
-        renderPerf();
-        renderBundles();
+        renderModes();
 
         const bg = h("div", { class: "sc-onboard-bg" });
         const onWizKey = e => {
@@ -5737,10 +5757,11 @@
             b.addEventListener("click", fn);
             return b;
         };
-        const launchBtn = mkWizBtn("Apply & Launch Skycord", ICO.sparkles, () => {
+        const launchBtn = mkWizBtn("Start Skycord", ICO.sparkles, () => {
             config.flags.onboarded = true;
-            const prof = BUILTIN_PROFILES.find(x => x.id === pickBundle);
-            const pr = PERF_PRESETS.find(x => x.id === pickPerf);
+            const m = MODES.find(x => x.id === pick) || MODES[1];
+            const prof = BUILTIN_PROFILES.find(x => x.id === m.bundle);
+            const pr = PERF_PRESETS.find(x => x.id === m.perf);
             if (prof) applyModProfile(Object.assign({}, prof, { perfPreset: null }));
             if (pr) {
                 if (pr.lite) applyLiteMode(pr.lite);
@@ -5748,24 +5769,20 @@
             }
             closeWizard(true);
             openPanel(0, "plugins");
-            toast("Welcome to Skycord! Press Alt+K anytime for Command Palette.", "#4ade80", 4000);
+            toast("Skycord is ready! Press Alt+K anytime to search.", "#4ade80", 3200);
         }, false);
-        const skipBtn = mkWizBtn("Keep my current setup", ICO.close, () => closeWizard(true), true);
+        const skipBtn = mkWizBtn("Skip", ICO.close, () => closeWizard(true), true);
 
         const card = h("div", { class: "sc-onboard", role: "dialog", "aria-modal": "true" },
             h("div", { class: "sc-onboard-hero" },
                 h("div", { class: "sc-onboard-logo" }, svgIcon(ICON_CLOUD)),
                 h("div", null,
                     h("h2", null, "Welcome to Skycord"),
-                    h("p", null, "Detected " + HW.cpuThreads + " CPU threads & " + HW.totalRamGb + " GB RAM — tune Discord to your exact setup in 5 seconds."))),
-            h("div", { class: "sc-onboard-sec" }, "1 · Hardware & Resource Tier"),
-            perfGrid,
-            h("div", { class: "sc-onboard-sec" }, "2 · Starter Modpack Profile"),
-            bundleGrid,
+                    h("p", null, "Pick a mode to start — you can change anything later."))),
+            grid,
             h("div", { class: "sc-onboard-keys" },
-                h("span", null, h("kbd", { class: "sc-cmdk-kbd" }, "Alt+K"), "Command Palette anywhere"),
-                h("span", null, h("kbd", { class: "sc-cmdk-kbd" }, "Alt+Shift+Z"), "Zen Focus Mode"),
-                h("span", null, h("kbd", { class: "sc-cmdk-kbd" }, "Ctrl+Shift+D"), "Bookmarks Vault")),
+                h("span", null, h("kbd", { class: "sc-cmdk-kbd" }, "Alt+K"), "Search everything"),
+                h("span", null, "Right-click the Cloud icon for Quick Tools")),
             h("div", { class: "sc-onboard-foot" }, skipBtn, launchBtn));
         bg.append(card);
         bg.addEventListener("mousedown", e => { if (e.target === bg) closeWizard(true); });
@@ -5773,9 +5790,9 @@
     }
 
     function buildViewEl() {
-        return panelView === "credits" ? buildCredits() : panelView === "logs" ? buildLogs() : panelView === "themes" ? buildThemes()
+        return (panelView === "status" || panelView === "credits") ? buildStatus() : panelView === "logs" ? buildLogs() : panelView === "themes" ? buildThemes()
             : panelView === "profile" ? buildCustomProfile() : panelView === "profiles" ? buildProfiles()
-            : panelView === "performance" ? buildPerformance() : panelView === "status" ? buildStatus() : buildPanel();
+            : panelView === "performance" ? buildPerformance() : buildPanel();
     }
 
     // Warm shell & Plugins grid cache: makes reopening Skycord and switching back to Plugins instant (<1ms)
@@ -6108,7 +6125,7 @@
             mk("themes", "Themes", ICON_THEMES),
             mk("performance", "Performance", ICON_PERF),
             mk("logs", "Logs", ICON_LOGS),
-            mk("credits", "Credits", ICON_CREDITS)
+            mk("status", "System", ICON_STATUS)
         );
 
         const logoutSec = sections.find(c => c.querySelector('[class*="destructive"]')) || null;
@@ -6224,9 +6241,9 @@
         ourTabs.themes = makeTab(found.template, "themes", "Themes", ICON_THEMES);
         ourTabs.performance = makeTab(found.template, "performance", "Performance", ICON_PERF);
         ourTabs.logs = makeTab(found.template, "logs", "Logs", ICON_LOGS);
-        ourTabs.credits = makeTab(found.template, "credits", "Credits", ICON_CREDITS);
-        for (const v of ["plugins", "profiles", "profile", "themes", "performance", "logs", "credits"]) tabOrigClass[v] = ourTabs[v].className;
-        for (const el of [makeSeparator(found.container), makeHeader(found.container, "Skycord"), ourTabs.plugins, ourTabs.profiles, ourTabs.profile, ourTabs.themes, ourTabs.performance, ourTabs.logs, ourTabs.credits]) {
+        ourTabs.status = makeTab(found.template, "status", "System", ICON_STATUS);
+        for (const v of ["plugins", "profiles", "profile", "themes", "performance", "logs", "status"]) tabOrigClass[v] = ourTabs[v].className;
+        for (const el of [makeSeparator(found.container), makeHeader(found.container, "Skycord"), ourTabs.plugins, ourTabs.profiles, ourTabs.profile, ourTabs.themes, ourTabs.performance, ourTabs.logs, ourTabs.status]) {
             parent.insertBefore(el, ref);
         }
         if (!tabLogged) { tabLogged = true; log("settings section added (found via " + found.mode + ")"); }
@@ -6405,11 +6422,11 @@
             for (const f of Object.keys(loadErrors)) if (!files.includes(f)) delete loadErrors[f];
             if (!toasted) {
                 toasted = true;
-                if (SAFE_MODE) toast(SAFE_MODE === "crash" ? "Skycord safe mode: Discord didn't start properly 3 times, so plugins and themes are off. Click the plug-in icon > Status"
-                    : "Skycord safe mode: plugins and themes are off. Click the plug-in icon > Status", "#e8c478", 9000);
+                if (SAFE_MODE) toast(SAFE_MODE === "crash" ? "Skycord safe mode: Discord didn't start properly 3 times, so plugins and themes are off. Click the Cloud icon > System"
+                    : "Skycord safe mode: plugins and themes are off. Click the Cloud icon > System", "#e8c478", 9000);
                 else {
-                    setTimeout(() => showLaunchIsland(listedPlugins().length), introPlayed ? 1950 : 200);
-                    if (!config.flags.onboarded) setTimeout(() => openOnboarding(false), 2600);
+                    if (!config.flags.onboarded) setTimeout(() => openOnboarding(false), introPlayed ? 1750 : 400);
+                    else setTimeout(() => showLaunchIsland(listedPlugins().length), introPlayed ? 1650 : 200);
                     // the start counts as good once the plugins ran for 20 s without freezing Discord
                     setTimeout(() => log("cmd:boot-ok"), 20000);
                 }
