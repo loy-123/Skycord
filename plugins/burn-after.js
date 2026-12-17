@@ -15,18 +15,20 @@ window.Skycord.definePlugin({
 
     start(api) {
         let token = null;
-        const grab = v => { if (typeof v === "string" && v.length > 30 && !/^(bot|bearer)\s/i.test(v)) token = v; };
-        api.patch(XMLHttpRequest.prototype, "setRequestHeader", orig => function (k, v) {
-            try { if (String(k).toLowerCase() === "authorization") grab(v); } catch { }
-            return orig.call(this, k, v);
-        });
-        api.patch(window, "fetch", orig => function (input, init) {
+        const getToken = () => {
+            if (token) return token;
             try {
-                const hd = init && init.headers;
-                if (hd) grab(typeof hd.get === "function" ? hd.get("Authorization") : (hd.Authorization || hd.authorization));
+                const auth = api.stores && api.stores.get("AuthenticationStore");
+                const t = auth && typeof auth.getToken === "function" ? auth.getToken() : null;
+                if (typeof t === "string" && t.length > 30) { token = t; return token; }
             } catch { }
-            return orig.call(this, input, init);
-        });
+            try {
+                const mod = api.webpack && api.webpack.findByProps(["getToken"], "getToken");
+                const t = mod && typeof mod.getToken === "function" ? mod.getToken() : null;
+                if (typeof t === "string" && t.length > 30) { token = t; return token; }
+            } catch { }
+            return null;
+        };
 
         const UNITS = { s: 1e3, m: 6e4, h: 36e5, d: 864e5 };
         const parseDur = s => { const m = /^(\d{1,4})\s*([smhd])$/i.exec(String(s).trim()); return m ? Math.min(Number(m[1]) * UNITS[m[2].toLowerCase()], 30 * 864e5) : 0; };
@@ -54,22 +56,22 @@ window.Skycord.definePlugin({
 
         let busy = false, hadBurn = false, idleSkip = 0;
         const tick = async () => {
-            if (document.hidden) return;
             if (!hadBurn && (++idleSkip % 4 !== 0)) return;
             const q = queue();
             if (!q.length) {
-                if (hadBurn) { hadBurn = false; markAll(); }
+                if (hadBurn) { hadBurn = false; if (!document.hidden) markAll(); }
                 return;
             }
             hadBurn = true;
-            markAll();
-            if (busy || !token) return;
+            if (!document.hidden) markAll();
+            const tok = getToken();
+            if (busy || !tok) return;
             const due = q.filter(x => x.at <= Date.now());
             if (!due.length) return;
             busy = true;
             try {
                 const x = due[0];
-                const res = await fetch("/api/v9/channels/" + x.c + "/messages/" + x.m, { method: "DELETE", headers: { Authorization: token } });
+                const res = await fetch("/api/v9/channels/" + x.c + "/messages/" + x.m, { method: "DELETE", headers: { Authorization: tok } });
                 if (res.status === 429) {
                     let wait = 5000; try { wait = Math.ceil((await res.json()).retry_after * 1000) + 250; } catch { }
                     saveQ(queue().map(y => y.m === x.m ? Object.assign({}, y, { at: Date.now() + wait }) : y));

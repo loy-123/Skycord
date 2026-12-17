@@ -193,7 +193,7 @@ const sleepSync = ms => { try { Atomics.wait(new Int32Array(new SharedArrayBuffe
 
 function discordExePaths() {
     try {
-        return fs.readdirSync(discordDir).filter(d => /^app-/.test(d)).sort().reverse()
+        return fs.readdirSync(discordDir).filter(d => /^app-\d/.test(d)).sort((a, b) => cmpVersion(b, a))
             .map(d => path.join(discordDir, d, "Discord.exe")).filter(p => fs.existsSync(p));
     } catch { return []; }
 }
@@ -324,6 +324,41 @@ function uninstall() {
     if (isDiscordRunning()) restartDiscord();
 }
 
+function migrateLegacyUserData() {
+    if (!fs.existsSync(legacyBeecordDir)) return;
+    const copyIfMissing = (src, dst) => {
+        try {
+            if (fs.existsSync(src) && !fs.existsSync(dst)) {
+                fs.mkdirSync(path.dirname(dst), { recursive: true });
+                fs.copyFileSync(src, dst);
+                return true;
+            }
+        } catch { }
+        return false;
+    };
+    let moved = 0;
+    if (copyIfMissing(path.join(legacyBeecordDir, "config.json"), path.join(targetRootDir, "config.json"))) moved++;
+    if (copyIfMissing(path.join(legacyBeecordDir, "data", "folders.json"), path.join(targetDataDir, "folders.json"))) moved++;
+    try {
+        const oldLogs = path.join(legacyBeecordDir, "logs");
+        if (fs.existsSync(oldLogs)) {
+            for (const f of fs.readdirSync(oldLogs)) {
+                if (/\.json$/i.test(f) && copyIfMissing(path.join(oldLogs, f), path.join(targetLogsDir, f))) moved++;
+            }
+        }
+    } catch { }
+    try {
+        const oldThemes = path.join(legacyBeecordDir, "themes");
+        const newThemes = path.join(targetRootDir, "themes");
+        if (fs.existsSync(oldThemes)) {
+            for (const f of fs.readdirSync(oldThemes)) {
+                if ((/\.css$/i.test(f) || f === "urls.json") && copyIfMissing(path.join(oldThemes, f), path.join(newThemes, f))) moved++;
+            }
+        }
+    } catch { }
+    if (moved) console.log(`Migrated ${moved} user data file(s) from legacy beecord folder.`);
+}
+
 function install() {
     console.log("======================================================");
     console.log("                SKYCORD INSTALLATION");
@@ -338,6 +373,7 @@ function install() {
     for (const dir of [targetRootDir, targetDataDir, targetPluginsDir, targetAssetsDir, targetLogsDir]) {
         fs.mkdirSync(dir, { recursive: true });
     }
+    migrateLegacyUserData();
 
     // 1. Copy core system files
     console.log("[1/5] Installing core system files (data/)...");
@@ -391,17 +427,18 @@ function install() {
     const bak = file + ".skycord.bak";
     let original = fs.readFileSync(file, "utf8");
 
-    if (original.startsWith(MARKER)) {
-        if (fs.existsSync(bak)) original = fs.readFileSync(bak, "utf8");
-    } else {
-        for (const m of LEGACY_MARKERS) {
-            if (original.startsWith(m)) {
-                for (const suffix of [".beecord.bak", ".blxstncord.bak", ".fakecord.bak"]) {
-                    const oldBak = file + suffix;
-                    if (fs.existsSync(oldBak)) { original = fs.readFileSync(oldBak, "utf8"); break; }
-                }
-            }
+    const isAnyMarker = txt => txt.startsWith(MARKER) || LEGACY_MARKERS.some(m => txt.startsWith(m));
+    if (isAnyMarker(original)) {
+        let restored = false;
+        for (const suffix of [".skycord.bak", ".beecord.bak", ".blxstncord.bak", ".fakecord.bak"]) {
+            const oldBak = file + suffix;
+            if (fs.existsSync(oldBak)) { original = fs.readFileSync(oldBak, "utf8"); restored = true; break; }
         }
+        if (!restored || isAnyMarker(original)) {
+            original = "module.exports = require('./core.asar');\n";
+        }
+        if (!fs.existsSync(bak)) fs.writeFileSync(bak, original);
+    } else {
         fs.writeFileSync(bak, original);
     }
 

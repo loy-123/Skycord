@@ -141,18 +141,56 @@ window.Skycord.definePlugin({
         const mediaKeep = key => mediaGet(key).then(rec => { if (rec && !rec.kept) { rec.kept = true; return mediaPut(rec); } }).catch(() => { });
         let mediaBytes = 0;
         // at start: remove files of messages that were never deleted (their cache is gone), count what is kept
-        idb().then(db => new Promise(res => {
-            const tx = db.transaction("media", "readwrite");
-            let bytes = 0;
-            tx.objectStore("media").openCursor().onsuccess = e => {
-                const c = e.target.result;
-                if (!c) return;
-                if (!c.value.kept) c.delete(); else bytes += c.value.size || 0;
-                c.continue();
-            };
-            tx.oncomplete = () => res(bytes);
-            tx.onerror = tx.onabort = () => res(bytes);
-        })).then(b => { mediaBytes = b; }).catch(e => api.log("media storage unavailable: " + (e && e.message || e)));
+        idb().then(async db => {
+            const bytes = await new Promise(res => {
+                const tx = db.transaction("media", "readwrite");
+                let b = 0;
+                tx.objectStore("media").openCursor().onsuccess = e => {
+                    const c = e.target.result;
+                    if (!c) return;
+                    if (!c.value.kept) c.delete(); else b += c.value.size || 0;
+                    c.continue();
+                };
+                tx.oncomplete = () => res(b);
+                tx.onerror = tx.onabort = () => res(b);
+            });
+            // one-time non-destructive migration from legacy beecord_msglog_media IndexedDB
+            if (bytes === 0 && !localStorage.getItem("skycord_msglog_migrated")) {
+                try {
+                    const migrated = await new Promise(res => {
+                        const rq = indexedDB.open("beecord_msglog_media");
+                        rq.onerror = () => res(0);
+                        rq.onupgradeneeded = () => { try { rq.transaction.abort(); } catch { } res(0); };
+                        rq.onsuccess = () => {
+                            const oldDb = rq.result;
+                            if (!oldDb.objectStoreNames.contains("media")) { oldDb.close(); res(0); return; }
+                            const items = [];
+                            const rtx = oldDb.transaction("media", "readonly");
+                            rtx.objectStore("media").openCursor().onsuccess = ev => {
+                                const cur = ev.target.result;
+                                if (!cur) return;
+                                if (cur.value && cur.value.kept) items.push(cur.value);
+                                cur.continue();
+                            };
+                            rtx.oncomplete = () => {
+                                oldDb.close();
+                                if (!items.length) { res(0); return; }
+                                const wtx = db.transaction("media", "readwrite");
+                                const st = wtx.objectStore("media");
+                                let total = 0;
+                                for (const it of items) { st.put(it); total += it.size || 0; }
+                                wtx.oncomplete = () => res(total);
+                                wtx.onerror = wtx.onabort = () => res(0);
+                            };
+                            rtx.onerror = rtx.onabort = () => { oldDb.close(); res(0); };
+                        };
+                    });
+                    try { localStorage.setItem("skycord_msglog_migrated", "1"); } catch { }
+                    if (migrated > 0) return migrated;
+                } catch { }
+            }
+            return bytes;
+        }).then(b => { mediaBytes = b; }).catch(e => api.log("media storage unavailable: " + (e && e.message || e)));
         async function trim() {
             try {
                 const db = await idb();
@@ -487,23 +525,26 @@ window.Skycord.definePlugin({
                 const count = () => { hits[i]++; };
                 const seen = () => { stats.msgEvents++; };
                 const pairs = [["MESSAGE_CREATE", count], ["MESSAGE_CREATE", seen], ["MESSAGE_UPDATE", seen], ["MESSAGE_DELETE", seen], ["MESSAGE_DELETE_BULK", seen], ["LOAD_MESSAGES_SUCCESS", seen], ["MESSAGE_CREATE", onCreate], ["LOAD_MESSAGES_SUCCESS", onLoad], ["MESSAGE_UPDATE", onUpdate], ["MESSAGE_DELETE", onDelete], ["MESSAGE_DELETE_BULK", onDelete]];
-                for (const [t, f] of pairs) { try { d.subscribe(t, f); } catch (e) { api.log("subscribe failed: " + (e && e.message || e)); } }
+                let subOk = 0;
+                for (const [t, f] of pairs) { try { d.subscribe(t, f); subOk++; } catch (e) { api.log("subscribe failed: " + (e && e.message || e)); } }
                 api.cleanup(() => { for (const [t, f] of pairs) { try { d.unsubscribe(t, f); } catch { } } });
-                // second, independent path: look at every action right before Discord handles it
-                try {
-                    api.patch(d, "dispatch", orig => function (action, ...rest) {
-                        stats.actions++;
-                        try {
-                            const t = action && action.type;
-                            if (t === "MESSAGE_CREATE" || t === "MESSAGE_UPDATE" || t === "LOAD_MESSAGES_SUCCESS" || DEL(t)) stats.msgEvents++;
-                            if (t === "MESSAGE_CREATE") onCreate(action);
-                            else if (t === "LOAD_MESSAGES_SUCCESS") onLoad(action);
-                            else if (t === "MESSAGE_UPDATE") onUpdate(action);
-                            else if (DEL(t)) onDelete(action);
-                        } catch { }
-                        return orig.call(this, action, ...rest);
-                    });
-                } catch (e) { api.log("cannot patch dispatch #" + i + ": " + (e && e.message || e)); }
+                // Only fall back to patching d.dispatch if d.subscribe failed (avoids double-handling every message & hooking every Flux action)
+                if (!subOk) {
+                    try {
+                        api.patch(d, "dispatch", orig => function (action, ...rest) {
+                            stats.actions++;
+                            try {
+                                const t = action && action.type;
+                                if (t === "MESSAGE_CREATE" || t === "MESSAGE_UPDATE" || t === "LOAD_MESSAGES_SUCCESS" || DEL(t)) stats.msgEvents++;
+                                if (t === "MESSAGE_CREATE") onCreate(action);
+                                else if (t === "LOAD_MESSAGES_SUCCESS") onLoad(action);
+                                else if (t === "MESSAGE_UPDATE") onUpdate(action);
+                                else if (DEL(t)) onDelete(action);
+                            } catch { }
+                            return orig.call(this, action, ...rest);
+                        });
+                    } catch (e) { api.log("cannot patch dispatch #" + i + ": " + (e && e.message || e)); }
+                }
             }
         }
         attach(dispatchers);
@@ -541,7 +582,8 @@ window.Skycord.definePlugin({
             else if (t === "MESSAGE_DELETE") onDelete({ type: "MESSAGE_DELETE", id: d.id, channelId: d.channel_id, guildId: d.guild_id });
             else if (t === "MESSAGE_DELETE_BULK") onDelete({ type: "MESSAGE_DELETE_BULK", ids: d.ids, channelId: d.channel_id, guildId: d.guild_id });
         }
-        {
+        // Only hook global JSON.parse if no Flux dispatcher was found (Discord desktop uses binary ETF anyway)
+        if (useTap || !attached.length) {
             api.patch(JSON, "parse", orig => function (...a) {
                 const r = orig.apply(this, a);
                 try { if (r && typeof r === "object" && r.op === 0 && typeof r.t === "string") tapHandle(r); } catch { }

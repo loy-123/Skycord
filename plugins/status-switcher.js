@@ -23,9 +23,9 @@ window.Skycord.definePlugin({
         // find Discord's own status setter (name has varied across builds, so try a few shapes)
         const setStatus = (() => {
             const cands = [
-                [api.webpack.findByProps("updateStatus"), "updateStatus"],
-                [api.webpack.findByProps("setStatus"), "setStatus"],
-                [api.webpack.findByProps("updateRemoteSettings", "updateStatus"), "updateStatus"]
+                [api.webpack.findByProps(["updateStatus"], "updateStatus"), "updateStatus"],
+                [api.webpack.findByProps(["setStatus"], "setStatus"), "setStatus"],
+                [api.webpack.findByProps(["updateRemoteSettings", "updateStatus"], "updateStatus"), "updateStatus"]
             ];
             for (const [mod, fn] of cands) if (mod && typeof mod[fn] === "function") return s => { try { mod[fn](s); return true; } catch { return false; } };
             return null;

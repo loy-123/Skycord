@@ -298,32 +298,16 @@ window.Skycord.definePlugin({
         };
         const byMe = id => Date.now() - (selfActs[id] || 0) < SELF_WINDOW;
 
-        const authFrom = h => {
-            try {
-                if (!h) return null;
-                if (typeof h.get === "function") return h.get("authorization");
-                if (Array.isArray(h)) { const p = h.find(x => x && String(x[0]).toLowerCase() === "authorization"); return p && p[1]; }
-                for (const k of Object.keys(h)) if (k.toLowerCase() === "authorization") return h[k];
-            } catch { }
-            return null;
-        };
-        const grab = v => { if (typeof v === "string" && v.length > 30 && !/^(bot|bearer)\s/i.test(v)) auth.token = v; };
-
         api.patch(window, "fetch", orig => function (input, init) {
             try {
                 const url = typeof input === "string" ? input : (input && input.url) || String(input);
                 markSelf((init && init.method) || (input && input.method) || "GET", url);
-                if (IS_API.test(url)) grab(authFrom(init && init.headers) || authFrom(input && typeof input === "object" && input.headers));
             } catch { }
             return orig.call(this, input, init);
         });
         api.patch(XMLHttpRequest.prototype, "open", orig => function (method, url, ...rest) {
-            try { this.__blxRel = String(method).toUpperCase() !== "GET" && REL_URL.exec(String(url)); this.__blxApi = IS_API.test(String(url)); } catch { }
+            try { this.__blxRel = String(method).toUpperCase() !== "GET" && REL_URL.exec(String(url)); } catch { }
             return orig.call(this, method, url, ...rest);
-        });
-        api.patch(XMLHttpRequest.prototype, "setRequestHeader", orig => function (k, v) {
-            try { if (this.__blxApi && String(k).toLowerCase() === "authorization") grab(v); } catch { }
-            return orig.call(this, k, v);
         });
         api.patch(XMLHttpRequest.prototype, "send", orig => function (...a) {
             try { if (this.__blxRel) selfActs[this.__blxRel[1]] = Date.now(); } catch { }
@@ -392,12 +376,23 @@ window.Skycord.definePlugin({
         }
         const hadData = s => !!(s && ((s.friends && s.friends.length) || (s.incoming && s.incoming.length)));
 
+        let lastSnapSig = "";
+        const snapSigOf = (me, friends, incoming, names) => {
+            try { return JSON.stringify([me, friends.slice().sort(), incoming.slice().sort(), names]); }
+            catch { return ""; }
+        };
+        if (snap && snap.me) {
+            lastSnapSig = snapSigOf(snap.me, snap.friends || [], snap.incoming || [], snap.names || {});
+        }
         function saveSnapshot(cur, me) {
             cur = cur || currentState(); me = me || meId();
             if (!cur || !me) return;
             if (!cur.total && hadData(snap)) return;   // looks like the store is not loaded yet: keep the old baseline
             const names = {};
             for (const id of cur.friends.concat(cur.incoming)) { touch(id); if (known[id]) names[id] = known[id]; }
+            const sig = snapSigOf(me, cur.friends, cur.incoming, names);
+            if (sig && sig === lastSnapSig) return;    // nothing changed — avoid writing config.json to disk unnecessarily
+            lastSnapSig = sig;
             snap = { me, t: Date.now(), friends: cur.friends, incoming: cur.incoming, names };
             api.settings.set("snap", snap);
         }
@@ -472,19 +467,12 @@ window.Skycord.definePlugin({
                 tap.rel.delete(id);
             }
         }
-        api.patch(JSON, "parse", orig => function (...a) {
-            const r = orig.apply(this, a);
-            try { if (r && typeof r === "object" && r.op === 0 && typeof r.t === "string") tapHandle(r); } catch { }
-            return r;
-        });
-
-        // backup: Discord's own dispatcher, only searched for when the tap has seen nothing yet
+        // primary: Discord's Flux dispatcher (no need to monkey-patch global JSON.parse when Flux is available)
         let attached = 0;
         const subs = [["RELATIONSHIP_ADD", onAdd], ["RELATIONSHIP_REMOVE", onRemove], ["CONNECTION_OPEN", () => setTimeout(() => checkChanges(false), 4000)]];
         function attachDispatchers() {
-            if (attached || stopped || tap.seen > 0) return;
+            if (attached || stopped) return;
             let found = [];
-            // the one real dispatcher (subscribing to several copies gave duplicate events)
             try { const main = api.flux && api.flux.get(); if (main) found = [main]; } catch { }
             if (!found.length) { try { found = api.webpack.findAll(isDisp, 6, 1) || []; } catch { } }
             const strong = found.filter(o => o._subscriptions || o._actionHandlers || o.isDispatching !== undefined);
@@ -494,7 +482,15 @@ window.Skycord.definePlugin({
                 api.cleanup(() => { for (const [ev, fn] of subs) { try { d.unsubscribe(ev, fn); } catch { } } });
                 attached++;
             }
-            if (attached) api.log("tap saw nothing, using " + attached + " Flux dispatcher(s) as a backup");
+            if (attached) api.log("attached " + attached + " Flux dispatcher(s)");
+        }
+        attachDispatchers();
+        if (!attached) {
+            api.patch(JSON, "parse", orig => function (...a) {
+                const r = orig.apply(this, a);
+                try { if (r && typeof r === "object" && r.op === 0 && typeof r.t === "string") tapHandle(r); } catch { }
+                return r;
+            });
         }
 
         // ================================ REST poll ================================

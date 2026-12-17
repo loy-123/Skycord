@@ -435,9 +435,18 @@ function loadDiskRanks() {
 // ---- live ranks sync from the server (Cloudflare Worker); falls back to the bundled ranks.json offline ----
 // Done in the main process so Discord's page CSP can't block it; results are injected + an event fired.
 let ranksSyncWC = null, ranksSyncTimer = null;
+let cachedRanksServer = { mtime: -1, url: null };
 function ranksServerUrl() {
-    try { const r = loadDiskRanks(); if (r && typeof r.server === "string" && /^https?:\/\//.test(r.server)) return r.server.replace(/\/+$/, ""); } catch { }
-    return null;
+    try {
+        const st = fs.existsSync(ranksFile) ? fs.statSync(ranksFile) : null;
+        const mt = st ? st.mtimeMs : 0;
+        if (cachedRanksServer.mtime === mt) return cachedRanksServer.url;
+        const r = mt ? loadDiskRanks() : null;
+        const u = (r && typeof r.server === "string" && /^https?:\/\//.test(r.server)) ? r.server.replace(/\/+$/, "") : null;
+        cachedRanksServer = { mtime: mt, url: u };
+        return u;
+    } catch { }
+    return cachedRanksServer.url || null;
 }
 
 // ---- HWID (per-machine access control for the owner's own mod) ----
@@ -850,6 +859,18 @@ function writeUrlThemes(list) {
     try { fs.writeFileSync(urlsFile, JSON.stringify(list, null, 2), "utf8"); } catch (e) { log("themes: cannot write urls.json: " + e.message); }
 }
 
+function readHeadUtf8(filePath, maxBytes = 4096) {
+    let fd = null;
+    try {
+        fd = fs.openSync(filePath, "r");
+        const buf = Buffer.allocUnsafe(maxBytes);
+        const n = fs.readSync(fd, buf, 0, maxBytes, 0);
+        return buf.subarray(0, n).toString("utf8");
+    } finally {
+        if (fd !== null) { try { fs.closeSync(fd); } catch { } }
+    }
+}
+
 function listThemes() {
     const out = [];
     try {
@@ -857,7 +878,7 @@ function listThemes() {
             if (!/\.css$/i.test(f) || f.startsWith(".") || f.startsWith("_")) continue;
             const p = path.join(themesDir, f);
             let st, css = "";
-            try { st = fs.statSync(p); if (!st.isFile()) continue; css = fs.readFileSync(p, "utf8"); } catch { continue; }
+            try { st = fs.statSync(p); if (!st.isFile()) continue; css = readHeadUtf8(p, 4096); } catch { continue; }
             out.push(Object.assign({ id: "file:" + f, source: "file", file: f, mtime: st.mtimeMs, size: st.size },
                 themeMeta(css, f.replace(/(\.theme)?\.css$/i, ""))));
         }
@@ -1234,7 +1255,6 @@ function applyWindowIcon(win) {
 })();
 
 app.on("browser-window-created", (_event, win) => {
-    pages.add(win.webContents);
     const initialTitle = safeCall(() => win.getTitle()) || "";
     if (/overlay/i.test(initialTitle)) {
         overlayWindows.add(win);
@@ -1255,25 +1275,28 @@ app.on("browser-window-created", (_event, win) => {
     win.webContents.on("console-message", (...args) => {
         const msg = typeof args[2] === "string" ? args[2] : (args[0] && args[0].message);
         if (typeof msg !== "string" || (!msg.includes("[skycord]") && !msg.includes("[beecord]") && !msg.includes("[blxstncord]"))) return;
-        if (msg.includes("cmd:themes:")) { themesCommand(win.webContents, msg); return; }
-        if (msg.includes("cmd:boot-ok")) { writeBoot({ pending: 0, at: Date.now() }); return; }
-        if (msg.includes("cmd:safe-mode:")) {
-            const on = /cmd:safe-mode:on\b/.test(msg);
+        const mCmd = /^\[(?:skycord|beecord|blxstncord)\]\s+(cmd:.*)$/s.exec(msg);
+        if (!mCmd) { log(msg); return; }
+        const cmd = mCmd[1];
+        if (cmd.startsWith("cmd:themes:")) { themesCommand(win.webContents, cmd); return; }
+        if (cmd === "cmd:boot-ok") { writeBoot({ pending: 0, at: Date.now() }); return; }
+        if (cmd.startsWith("cmd:safe-mode:")) {
+            const on = /^cmd:safe-mode:on\b/.test(cmd);
             try { if (on) fs.writeFileSync(safeFile, "delete this file (or use the button in Skycord > Status) to leave safe mode\r\n"); else fs.rmSync(safeFile, { force: true }); } catch (e) { log("safe-mode: " + e.message); }
             writeBoot({ pending: 0, at: Date.now() });
             log("safe mode " + (on ? "ON" : "OFF") + " (requested from the page), reloading");
             setTimeout(() => { if (!win.webContents.isDestroyed()) win.webContents.reload(); }, 200);
             return;
         }
-        if (msg.includes("cmd:settings:export") || msg.includes("cmd:settings:import")) {
-            const fn = msg.includes("cmd:settings:export") ? exportSettings : importSettings;
+        if (cmd === "cmd:settings:export" || cmd === "cmd:settings:import") {
+            const fn = cmd === "cmd:settings:export" ? exportSettings : importSettings;
             fn(win.webContents).then(r => replyTo(win.webContents, Object.assign({ type: "settings" }, r)),
                 e => replyTo(win.webContents, { type: "settings", ok: false, msg: "Failed: " + e.message }));
             return;
         }
-        if (msg.includes("cmd:open-root-folder")) { shell.openPath(skycordDir); return; }
-        if (msg.includes("cmd:window:")) {
-            const m = /cmd:window:(top:(?:on|off)|opacity:\d{1,3}|minimize)(?![\w:])/.exec(msg);
+        if (cmd === "cmd:open-root-folder") { shell.openPath(skycordDir); return; }
+        if (cmd.startsWith("cmd:window:")) {
+            const m = /^cmd:window:(top:(?:on|off)|opacity:\d{1,3}|minimize)(?![\w:])/.exec(cmd);
             if (m && !win.isDestroyed()) {
                 const [op, v] = m[1].split(":");
                 try {
@@ -1284,28 +1307,26 @@ app.on("browser-window-created", (_event, win) => {
             }
             return;
         }
-        if (msg.includes("cmd:rescan")) { if (!safeModeReason) injectPlugins(win.webContents); return; }
-        if (msg.includes("cmd:open-folder")) { shell.openPath(pluginsDir); return; }
-        if (msg.includes("cmd:open-logs-folder")) { shell.openPath(logsDir); return; }
-        if (msg.includes("cmd:media:")) { mediaCommand(win.webContents, msg); return; }
-        if (msg.includes("cmd:save-config:")) {
+        if (cmd === "cmd:rescan") { if (!safeModeReason) injectPlugins(win.webContents); return; }
+        if (cmd === "cmd:open-folder") { shell.openPath(pluginsDir); return; }
+        if (cmd === "cmd:open-logs-folder") { shell.openPath(logsDir); return; }
+        if (cmd.startsWith("cmd:media:")) { mediaCommand(win.webContents, cmd); return; }
+        if (cmd.startsWith("cmd:save-config:")) {
             try {
-                const idx = msg.indexOf("cmd:save-config:");
-                saveDiskConfig(JSON.parse(msg.slice(idx + 16)));
+                saveDiskConfig(JSON.parse(cmd.slice(16)));
             } catch (e) { log("save-config err: " + e.message); }
             return;
         }
-        if (msg.includes("cmd:save-folders:")) {
+        if (cmd.startsWith("cmd:save-folders:")) {
             try {
-                const idx = msg.indexOf("cmd:save-folders:");
-                saveDiskFolders(JSON.parse(msg.slice(idx + 17)));
+                saveDiskFolders(JSON.parse(cmd.slice(17)));
             } catch (e) { log("save-folders err: " + e.message); }
             return;
         }
-        if (msg.includes("cmd:ranks:seen:")) {
+        if (cmd.startsWith("cmd:ranks:seen:")) {
             // a Skycord client registering its OWN user id + profile as an active Skycord user (no admin key)
             try {
-                const raw = msg.slice(msg.indexOf("cmd:ranks:seen:") + 15).trim();
+                const raw = cmd.slice(15).trim();
                 let payload; try { payload = JSON.parse(raw); } catch { payload = /^\d{15,22}$/.test(raw) ? { userId: raw } : null; }
                 const base = ranksServerUrl();
                 if (base && payload && /^\d{15,22}$/.test(String(payload.userId || "")) && typeof fetch === "function") {
@@ -1315,45 +1336,42 @@ app.on("browser-window-created", (_event, win) => {
             } catch { }
             return;
         }
-        if (msg.includes("cmd:bc:vote:")) {
-            try { const p = JSON.parse(msg.slice(msg.indexOf("cmd:bc:vote:") + 12).trim()); if (p && /^\d{15,22}$/.test(String(p.userId || ""))) skycordInteract("/poll/vote", p); } catch { }
+        if (cmd.startsWith("cmd:bc:vote:")) {
+            try { const p = JSON.parse(cmd.slice(12).trim()); if (p && /^\d{15,22}$/.test(String(p.userId || ""))) skycordInteract("/poll/vote", p); } catch { }
             return;
         }
-        if (msg.includes("cmd:bc:join:")) {
-            try { const p = JSON.parse(msg.slice(msg.indexOf("cmd:bc:join:") + 12).trim()); if (p && /^\d{15,22}$/.test(String(p.userId || ""))) skycordInteract("/giveaway/join", p); } catch { }
+        if (cmd.startsWith("cmd:bc:join:")) {
+            try { const p = JSON.parse(cmd.slice(12).trim()); if (p && /^\d{15,22}$/.test(String(p.userId || ""))) skycordInteract("/giveaway/join", p); } catch { }
             return;
         }
-        if (msg.includes("cmd:bc:profile-save:")) {
-            try { const pfx = "cmd:bc:profile-save:"; const p = JSON.parse(msg.slice(msg.indexOf(pfx) + pfx.length).trim()); if (p && /^\d{15,22}$/.test(String(p.userId || ""))) skycordProfileSave(p, win.webContents); } catch { }
+        if (cmd.startsWith("cmd:bc:profile-save:")) {
+            try { const p = JSON.parse(cmd.slice(20).trim()); if (p && /^\d{15,22}$/.test(String(p.userId || ""))) skycordProfileSave(p, win.webContents); } catch { }
             return;
         }
-        if (msg.includes("cmd:bc:translate:")) {
-            try { const pfx = "cmd:bc:translate:"; const p = JSON.parse(msg.slice(msg.indexOf(pfx) + pfx.length).trim()); if (p) skycordTranslate(p, win.webContents); } catch { }
+        if (cmd.startsWith("cmd:bc:translate:")) {
+            try { const p = JSON.parse(cmd.slice(17).trim()); if (p) skycordTranslate(p, win.webContents); } catch { }
             return;
         }
-        if (msg.includes("cmd:bc:handle-check:")) {
-            try { const pfx = "cmd:bc:handle-check:"; const p = JSON.parse(msg.slice(msg.indexOf(pfx) + pfx.length).trim()); if (p) skycordHandleCheck(p, win.webContents); } catch { }
+        if (cmd.startsWith("cmd:bc:handle-check:")) {
+            try { const p = JSON.parse(cmd.slice(20).trim()); if (p) skycordHandleCheck(p, win.webContents); } catch { }
             return;
         }
-        if (msg.includes("cmd:log-entry:")) {
+        if (cmd.startsWith("cmd:log-entry:")) {
             try {
-                const idx = msg.indexOf("cmd:log-entry:");
-                saveLogEntryToDisk(JSON.parse(msg.slice(idx + 14)));
+                saveLogEntryToDisk(JSON.parse(cmd.slice(14)));
             } catch (e) { log("log-entry parse err: " + e.message); }
             return;
         }
-        if (msg.includes("cmd:log-remove:")) {
+        if (cmd.startsWith("cmd:log-remove:")) {
             try {
-                const idx = msg.indexOf("cmd:log-remove:");
-                const data = JSON.parse(msg.slice(idx + 15));
+                const data = JSON.parse(cmd.slice(15));
                 removeLogEntryFromDisk(data.category, data.id);
             } catch (e) { log("log-remove parse err: " + e.message); }
             return;
         }
-        if (msg.includes("cmd:log-clear:")) {
+        if (cmd.startsWith("cmd:log-clear:")) {
             try {
-                const idx = msg.indexOf("cmd:log-clear:");
-                clearCategoryFromDisk(msg.slice(idx + 14).trim());
+                clearCategoryFromDisk(cmd.slice(14).trim());
             } catch (e) { log("log-clear err: " + e.message); }
             return;
         }
@@ -1361,7 +1379,8 @@ app.on("browser-window-created", (_event, win) => {
     });
 
     win.webContents.on("destroyed", () => {
-        mediaClients.delete(win.webContents);
+        const hadMedia = mediaClients.delete(win.webContents);
+        if (hadMedia && mediaClients.size === 0) mediaStopProc();
         pages.delete(win.webContents);
     });
 
@@ -1390,9 +1409,11 @@ app.on("browser-window-created", (_event, win) => {
             if (overlayProbe && (overlayProbe.overlay || /overlay/i.test(overlayProbe.name) || /discord overlay/i.test(overlayProbe.title) || overlayProbe.dom)) {
                 overlayWindows.add(win);
                 overlayWebContents.add(win.webContents);
+                pages.delete(win.webContents);
                 log("skipping Discord overlay (probe): " + url + (overlayProbe.name ? " [" + overlayProbe.name + "]" : ""));
                 return;
             }
+            pages.add(win.webContents);
             ensureWatcher();   // make sure the auto-updater is running (independent of system Node)
             // HWID ban: if this machine is banned by the owner, show a full-screen notice with a countdown,
             // inject nothing, and CLOSE Discord when the countdown ends. Fail-open on network error (checkHwidBan).

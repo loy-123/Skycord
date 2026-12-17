@@ -1881,10 +1881,11 @@ window.Skycord.definePlugin({
             unfiledSection.appendChild(frag);
         }
 
+        const boundScrollPagers = new WeakSet();
         function ensureScrollPaging(scroller) {
-            if (!scroller || scroller.__bdf_scroll_paging) return;
-            scroller.__bdf_scroll_paging = true;
-            scroller.addEventListener("scroll", () => {
+            if (!scroller || boundScrollPagers.has(scroller)) return;
+            boundScrollPagers.add(scroller);
+            api.on(scroller, "scroll", () => {
                 if (!running || unfiledLimit >= lastUnfiledIds.length) return;
                 if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 450) {
                     appendMoreUnfiled(40);

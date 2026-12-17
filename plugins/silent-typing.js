@@ -26,7 +26,19 @@ window.Skycord.definePlugin({
             return orig.call(this, method, url, ...rest);
         });
         api.patch(XMLHttpRequest.prototype, "send", orig => function (...a) {
-            if (this.__fcTyping) return;
+            if (this.__fcTyping) {
+                const xhr = this;
+                const def = (k, v) => { try { Object.defineProperty(xhr, k, { configurable: true, get: () => v }); } catch { } };
+                def("readyState", 4); def("status", 204); def("statusText", "No Content");
+                def("responseText", ""); def("response", "");
+                try { xhr.getAllResponseHeaders = () => ""; xhr.getResponseHeader = () => null; } catch { }
+                setTimeout(() => {
+                    for (const ev of ["readystatechange", "load", "loadend"]) {
+                        try { xhr.dispatchEvent(new ProgressEvent(ev)); } catch { }
+                    }
+                }, 0);
+                return;
+            }
             return orig.apply(this, a);
         });
     }

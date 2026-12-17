@@ -10,7 +10,6 @@ window.Skycord.definePlugin({
     webpack: false,
 
     start(api) {
-        const MSG = /\/channels\/\d+\/messages(?:\/\d+)?(?:[?#]|$)/;
         const GLOBAL = [/^utm_/i, /^(fbclid|gclid|gclsrc|dclid|msclkid|yclid|twclid|ttclid|li_fat_id|wbraid|gbraid|mc_cid|mc_eid|_hsenc|_hsmi|__hssc|__hstc|__hsfp|hsCtaTracking|oly_anon_id|oly_enc_id|vero_id|mkt_tok|igshid|igsh|ref_src|ref_url|spm|scm|trk|trkCampaign|sc_cid|s_cid|cmpid|campaign_id|ad_id|adset_id)$/i];
         const PER_HOST = [
             [/(^|\.)(youtube\.com|youtu\.be|music\.youtube\.com)$/i, /^(si|feature|pp|embeds_referring_euri|source_ve_path)$/i],
@@ -52,41 +51,14 @@ window.Skycord.definePlugin({
                     return cleanUrl(core) + (trail ? trail[0] : "");
                 })).join("");
         };
-        const cleanJson = s => {
-            try {
-                const o = JSON.parse(s);
-                if (!o || typeof o.content !== "string") return s;
-                const c = cleanText(o.content);
-                if (c === o.content) return s;
-                o.content = c;
-                return JSON.stringify(o);
-            } catch { return s; }
-        };
-        const cleanBody = body => {
-            if (typeof body === "string") return cleanJson(body);
-            if (typeof FormData !== "undefined" && body instanceof FormData && typeof body.get("payload_json") === "string") {
-                body.set("payload_json", cleanJson(body.get("payload_json")));
+        api.messages.onSend(msg => {
+            if (!msg || typeof msg.content !== "string") return;
+            const c = cleanText(msg.content);
+            if (c !== msg.content) {
+                msg.content = c;
+                return msg;
             }
-            return body;
-        };
-        const isMsg = (method, url) => (method === "POST" || method === "PATCH") && MSG.test(String(url));
-
-        api.patch(window, "fetch", orig => function (input, init) {
-            try {
-                const method = String((init && init.method) || (input && input.method) || "GET").toUpperCase();
-                const url = typeof input === "string" ? input : (input && input.url) || String(input);
-                if (init && init.body != null && isMsg(method, url)) init = Object.assign({}, init, { body: cleanBody(init.body) });
-            } catch { }
-            return orig.call(this, input, init);
-        });
-        api.patch(XMLHttpRequest.prototype, "open", orig => function (method, url, ...rest) {
-            try { this.__bcClean = isMsg(String(method).toUpperCase(), url); } catch { }
-            return orig.call(this, method, url, ...rest);
-        });
-        api.patch(XMLHttpRequest.prototype, "send", orig => function (body) {
-            if (this.__bcClean) { try { body = cleanBody(body); } catch { } }
-            return orig.call(this, body);
-        });
+        }, 5);
 
         this.__count = () => cleaned;
         window.Skycord.clearUrl = cleanText;

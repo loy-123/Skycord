@@ -1239,6 +1239,7 @@ window.Skycord.definePlugin({
             };
 
             customTa.onchange = () => SETTINGS.set("customSlang", customTa.value);
+            customTa.onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
 
             const runTest = async () => {
                 const val = testIn.value.trim();
@@ -1250,7 +1251,10 @@ window.Skycord.definePlugin({
                 reposition();
             };
             testBtn.onclick = runTest;
-            testIn.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); runTest(); } };
+            testIn.onkeydown = e => {
+                if (e.key !== "Escape") e.stopPropagation();
+                if (e.key === "Enter") { e.preventDefault(); runTest(); }
+            };
         }
 
         function ensureChatButton() {

@@ -3,7 +3,6 @@
 // via Skycord's shared server registry so all Skycord users see your profile changes and rank everywhere.
 let refreshCustomProfile = null;
 let bcpCreateEditor = null;
-let bcpBridgeBound = false;
 const bcpSavePending = new Map();
 const bcpCheckPending = new Map();
 
@@ -462,20 +461,17 @@ window.Skycord.definePlugin({
             return null;
         };
 
-        // ---------- IPC worker bridge ----------
-        if (!bcpBridgeBound) {
-            bcpBridgeBound = true;
-            window.addEventListener("skycord-profile-save-res", e => {
-                const d = e.detail || {};
-                const fn = d.reqId && bcpSavePending.get(d.reqId);
-                if (fn) { bcpSavePending.delete(d.reqId); fn(d); }
-            });
-            window.addEventListener("skycord-handle-check-res", e => {
-                const d = e.detail || {};
-                const fn = d.reqId && bcpCheckPending.get(d.reqId);
-                if (fn) { bcpCheckPending.delete(d.reqId); fn(d); }
-            });
-        }
+        // ---------- IPC worker bridge (registered via api.on so hot-reloads never leak listeners) ----------
+        api.on(window, "skycord-profile-save-res", e => {
+            const d = e.detail || {};
+            const fn = d.reqId && bcpSavePending.get(d.reqId);
+            if (fn) { bcpSavePending.delete(d.reqId); fn(d); }
+        });
+        api.on(window, "skycord-handle-check-res", e => {
+            const d = e.detail || {};
+            const fn = d.reqId && bcpCheckPending.get(d.reqId);
+            if (fn) { bcpCheckPending.delete(d.reqId); fn(d); }
+        });
 
         const saveRemoteProfile = (handle, badges, extras = {}) => new Promise(resolve => {
             const uid = myId();
@@ -2187,21 +2183,22 @@ window.Skycord.definePlugin({
 
             // Sync hint if the user types a claimed Skycord handle inside Discord's native Add Friend box
             const nativeIn = afWrap.querySelector("input");
-            if (nativeIn && !nativeIn.__bcpAfBound) {
-                nativeIn.__bcpAfBound = true;
+            if (nativeIn && !boundNativeInputs.has(nativeIn)) {
+                boundNativeInputs.add(nativeIn);
                 let lastAuto = "";
-                nativeIn.addEventListener("input", () => {
+                api.on(nativeIn, "input", () => {
+                    const curIn = afWrap.querySelector(".bcp-af-card input") || inEl;
                     const clean = nativeIn.value.trim().replace(/^@+/, "");
                     if (!clean) {
-                        if (inEl.value === lastAuto) { inEl.value = ""; setSt("", ""); }
+                        if (curIn.value === lastAuto) { curIn.value = ""; setSt("", ""); }
                         lastAuto = "";
                         return;
                     }
                     const owner = findLocalOwner(clean, null);
-                    if (owner && (!inEl.value.trim() || inEl.value === lastAuto)) {
+                    if (owner && (!curIn.value.trim() || curIn.value === lastAuto)) {
                         lastAuto = clean;
-                        inEl.value = clean;
-                        inEl.dispatchEvent(new Event("input"));
+                        curIn.value = clean;
+                        curIn.dispatchEvent(new Event("input"));
                     }
                 });
             }
@@ -2222,6 +2219,7 @@ window.Skycord.definePlugin({
             return null;
         };
 
+        const boundNativeInputs = new WeakSet();
         let hadChatNameEdits = false;
         const scan = () => {
             if (document.hidden) return;
@@ -2229,7 +2227,7 @@ window.Skycord.definePlugin({
             const replaceChat = api.settings.get("replaceChatNames", true) !== false;
             const profKeys = Object.keys(profiles);
 
-            if (profKeys.length) {
+            if (profKeys.length || hadChatNameEdits) {
                 const profs = [...document.querySelectorAll(PROF_SEL)];
                 const innerProfs = profs.length > 1 ? profs.filter(p => !profs.some(o => o !== p && p.contains(o))) : profs;
                 for (const prof of innerProfs) {

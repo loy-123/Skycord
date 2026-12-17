@@ -25,13 +25,24 @@ window.Skycord.definePlugin({
             try { const a = new (window.AudioContext || window.webkitAudioContext)(); const o = a.createOscillator(), g = a.createGain(); o.connect(g); g.connect(a.destination); o.type = "sine"; o.frequency.value = 880; g.gain.setValueAtTime(0.0001, a.currentTime); g.gain.exponentialRampToValueAtTime(0.2, a.currentTime + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + 0.5); o.start(); o.stop(a.currentTime + 0.5); setTimeout(() => a.close().catch(() => { }), 800); } catch { }
             if (this.__draw) this.__draw();
         };
+        const MAX_TIMEOUT = 2147483647;
         const arm = r => {
+            if (timers.has(r.id)) { clearTimeout(timers.get(r.id)); timers.delete(r.id); }
             const delay = r.at - Date.now();
             if (delay <= 0) return fire(r);
-            timers.set(r.id, setTimeout(() => fire(r), Math.min(delay, 2 ** 31 - 1)));
+            if (delay > MAX_TIMEOUT) {
+                timers.set(r.id, setTimeout(() => arm(r), MAX_TIMEOUT));
+            } else {
+                timers.set(r.id, setTimeout(() => fire(r), delay));
+            }
+        };
+        const cancelReminder = id => {
+            if (timers.has(id)) { clearTimeout(timers.get(id)); timers.delete(id); }
+            saveList(list().filter(x => x.id !== id));
+            if (this.__draw) this.__draw();
         };
         for (const r of list()) arm(r);
-        api.cleanup(() => { for (const t of timers.values()) clearTimeout(t); timers.clear(); this.__draw = null; });
+        api.cleanup(() => { for (const t of timers.values()) clearTimeout(t); timers.clear(); this.__draw = null; this.__cancel = null; });
 
         const addReminder = (ms, text) => {
             const r = { id: Date.now() + "-" + Math.random().toString(36).slice(2, 6), at: Date.now() + ms, text: text.slice(0, 200) };
@@ -41,6 +52,7 @@ window.Skycord.definePlugin({
             if (this.__draw) this.__draw();
         };
         this.__add = addReminder;
+        this.__cancel = cancelReminder;
 
         api.messages.onSend(msg => {
             if (typeof msg.content !== "string") return;
@@ -78,7 +90,7 @@ window.Skycord.definePlugin({
                         h("b", { style: "color:var(--ig-accent,#9dbfea)" }, Math.ceil(left / 60000) + "m"),
                         h("span", { style: "flex:1;min-width:0" }, r.text));
                     const del = h("button", { type: "button", class: "fc-btn sec", style: "height:24px;padding:0 9px;font-size:11px" }, "Cancel");
-                    del.addEventListener("click", () => { api.settings.set("list", list().filter(x => x.id !== r.id)); draw(); });
+                    del.addEventListener("click", () => { if (this.__cancel) this.__cancel(r.id); else { api.settings.set("list", list().filter(x => x.id !== r.id)); draw(); } });
                     row.append(del);
                     return row;
                 })) : api.ui.note("No active reminders. Set one above, or type “;remind 10m text” in any chat."));

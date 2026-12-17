@@ -112,23 +112,41 @@ function restartDiscord() {
     }, 2000);
 }
 
+const iconCache = { srcMtime: -1, buf: null, seen: new Map() };
 function checkDiscordIcon() {
     const srcIco = path.join(skycordDir, "assets", "skycord.ico");
     if (!fs.existsSync(srcIco) || !fs.existsSync(discordDir)) return;
-    let buf;
-    try { buf = fs.readFileSync(srcIco); } catch { return; }
+    let srcSt;
+    try { srcSt = fs.statSync(srcIco); } catch { return; }
+    if (iconCache.srcMtime !== srcSt.mtimeMs || !iconCache.buf) {
+        try {
+            iconCache.buf = fs.readFileSync(srcIco);
+            iconCache.srcMtime = srcSt.mtimeMs;
+            iconCache.seen.clear();
+        } catch { return; }
+    }
+    const buf = iconCache.buf;
     try {
         const targets = [path.join(discordDir, "app.ico")];
         for (const d of fs.readdirSync(discordDir)) {
             if (/^(app|phoenix)-/i.test(d)) targets.push(path.join(discordDir, d, "app.ico"));
         }
         for (const ico of targets) {
-            if (!fs.existsSync(ico)) continue;
+            let st; try { st = fs.statSync(ico); } catch { continue; }
+            const prev = iconCache.seen.get(ico);
+            if (prev && prev.mtime === st.mtimeMs && prev.size === st.size) continue;
             let cur; try { cur = fs.readFileSync(ico); } catch { continue; }
-            if (cur.equals(buf)) continue;
+            if (cur.equals(buf)) {
+                iconCache.seen.set(ico, { mtime: st.mtimeMs, size: st.size });
+                continue;
+            }
             const bak = ico + ".skycord.bak";
             if (!fs.existsSync(bak)) { try { fs.writeFileSync(bak, cur); } catch { } }
-            try { fs.writeFileSync(ico, buf); } catch { }
+            try {
+                fs.writeFileSync(ico, buf);
+                const ns = fs.statSync(ico);
+                iconCache.seen.set(ico, { mtime: ns.mtimeMs, size: ns.size });
+            } catch { }
         }
     } catch { }
 }
@@ -246,17 +264,43 @@ async function syncFromRepo(force) {
         if (!top) throw new Error("archive had no folder");
 
         // refresh only repo-managed parts; config.json, logs, data\*.json and the user's own themes stay put
-        copyDirInto(path.join(top, "plugins"), pluginsDir);
+        const srcPluginsDir = path.join(top, "plugins");
+        const prevState = readUpdateState();
+        const nextRepoPlugins = fs.existsSync(srcPluginsDir)
+            ? fs.readdirSync(srcPluginsDir).filter(f => /\.js$/i.test(f))
+            : [];
+        if (Array.isArray(prevState.managedPlugins) && nextRepoPlugins.length) {
+            const nextSet = new Set(nextRepoPlugins.map(f => f.toLowerCase()));
+            for (const oldName of prevState.managedPlugins) {
+                if (!nextSet.has(String(oldName).toLowerCase())) {
+                    try {
+                        const victim = path.join(pluginsDir, oldName);
+                        if (fs.existsSync(victim)) {
+                            fs.rmSync(victim, { force: true });
+                            log("[Update] removed retired plugin: " + oldName);
+                        }
+                    } catch { }
+                }
+            }
+        }
+        copyDirInto(srcPluginsDir, pluginsDir);
         copyDirInto(path.join(top, "assets"), path.join(skycordDir, "assets"));
         copyDirInto(path.join(top, "themes"), path.join(skycordDir, "themes"), [".css"]);
         const codeChanges = copyDirInto(path.join(top, "data"), dataDir);
         const codeChanged = codeChanges.some(p => /[\\/](loader|renderer|media|install)\.(js|ps1)$/i.test(p));
-        writeUpdateState({ sha: latest, at: Date.now() });
+        const watcherChanged = codeChanges.some(p => /[\\/]watcher\.js$/i.test(p));
+        writeUpdateState({ sha: latest, at: Date.now(), managedPlugins: nextRepoPlugins });
         log("[Update] updated to " + latest.slice(0, 7) + (codeChanged ? " (core changed)" : " (plugins/assets live)"));
 
         if (codeChanged) {
             checkDiscordPatch();
             if (cfg.restartOnCodeChange !== false && isDiscordRunning()) { log("[Update] restarting Discord to apply core changes"); restartDiscord(); }
+        }
+        if (watcherChanged && process.argv[2] !== "--once") {
+            log("[Update] watcher.js changed - relaunching updated watcher");
+            try { fs.rmSync(pidFile, { force: true }); } catch { }
+            try { spawn(process.execPath, [__filename], { detached: true, stdio: "ignore", windowsHide: true }).unref(); } catch { }
+            setTimeout(() => process.exit(0), 250);
         }
         // plugin-only changes apply live: the loader watches the plugins folder and reloads them.
     } catch (e) {

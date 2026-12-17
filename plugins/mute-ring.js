@@ -28,7 +28,6 @@ window.Skycord.definePlugin({
 
         const isSelfUi = el => !el || !!(
             el.closest("#skycord-panel") ||
-            el.closest("#skycord-panel") ||
             el.closest("#bc-mute-ring-pill") ||
             el.closest("#bsp-card, .bsp-card, [data-bsp]")
         );
@@ -478,11 +477,11 @@ window.Skycord.definePlugin({
         };
 
         const ensureUi = () => {
+            syncFromStores();
             if (!ringingCalls.size && !mountedBtns.size && !hasActiveRingAudio() && !document.querySelector('[class*="incomingCall"]')) {
                 if (pill.style.display !== "none" && pill.style.display !== "") pill.style.display = "none";
                 return;
             }
-            syncFromStores();
             const bars = (ringingCalls.size || document.querySelector('[class*="incomingCall"]')) ? findCallActionBars() : [];
             for (const { row, channelId } of bars) {
                 let btn = row.querySelector('[data-bc-mr="1"]');

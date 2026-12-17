@@ -143,17 +143,24 @@
     // req.m = every module definition (even ones that have not run yet). req.c = only the ones that ran.
     // So we search definitions by source text and load only the few matches.
     const idCache = {};
+    let idCacheModCount = 0;
     function candidateIds(cacheKey, needles) {
-        if (!req) return [];
-        if (idCache[cacheKey]) return idCache[cacheKey];
+        if (!req || !req.m) return [];
+        const list = Array.isArray(needles) ? needles : [needles];
+        const modKeys = Object.keys(req.m);
+        if (modKeys.length !== idCacheModCount) {
+            for (const k of Object.keys(idCache)) if (!idCache[k].length) delete idCache[k];
+            idCacheModCount = modKeys.length;
+        }
+        if (cacheKey in idCache) return idCache[cacheKey];
         const out = [];
-        for (const id of Object.keys(req.m)) {
+        for (const id of modKeys) {
             let s;
             try { s = req.m[id].toString(); } catch { continue; }
-            if (needles.every(n => s.includes(n))) out.push(id);
+            if (list.every(n => s.includes(n))) out.push(id);
         }
         const limited = out.slice(0, 80);
-        if (limited.length) idCache[cacheKey] = limited;
+        idCache[cacheKey] = limited;
         return limited;
     }
 
@@ -174,17 +181,20 @@
     }
 
     function findByProps(needles, ...props) {
-        for (const id of candidateIds("props:" + needles.join("|") + ":" + props.join(","), needles)) {
+        const list = Array.isArray(needles) ? needles : [needles];
+        const wanted = props.length ? props : list;
+        for (const id of candidateIds("props:" + list.join("|") + ":" + wanted.join(","), list)) {
             for (const e of exportsOf(id)) {
                 try {
-                    if (e && (typeof e === "object" || typeof e === "function") && props.every(p => e[p] !== undefined)) return e;
+                    if (e && (typeof e === "object" || typeof e === "function") && wanted.every(p => e[p] !== undefined)) return e;
                 } catch { }
             }
         }
     }
 
     function findByPrototype(needles, name) {
-        for (const id of candidateIds("proto:" + needles.join("|") + ":" + name, needles)) {
+        const list = Array.isArray(needles) ? needles : [needles];
+        for (const id of candidateIds("proto:" + list.join("|") + ":" + name, list)) {
             for (const e of exportsOf(id)) {
                 try {
                     if (typeof e === "function" && e.prototype && typeof e.prototype[name] === "function") return e;
@@ -196,7 +206,8 @@
     // Source-based search with your own test: loads only modules whose source contains all needles,
     // then returns the first export (or direct property of an export) for which pred(obj) is true.
     function findBy(key, needles, pred) {
-        for (const id of candidateIds("by:" + key + ":" + needles.join("|"), needles)) {
+        const list = Array.isArray(needles) ? needles : [needles];
+        for (const id of candidateIds("by:" + key + ":" + list.join("|"), list)) {
             for (const e of exportsOf(id)) {
                 try { if (e && (typeof e === "object" || typeof e === "function") && pred(e)) return e; } catch { }
             }
@@ -312,23 +323,53 @@
         return fluxMain;
     }
 
-    // Override obj[name] and verify it really took effect. Returns an "unpatch" function.
-    // After unpatch the wrapper becomes a pass-through, even if someone else patched on top of it.
+    // Override obj[name] using a single removable dispatch chain per (obj, name) so hot-reloading
+    // plugins cleanly unlinks middle wrappers instead of accumulating permanent pass-through layers.
+    const patchChains = new WeakMap();
     function patch(obj, name, make) {
-        const orig = obj[name];
-        const inner = make(orig);
-        let active = true;
-        const wrapped = function (...args) { return (active ? inner : orig).apply(this, args); };
-        try { obj[name] = wrapped; } catch { }
-        if (obj[name] !== wrapped) {
-            Object.defineProperty(obj, name, { value: wrapped, writable: true, configurable: true });
+        let byName = patchChains.get(obj);
+        if (!byName) { byName = new Map(); patchChains.set(obj, byName); }
+        let state = byName.get(name);
+        if (!state || obj[name] !== state.dispatcher) {
+            const orig = obj[name];
+            state = { orig, entries: [], dispatcher: null };
+            const dispatcher = function (...args) {
+                for (let i = state.entries.length - 1; i >= 0; i--) {
+                    const e = state.entries[i];
+                    if (e.active) return e.fn.apply(this, args);
+                }
+                return state.orig.apply(this, args);
+            };
+            state.dispatcher = dispatcher;
+            try { obj[name] = dispatcher; } catch { }
+            if (obj[name] !== dispatcher) {
+                Object.defineProperty(obj, name, { value: dispatcher, writable: true, configurable: true });
+            }
+            if (obj[name] !== dispatcher) throw new Error("could not override " + name);
+            byName.set(name, state);
         }
-        if (obj[name] !== wrapped) throw new Error("could not override " + name);
+        const entry = { active: true, fn: null };
+        const next = function (...args) {
+            const idx = state.entries.indexOf(entry);
+            for (let i = idx - 1; i >= 0; i--) {
+                const e = state.entries[i];
+                if (e.active) return e.fn.apply(this, args);
+            }
+            return state.orig.apply(this, args);
+        };
+        entry.fn = make(next);
+        state.entries.push(entry);
         return () => {
-            active = false;
-            try { if (obj[name] === wrapped) obj[name] = orig; } catch { }
-            if (obj[name] === wrapped) {
-                try { Object.defineProperty(obj, name, { value: orig, writable: true, configurable: true }); } catch { }
+            if (!entry.active) return;
+            entry.active = false;
+            const idx = state.entries.indexOf(entry);
+            if (idx >= 0) state.entries.splice(idx, 1);
+            if (!state.entries.length) {
+                byName.delete(name);
+                try { if (obj[name] === state.dispatcher) obj[name] = state.orig; } catch { }
+                if (obj[name] === state.dispatcher) {
+                    try { Object.defineProperty(obj, name, { value: state.orig, writable: true, configurable: true }); } catch { }
+                }
             }
         };
     }
@@ -681,7 +722,7 @@
     // Before, about ten plugins each watched the whole page; now one observer collects changes and
     // runs every watcher once per animation frame (or at most every `throttle` ms).
     const domWatchers = new Set();
-    let domQueued = false, domMO = null, domFlushes = 0, deferredFlushTimer = 0;
+    let domQueued = false, domMO = null, domFlushes = 0, deferredFlushTimer = 0, domCursor = 0;
     function scheduleDeferredFlush(waitMs) {
         if (deferredFlushTimer) return;
         deferredFlushTimer = setTimeout(() => {
@@ -695,11 +736,19 @@
     function domFlush() {
         domQueued = false;
         domFlushes++;
+        const list = [...domWatchers];
+        const n = list.length;
+        if (!n) return;
         const start = performance.now();
         let minWait = Infinity;
-        for (const w of [...domWatchers]) {
+        let startIdx = domCursor % n;
+        let idx = startIdx;
+        for (let step = 0; step < n; step++) {
+            idx = (startIdx + step) % n;
+            const w = list[idx];
             const now = performance.now();
-            if (now - start > 4) {
+            if (step > 0 && now - start > 4) {
+                domCursor = idx;
                 minWait = Math.min(minWait, 35);
                 break;
             }
@@ -709,6 +758,7 @@
                 continue;
             }
             runWatcher(w);
+            domCursor = (idx + 1) % n;
         }
         if (minWait < Infinity) scheduleDeferredFlush(minWait);
     }
@@ -851,20 +901,23 @@
             const ctx = this.__bcSend;
             if (!ctx || !sendHooks.length || body == null) return xs.call(this, body);
             const xhr = this;
-            if (ctx.after.length) {
+            const attachAfter = () => {
+                if (!ctx.after.length) return;
                 xhr.addEventListener("load", () => {
                     if (xhr.status < 200 || xhr.status >= 300) return;
                     try { runAfter(ctx, xhr.responseType === "json" ? xhr.response : xhr.responseText); } catch { }
                 });
-            }
+            };
             let r;
             try { r = runSendHooks(body, ctx); } catch { return xs.call(xhr, body); }
             if (r && typeof r.then === "function") {
                 r.then(b => {
-                    if (b === false) failXhr(xhr); else xs.call(xhr, b);
+                    if (b === false) failXhr(xhr);
+                    else { attachAfter(); xs.call(xhr, b); }
                 }, () => xs.call(xhr, body));
             } else {
-                if (r === false) failXhr(xhr); else xs.call(xhr, r);
+                if (r === false) failXhr(xhr);
+                else { attachAfter(); xs.call(xhr, r); }
             }
         };
         log("message send hook installed");
@@ -1831,10 +1884,10 @@
         return win;
     }
 
-    // gentle falling snow across the panel or the full Discord window (capped ~30fps, pauses when hidden)
+    // gentle falling snow across the panel or the full Discord window (capped ~30fps, pauses when hidden, throttles when unfocused)
     function startSnow(canvas, opts) {
         const o = opts || {};
-        const maxDpr = o.maxDpr || 1.5;
+        const maxDpr = o.maxDpr || (o.fullViewport ? 1 : 1.25);
         const alphaMin = o.alphaMin != null ? o.alphaMin : 0.14;
         const alphaSpan = o.alphaSpan != null ? o.alphaSpan : 0.30;
         const pauseWhenPanel = !!o.pauseWhenPanel;
@@ -1861,7 +1914,7 @@
         });
         const bucketColors = buckets.map((_, idx) => "rgba(235,245,255," + (alphaMin + (idx / 2) * alphaSpan).toFixed(2) + ")");
         let last = performance.now(), raf = 0, sleepTimer = 0, stopped = false, resizeTimer = 0;
-        let cw = 0, ch = 0, cdpr = 1, ro = null;
+        let cw = 0, ch = 0, cdpr = 1, ro = null, focused = document.hasFocus ? document.hasFocus() : true;
         const ctx = canvas.getContext("2d", { alpha: true });
         const syncBounds = () => {
             if (stopped || !canvas.isConnected) return;
@@ -1910,6 +1963,16 @@
             }
             for (const f of crystals) drawCrystal(f.x * cw, f.y * ch, f.r, f.rot, f.a * 0.9);
         };
+        const wake = () => {
+            if (stopped || !canvas.isConnected || document.hidden || !motionOK()) return;
+            if (!raf && !sleepTimer) {
+                last = performance.now();
+                raf = requestAnimationFrame(frame);
+            }
+        };
+        const onVis = () => { if (!document.hidden) wake(); };
+        const onFocus = () => { focused = true; wake(); };
+        const onBlur = () => { focused = false; };
         const onResize = () => {
             clearTimeout(resizeTimer);
             resizeTimer = setTimeout(motionOK() ? syncBounds : renderStatic, 150);
@@ -1921,23 +1984,31 @@
             }
         } catch { }
         window.addEventListener("resize", onResize, { passive: true });
+        document.addEventListener("visibilitychange", onVis);
+        window.addEventListener("focus", onFocus, { passive: true });
+        window.addEventListener("blur", onBlur, { passive: true });
         canvas.__stopSnow = () => {
             stopped = true;
             if (raf) { cancelAnimationFrame(raf); raf = 0; }
             if (sleepTimer) { clearTimeout(sleepTimer); sleepTimer = 0; }
             clearTimeout(resizeTimer);
             window.removeEventListener("resize", onResize);
+            document.removeEventListener("visibilitychange", onVis);
+            window.removeEventListener("focus", onFocus);
+            window.removeEventListener("blur", onBlur);
             if (ro) { try { ro.disconnect(); } catch { } ro = null; }
         };
         const frame = now => {
             raf = 0;
             if (stopped || !canvas.isConnected) { canvas.__stopSnow(); return; }
-            if (document.hidden || (pauseWhenPanel && panel && panel.isConnected)) {
+            if (document.hidden) { last = now; return; }
+            if (pauseWhenPanel && panel && panel.isConnected) {
                 last = now;
-                sleepTimer = setTimeout(() => { sleepTimer = 0; if (!stopped && canvas.isConnected) { last = performance.now(); raf = requestAnimationFrame(frame); } }, 250);
+                sleepTimer = setTimeout(() => { sleepTimer = 0; wake(); }, 400);
                 return;
             }
-            if (now - last < (o.frameMs || 33)) { raf = requestAnimationFrame(frame); return; }
+            const stepMs = focused ? (o.frameMs || 33) : Math.max(o.frameMs || 33, 85);
+            if (now - last < stepMs) { raf = requestAnimationFrame(frame); return; }
             const dt = Math.min(0.06, (now - last) / 1000); last = now;
             if (!cw || !ch) syncBounds();
             if (cw && ch) {
@@ -2007,14 +2078,18 @@
         }
         const clyde = titleBox.querySelector('svg:not([data-bc-cloud])');
         if (!clyde) { if (cur) cur.remove(); return; }
-        const homeSvg = document.querySelector('[data-list-item-id="guildsnav___home"] svg:not(#bc-home-santa-hat)');
-        const homePath = homeSvg && homeSvg.querySelector("path");
-        const homeHead = homePath ? (homePath.getAttribute("d") || "").slice(0, 12) : "";
-        const txt = (titleBox.textContent || "").trim();
-        const svgHtml = clyde.innerHTML || "";
-        const isClyde = /^(Direct Messages|Wiadomości prywatne|Discord)$/i.test(txt)
-            || (homeHead && svgHtml.includes(homeHead))
-            || /(M19\.73|M20\.66|M22\.2|M23\.02|M18\.9|M21\.1|M14\.8)/i.test(svgHtml);
+        let isClyde = clyde.__bcIsClyde;
+        if (isClyde === undefined) {
+            const homeSvg = document.querySelector('[data-list-item-id="guildsnav___home"] svg:not(#bc-home-santa-hat)');
+            const homePath = homeSvg && homeSvg.querySelector("path");
+            const homeHead = homePath ? (homePath.getAttribute("d") || "").slice(0, 12) : "";
+            const txt = (titleBox.textContent || "").trim();
+            const svgHtml = clyde.innerHTML || "";
+            isClyde = /^(Direct Messages|Wiadomości prywatne|Discord)$/i.test(txt)
+                || (homeHead && svgHtml.includes(homeHead))
+                || /(M19\.73|M20\.66|M22\.2|M23\.02|M18\.9|M21\.1|M14\.8)/i.test(svgHtml);
+            clyde.__bcIsClyde = !!isClyde;
+        }
         if (!isClyde) {
             if (clyde.style.display === "none") clyde.style.display = "";
             if (cur) cur.remove();
@@ -3975,17 +4050,13 @@
         try { if (panel && !panel.isConnected) { panelHost().append(panel); markTabs(); positionPanel(true); } } catch { }
     }
 
-    let tabTimer = null;
-    new MutationObserver(() => {
-        if (tabTimer || document.hidden) return;
-        tabTimer = setTimeout(() => { tabTimer = null; tick(); }, 850);
-    }).observe(document.documentElement, { childList: true, subtree: true });
+    try { addDomWatcher(tick, { throttle: 850 }, "core-ui"); } catch { }
 
     // clicking another settings entry, pressing Esc, or resizing
     document.addEventListener("click", e => {
         if (!panel) return;
         const t = e.target;
-        if (!t || !t.closest || t.closest("#skycord-panel") || t.closest("#skycord-panel") || t.closest("[data-skycord-tab]") || t.closest("#bc-topbar-plugins-btn")) return;
+        if (!t || !t.closest || t.closest("#skycord-panel") || t.closest("[data-skycord-tab]") || t.closest("#bc-topbar-plugins-btn")) return;
         if (t.closest('[role="tab"]') || (panelLeft > 0 && sidebarEl && sidebarEl.contains(t)) || (panelLeft === 0 && t.closest('[aria-label*="Settings" i], [aria-label*="Ustawienia" i]'))) closePanel();
     }, true);
     document.addEventListener("keydown", e => {
@@ -4187,17 +4258,21 @@
             if (el[prop] === uid && el.__bcChecked && (!el.__bcBadge || el.__bcBadge.isConnected)) return;
             el[prop] = uid;
             el.__bcChecked = true;
+            const b = buildBadge(uid, r, bee);
+            let inside = false;
+            if (b && allowInsideBlock) {
+                try {
+                    const disp = getComputedStyle(el).display;
+                    const pDisp = el.parentElement ? getComputedStyle(el.parentElement).display : "";
+                    inside = disp === "block" && pDisp !== "flex" && pDisp !== "inline-flex";
+                } catch { }
+            }
             if (el.__bcBadge && el.__bcBadge.parentNode) el.__bcBadge.remove();
             el.__bcBadge = null;
-            const b = buildBadge(uid, r, bee);
             if (!b) return;
             el.__bcBadge = b;
             try {
-                if (allowInsideBlock) {
-                    const disp = getComputedStyle(el).display;
-                    const pDisp = el.parentElement ? getComputedStyle(el.parentElement).display : "";
-                    if (disp === "block" && pDisp !== "flex" && pDisp !== "inline-flex") { el.append(b); return; }
-                }
+                if (inside) { el.append(b); return; }
                 el.insertAdjacentElement("afterend", b);
             } catch { }
         };
@@ -4205,6 +4280,10 @@
             if (document.hidden) return;
             const r = reg(); const bee = skycordUsers();
             for (const el of document.querySelectorAll('[id^="chat-messages-"] [class*="username_"]')) {
+                const row = el.closest && el.closest('[id^="chat-messages-"]');
+                const rowId = row ? row.id : "";
+                if (el.__bcChecked && el.__bcRowId === rowId && (!el.__bcBadge || el.__bcBadge.isConnected)) continue;
+                el.__bcRowId = rowId;
                 attachBadge(el, authorId(el), r, bee, "__bcAuthor", false);
             }
             const profs = [...document.querySelectorAll(PROF_SEL)];
@@ -4212,6 +4291,9 @@
             for (const prof of innerProfs) {
                 const nameEl = prof.querySelector('[class*="userText_"] [class*="nickname_"], [class*="nicknameIcons_"] [class*="nickname_"], [class*="nicknameIcons_"] > span, [class*="nicknameIcons_"] > h1, [class*="nicknameIcons_"] > h2, [class*="nickname_"], [class*="displayName_"], [class*="userTagUsername_"]');
                 if (!nameEl) continue;
+                const profKey = (nameEl.textContent || "").trim();
+                if (nameEl.__bcChecked && nameEl.__bcProfKey === profKey && (!nameEl.__bcBadge || nameEl.__bcBadge.isConnected)) continue;
+                nameEl.__bcProfKey = profKey;
                 const uid = profileUserId(nameEl) || profileUserId(prof);
                 attachBadge(nameEl, uid, r, bee, "__bcProfileUid", true);
             }
@@ -4222,6 +4304,8 @@
                 for (const el of document.querySelectorAll('[class*="username_"], [class*="nickname_"], [class*="displayName_"], [class*="userTagUsername_"]')) {
                     el.__bcAuthor = undefined;
                     el.__bcProfileUid = undefined;
+                    el.__bcRowId = undefined;
+                    el.__bcProfKey = undefined;
                     el.__bcChecked = false;
                 }
                 scan();
@@ -4574,6 +4658,7 @@
                             if (prevOpt !== i) {
                                 if (p.opts[prevOpt]) p.opts[prevOpt].n = Math.max(0, (p.opts[prevOpt].n || 0) - 1);
                                 o.n = (o.n || 0) + 1;
+                                LSset("bc_vote_resets_" + p.id, String(Math.min(MAX_POLL_RESETS, resetsUsed + 1)));
                             }
                             LSset("bc_vote_prev_" + p.id, "");
                         } else {
@@ -4629,7 +4714,6 @@
                 rst.textContent = "Zmień wybór (" + resetsLeft + "/" + MAX_POLL_RESETS + ")";
                 rst.onclick = () => {
                     if (chosenOpt !== null) LSset("bc_vote_prev_" + p.id, String(chosenOpt));
-                    LSset("bc_vote_resets_" + p.id, String(resetsUsed + 1));
                     LSset("bc_voted_" + p.id, "0");
                     LSset("bc_vote_opt_" + p.id, "");
                     renderAll(lastState);

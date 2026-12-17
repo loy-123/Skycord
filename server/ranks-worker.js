@@ -113,15 +113,23 @@ export default {
     async fetch(req, env) {
         if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
         const url = new URL(req.url);
-        const reg = await load(env);
+        let _reg = null;
+        const getReg = () => _reg || (_reg = load(env));
 
         // ---- public reads ----
         if (req.method === "GET" && url.pathname === "/ranks") {
             // also return the set of active Skycord users (self-registered via /seen, auto-expiring)
             // plus client-sided custom profiles (unique handles + badges)
-            let skycord = [];
-            try { const l = await env.RANKS.list({ prefix: "p:" }); skycord = (l.keys || []).map(k => k.name.slice(2)); } catch { }
-            const customProfiles = await loadCustomProfiles(env);
+            const [reg, customProfiles] = await Promise.all([getReg(), loadCustomProfiles(env)]);
+            const skycord = [];
+            try {
+                let c, pages = 0;
+                do {
+                    const l = await env.RANKS.list({ prefix: "p:", cursor: c });
+                    for (const k of (l.keys || [])) skycord.push(k.name.slice(2));
+                    c = l.list_complete ? null : l.cursor;
+                } while (c && ++pages < 20);
+            } catch { }
             return json(Object.assign({}, reg, { skycord, beecord: skycord, customProfiles }));
         }
         if (req.method === "GET" && url.pathname === "/handle/check") {
@@ -135,6 +143,7 @@ export default {
             return json({ handle: raw, normalized: raw.toLowerCase(), valid: true, available, owner: owner || null, discordTag: (prof && prof.discordTag) || null });
         }
         if (req.method === "GET" && url.pathname === "/uid/check") {
+            const reg = await getReg();
             const uid = (url.searchParams.get("uid") || "").trim();
             return json({ uid, available: !!uid && !uidTaken(reg, uid, null) });
         }
@@ -182,11 +191,20 @@ export default {
             if (body.avatar) prof.avatar = String(body.avatar).slice(0, 64);
             if (Object.keys(prof).length) { try { await env.RANKS.put("u:" + id, JSON.stringify(prof)); } catch { } }
             // optional HWID (hashed on the client): map userId<->hwid so the owner can ban a user's device.
+            // Never allow overwriting an already-banned HWID mapping for this userId (prevents poisoning/evasion).
             const hwid = String(body.hwid || "").toLowerCase();
             if (/^[a-f0-9]{16,64}$/.test(hwid)) {
-                try { await env.RANKS.put("hw:" + id, hwid); } catch { }
-                try { await env.RANKS.put("hu:" + hwid, id); } catch { }
-                let banned = false; try { banned = (await env.RANKS.get("ban:" + hwid)) !== null; } catch { }
+                let existingHw = null, existingBanned = false;
+                try { existingHw = await env.RANKS.get("hw:" + id); } catch { }
+                if (existingHw && existingHw !== hwid) {
+                    try { existingBanned = (await env.RANKS.get("ban:" + existingHw)) !== null; } catch { }
+                }
+                if (!existingBanned) {
+                    try { await env.RANKS.put("hw:" + id, hwid); } catch { }
+                    try { await env.RANKS.put("hu:" + hwid, id); } catch { }
+                }
+                let banned = existingBanned;
+                if (!banned) { try { banned = (await env.RANKS.get("ban:" + hwid)) !== null; } catch { } }
                 return json({ ok: true, banned });
             }
             return json({ ok: true });
@@ -211,7 +229,7 @@ export default {
                 if (poll.open) { poll.open = false; try { await env.RANKS.put("poll", JSON.stringify(poll)); } catch { } }
                 return json({ error: "closed" }, 409);
             }
-            if (!(opt >= 0 && opt < poll.opts.length)) return json({ error: "bad option" }, 400);
+            if (!Number.isInteger(opt) || opt < 0 || opt >= poll.opts.length) return json({ error: "bad option" }, 400);
             if (!poll.votes || typeof poll.votes !== "object") poll.votes = {};
             const entry = poll.votes[uid];
             let prevOpt = null, changes = 0;
@@ -343,6 +361,7 @@ export default {
             }
 
             if (url.pathname === "/assign") {
+                const reg = await getReg();
                 const userId = String(body.userId || "").trim();
                 if (!/^\d{15,22}$/.test(userId)) return json({ error: "invalid userId" }, 400);
                 const rank = String(body.rank || "member");
@@ -354,6 +373,7 @@ export default {
                 return json({ ok: true, userId, entry: reg.users[userId] });
             }
             if (url.pathname === "/remove") {
+                const reg = await getReg();
                 const userId = String(body.userId || "").trim();
                 delete reg.users[userId];
                 await save(env, reg);
@@ -455,6 +475,7 @@ export default {
                 return json({ ok: true, event });
             }
             if (url.pathname === "/rank") {
+                const reg = await getReg();
                 const id = String(body.id || "").trim();
                 if (!id) return json({ error: "missing rank id" }, 400);
                 if (body.delete) delete reg.ranks[id];

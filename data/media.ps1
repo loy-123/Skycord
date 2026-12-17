@@ -114,50 +114,75 @@ public static class BlxVol
         [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
     }
 
+    private static void SafeRelease(object o)
+    {
+        if (o != null) { try { Marshal.FinalReleaseComObject(o); } catch { } }
+    }
+
     // all audio sessions of Spotify.exe on the default playback device
     private static List<ISimpleAudioVolume> FindSpotify()
     {
         List<ISimpleAudioVolume> list = new List<ISimpleAudioVolume>();
-        IMMDeviceEnumerator enumerator = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
-        IMMDevice dev;
-        if (enumerator.GetDefaultAudioEndpoint(0, 1, out dev) != 0 || dev == null) return list;
-        Guid iid = typeof(IAudioSessionManager2).GUID;
-        object o;
-        if (dev.Activate(ref iid, 23, IntPtr.Zero, out o) != 0 || o == null) return list;
-        IAudioSessionManager2 mgr = (IAudioSessionManager2)o;
-        IAudioSessionEnumerator se;
-        if (mgr.GetSessionEnumerator(out se) != 0 || se == null) return list;
-        int n;
-        se.GetCount(out n);
-        for (int i = 0; i < n; i++)
+        IMMDeviceEnumerator enumerator = null;
+        IMMDevice dev = null;
+        IAudioSessionManager2 mgr = null;
+        IAudioSessionEnumerator se = null;
+        try
         {
-            IAudioSessionControl c;
-            if (se.GetSession(i, out c) != 0 || c == null) continue;
-            try
+            enumerator = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
+            if (enumerator.GetDefaultAudioEndpoint(0, 1, out dev) != 0 || dev == null) return list;
+            Guid iid = typeof(IAudioSessionManager2).GUID;
+            object o;
+            if (dev.Activate(ref iid, 23, IntPtr.Zero, out o) != 0 || o == null) return list;
+            mgr = (IAudioSessionManager2)o;
+            if (mgr.GetSessionEnumerator(out se) != 0 || se == null) return list;
+            int n;
+            se.GetCount(out n);
+            for (int i = 0; i < n; i++)
             {
-                IAudioSessionControl2 c2 = (IAudioSessionControl2)c;
-                uint pid;
-                c2.GetProcessId(out pid);
-                if (pid == 0) continue;
-                string name = Process.GetProcessById((int)pid).ProcessName;
-                if (name.IndexOf("spotify", StringComparison.OrdinalIgnoreCase) < 0) continue;
-                list.Add((ISimpleAudioVolume)c);
+                IAudioSessionControl c;
+                if (se.GetSession(i, out c) != 0 || c == null) continue;
+                bool kept = false;
+                try
+                {
+                    IAudioSessionControl2 c2 = (IAudioSessionControl2)c;
+                    uint pid;
+                    c2.GetProcessId(out pid);
+                    if (pid == 0) continue;
+                    string name;
+                    using (Process proc = Process.GetProcessById((int)pid)) { name = proc.ProcessName; }
+                    if (name.IndexOf("spotify", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    list.Add((ISimpleAudioVolume)c);
+                    kept = true;
+                }
+                catch { }
+                finally { if (!kept) SafeRelease(c); }
             }
-            catch { }
+            return list;
         }
-        return list;
+        finally
+        {
+            SafeRelease(se);
+            SafeRelease(mgr);
+            SafeRelease(dev);
+            SafeRelease(enumerator);
+        }
     }
 
     // { volume 0..1, muted 0|1 } or null when Spotify has no audio session (not playing yet)
     public static float[] State()
     {
         List<ISimpleAudioVolume> v = FindSpotify();
-        if (v.Count == 0) return null;
-        float level;
-        bool mute;
-        v[0].GetMasterVolume(out level);
-        v[0].GetMute(out mute);
-        return new float[] { level, mute ? 1f : 0f };
+        try
+        {
+            if (v.Count == 0) return null;
+            float level;
+            bool mute;
+            v[0].GetMasterVolume(out level);
+            v[0].GetMute(out mute);
+            return new float[] { level, mute ? 1f : 0f };
+        }
+        finally { foreach (ISimpleAudioVolume s in v) SafeRelease(s); }
     }
 
     public static int SetVolume(float level)
@@ -166,21 +191,31 @@ public static class BlxVol
         if (level > 1f) level = 1f;
         Guid g = Guid.Empty;
         int n = 0;
-        foreach (ISimpleAudioVolume s in FindSpotify())
+        List<ISimpleAudioVolume> v = FindSpotify();
+        try
         {
-            s.SetMasterVolume(level, ref g);
-            if (level > 0f) s.SetMute(false, ref g);
-            n++;
+            foreach (ISimpleAudioVolume s in v)
+            {
+                s.SetMasterVolume(level, ref g);
+                if (level > 0f) s.SetMute(false, ref g);
+                n++;
+            }
+            return n;
         }
-        return n;
+        finally { foreach (ISimpleAudioVolume s in v) SafeRelease(s); }
     }
 
     public static int SetMute(bool mute)
     {
         Guid g = Guid.Empty;
         int n = 0;
-        foreach (ISimpleAudioVolume s in FindSpotify()) { s.SetMute(mute, ref g); n++; }
-        return n;
+        List<ISimpleAudioVolume> v = FindSpotify();
+        try
+        {
+            foreach (ISimpleAudioVolume s in v) { s.SetMute(mute, ref g); n++; }
+            return n;
+        }
+        finally { foreach (ISimpleAudioVolume s in v) SafeRelease(s); }
     }
 }
 '@
@@ -230,6 +265,9 @@ $script:artErr = ""
 function Get-Art($props) {
     $script:artErr = ""
     $net = $null
+    $ms = $null
+    $reader = $null
+    $stream = $null
     try {
         if ($null -eq $props) { $script:artErr = "no media properties"; return "" }
         if ($null -eq $props.Thumbnail) { $script:artErr = "Spotify exposes no thumbnail"; return "" }
@@ -265,7 +303,12 @@ function Get-Art($props) {
         if ($bytes.Length -ge 4 -and $bytes[0] -eq 0x89 -and $bytes[1] -eq 0x50) { $mime = "image/png" }
         return ("data:" + $mime + ";base64," + [Convert]::ToBase64String($bytes))
     } catch { $script:artErr = "Get-Art: " + $_.Exception.Message; return "" }
-    finally { try { if ($net) { $net.Dispose() } } catch { } }
+    finally {
+        try { if ($ms) { $ms.Dispose() } } catch { }
+        try { if ($net) { $net.Dispose() } } catch { }
+        try { if ($reader) { $reader.Dispose() } } catch { }
+        try { if ($stream) { $stream.Dispose() } } catch { }
+    }
 }
 
 $script:lastKey = ""
@@ -378,9 +421,12 @@ $lastStatus = [DateTime]::MinValue
 while ($true) {
     $force = $false
     $pendingVol = $null   # dragging the slider writes many volume:N files, only the last one matters
-    foreach ($f in @(Get-ChildItem -Path $CmdDir -Filter 'media-*.cmd' | Sort-Object Name)) {
-        $text = Get-Content -Path $f.FullName -Raw
-        Remove-Item -Path $f.FullName -Force
+    $cmdFiles = @()
+    try { $cmdFiles = [System.IO.Directory]::GetFiles($CmdDir, 'media-*.cmd'); [Array]::Sort($cmdFiles) } catch { }
+    foreach ($fp in $cmdFiles) {
+        $text = $null
+        try { $text = [System.IO.File]::ReadAllText($fp) } catch { }
+        try { [System.IO.File]::Delete($fp) } catch { }
         if ($text) {
             $t = $text.Trim()
             if ($t -match '^volume:(\d{1,3})$') { $pendingVol = [int]$Matches[1] }
@@ -402,8 +448,8 @@ while ($true) {
 
     if ($force -or ((Get-Date) - $lastStatus).TotalMilliseconds -ge 1000) {
         $lastStatus = Get-Date
-        if ($ParentPid -gt 0 -and -not (Get-Process -Id $ParentPid)) { break }   # Discord is gone
+        if ($ParentPid -gt 0 -and -not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { break }   # Discord is gone
         try { Send-Status } catch { Send @{ running = $false; error = "" + $_ } }
     }
-    Start-Sleep -Milliseconds 120
+    Start-Sleep -Milliseconds 200
 }

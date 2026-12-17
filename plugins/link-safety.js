@@ -65,13 +65,13 @@ window.Skycord.definePlugin({
             a[data-bc-link="warn"]{text-decoration:underline wavy #f0b232!important}`);
         const mark = () => {
             if (document.hidden || !api.settings.get("mark", true)) return;
-            for (const a of document.querySelectorAll('li[id^="chat-messages-"] a[href]:not([data-bc-lc]), [class*="embed"] a[href]:not([data-bc-lc])')) {
-                a.setAttribute("data-bc-lc", "1");
+            for (const a of document.querySelectorAll('li[id^="chat-messages-"] a[href], [class*="embed"] a[href]')) {
                 if (a.__bcChecked === a.href) continue;
                 a.__bcChecked = a.href;
+                a.setAttribute("data-bc-lc", "1");
                 const r = check(a);
                 if (r) { a.setAttribute("data-bc-link", r.level); a.title = (r.level === "danger" ? "DANGEROUS: " : "Careful: ") + r.why; }
-                else a.removeAttribute("data-bc-link");
+                else { a.removeAttribute("data-bc-link"); a.removeAttribute("title"); }
             }
         };
         api.dom.observe(mark, { throttle: 800 }); // shared core watcher

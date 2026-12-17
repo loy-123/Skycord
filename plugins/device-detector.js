@@ -44,6 +44,7 @@ window.Skycord.definePlugin({
         const LIST_CTX = '[class*="member_"],[class*="members_"],[data-list-id^="members"],[data-list-id^="private-channels"],[class*="privateChannels"],[class*="userProfile"],[class*="userPopout"]';
         const NOT_CTX = '[class*="message_"],[id^="chat-messages"],[class*="reply_"]';
         const LS_KEY = "skycord_devdet_v2";
+        const LEGACY_LS_KEY = "beecord_devdet_v2";
         const getS = (k, d) => api.settings.get(k, d);
 
         const presence = new Map();   // user id -> { status, cs }
@@ -69,20 +70,23 @@ window.Skycord.definePlugin({
         }
         api.cleanup(() => { if (lsFrame) lsFrame.remove(); });
 
-        const idb = fn => new Promise((res, rej) => {
+        let idbPromise = null;
+        let idbHandle = null;
+        const openIdb = () => idbPromise || (idbPromise = new Promise((res, rej) => {
             try {
                 const r = indexedDB.open("skycord_devdet", 1);
-                r.onupgradeneeded = () => r.result.createObjectStore("kv");
-                r.onerror = () => rej(r.error);
-                r.onsuccess = () => {
-                    try {
-                        const db = r.result, tx = db.transaction("kv", "readwrite"), q = fn(tx.objectStore("kv"));
-                        tx.oncomplete = () => { db.close(); res(q && q.result); };
-                        tx.onerror = tx.onabort = () => { db.close(); rej(tx.error); };
-                    } catch (e) { rej(e); }
-                };
+                r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains("kv")) r.result.createObjectStore("kv"); };
+                r.onerror = () => { idbPromise = null; rej(r.error); };
+                r.onsuccess = () => { idbHandle = r.result; res(idbHandle); };
+            } catch (e) { idbPromise = null; rej(e); }
+        }));
+        const idb = (mode, fn) => openIdb().then(db => new Promise((res, rej) => {
+            try {
+                const tx = db.transaction("kv", mode), q = fn(tx.objectStore("kv"));
+                tx.oncomplete = () => res(q && q.result);
+                tx.onerror = tx.onabort = () => rej(tx.error);
             } catch (e) { rej(e); }
-        });
+        }));
 
         let last = {};   // id -> { d: device, t: time, s: status }
         let storageNote = ls ? "localStorage ok" : "localStorage fallback";
@@ -98,8 +102,32 @@ window.Skycord.definePlugin({
             return n;
         };
 
-        try { if (ls) mergeLast(JSON.parse(ls.getItem(LS_KEY) || "{}")); } catch { }
-        idb(st => st.get("last")).then(v => { if (mergeLast(v)) schedule(); storageNote += ", IndexedDB ok"; }).catch(() => { });
+        try {
+            if (ls) {
+                mergeLast(JSON.parse(ls.getItem(LEGACY_LS_KEY) || "{}"));
+                mergeLast(JSON.parse(ls.getItem(LS_KEY) || "{}"));
+            }
+        } catch { }
+        idb("readonly", st => st.get("last")).then(v => {
+            const added = mergeLast(v);
+            if (added) schedule();
+            storageNote += ", IndexedDB ok";
+            // one-time non-destructive migration from legacy beecord_devdet IndexedDB
+            if (!added && !Object.keys(last).length) {
+                try {
+                    const lr = indexedDB.open("beecord_devdet");
+                    lr.onupgradeneeded = () => { try { lr.transaction.abort(); } catch { } };
+                    lr.onsuccess = () => {
+                        const oldDb = lr.result;
+                        if (!oldDb.objectStoreNames.contains("kv")) { oldDb.close(); return; }
+                        const tx = oldDb.transaction("kv", "readonly");
+                        const q = tx.objectStore("kv").get("last");
+                        tx.oncomplete = () => { oldDb.close(); if (mergeLast(q.result)) { dirty = true; schedule(); } };
+                        tx.onerror = tx.onabort = () => oldDb.close();
+                    };
+                } catch { }
+            }
+        }).catch(() => { });
 
         let dirty = false;
         function remember(id, device, status) {
@@ -120,8 +148,9 @@ window.Skycord.definePlugin({
                 }
                 if (ls) ls.setItem(LS_KEY, JSON.stringify(last));
             } catch { }
-            idb(st => st.put(last, "last")).catch(() => { });
+            idb("readwrite", st => st.put(last, "last")).catch(() => { });
         }
+        api.on(window, "beforeunload", flush);
 
         // ============================ Presence updates & Gateway tap ============================
         function setPres(id, status, cs) {
@@ -194,15 +223,47 @@ window.Skycord.definePlugin({
             schedule();
         }
 
-        api.patch(JSON, "parse", orig => function (...a) {
-            const r = orig.apply(this, a);
-            try {
-                if (r && typeof r === "object" && r.op === 0 && typeof r.t === "string" && r.d && typeof r.d === "object") {
-                    handleGateway(r.t, r.d);
+        // Subscribe to Discord's Flux dispatcher instead of globally monkey-patching JSON.parse
+        let fluxBound = false;
+        const bindFlux = () => {
+            if (fluxBound || !api.flux || !api.flux.get()) return;
+            fluxBound = true;
+            const onPres = ev => {
+                if (!ev) return;
+                if (Array.isArray(ev.updates)) handleGateway("PRESENCE_UPDATES", ev);
+                else if (ev.user || ev.userId) handleGateway("PRESENCE_UPDATE", { user: ev.user || { id: ev.userId }, status: ev.status, client_status: ev.clientStatus || ev.client_status });
+            };
+            api.flux.subscribe("PRESENCE_UPDATE", onPres);
+            api.flux.subscribe("PRESENCE_UPDATES", onPres);
+            api.flux.subscribe("GUILD_CREATE", ev => ev && handleGateway("GUILD_CREATE", ev.guild || ev));
+            api.flux.subscribe("GUILD_MEMBER_LIST_UPDATE", ev => ev && handleGateway("GUILD_MEMBER_LIST_UPDATE", ev));
+            api.flux.subscribe("MESSAGE_CREATE", ev => ev && handleGateway("MESSAGE_CREATE", ev.message || ev));
+            api.flux.subscribe("MESSAGE_UPDATE", ev => ev && handleGateway("MESSAGE_UPDATE", ev.message || ev));
+            api.flux.subscribe("TYPING_START", ev => ev && seen(ev.userId || ev.user_id));
+            api.flux.subscribe("MESSAGE_REACTION_ADD", ev => ev && seen(ev.userId || ev.user_id));
+            api.flux.subscribe("MESSAGE_REACTION_REMOVE", ev => ev && seen(ev.userId || ev.user_id));
+            api.flux.subscribe("VOICE_STATE_UPDATES", ev => {
+                for (const v of (ev && ev.voiceStates) || []) {
+                    if (v && v.userId) {
+                        if (v.channelId) { inVoice.add(String(v.userId)); seen(v.userId); }
+                        else inVoice.delete(String(v.userId));
+                    }
                 }
-            } catch { }
-            return r;
-        });
+                schedule();
+            });
+        };
+        bindFlux();
+        if (!fluxBound) {
+            api.patch(JSON, "parse", orig => function (...a) {
+                const r = orig.apply(this, a);
+                try {
+                    if (r && typeof r === "object" && r.op === 0 && typeof r.t === "string" && r.d && typeof r.d === "object") {
+                        handleGateway(r.t, r.d);
+                    }
+                } catch { }
+                return r;
+            });
+        }
 
         // ============================ Discord PresenceStore via React & Webpack ============================
         const safe = (fn, d) => { try { return fn(); } catch { return d; } };
@@ -710,9 +771,11 @@ window.Skycord.definePlugin({
             const old = Date.now() - REVEAL_MS * 2;
             for (const [id, ts] of activity) if (ts < old) activity.delete(id);
             if (popped.size > 3000) popped.clear();
-            // Full PresenceStore guild sweep only once per minute (Gateway pushes live changes in between)
-            if (sweepTick++ % 6 === 0) sweep();
-            flush();
+            // Full PresenceStore guild sweep + persistent flush once per minute (Flux pushes live changes in between)
+            if (sweepTick++ % 6 === 0) {
+                sweep();
+                flush();
+            }
             schedule();
         }, 10000);
 
@@ -723,6 +786,7 @@ window.Skycord.definePlugin({
             blxDevScan = null;
             clearInterval(iv); clearTimeout(timer); tries.forEach(clearTimeout);
             flush();
+            if (idbHandle) { try { idbHandle.close(); } catch { } idbHandle = null; idbPromise = null; }
             document.querySelectorAll("g[data-blx-dev]").forEach(g => g.remove());
             document.querySelectorAll("rect[data-blx-hide]").forEach(r => r.removeAttribute("data-blx-hide"));
             document.querySelectorAll("svg[data-blx-svg]").forEach(v => v.removeAttribute("data-blx-svg"));

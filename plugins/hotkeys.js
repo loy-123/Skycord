@@ -13,12 +13,12 @@ window.Skycord.definePlugin({
 
     start(api) {
         const callProp = (prop, ...args) => {
-            const m = api.webpack.findByProps(prop);
+            const m = api.webpack.findByProps([prop], prop);
             if (m && typeof m[prop] === "function") { try { m[prop](...args); return true; } catch { } }
             api.toast("That action isn't available right now", "#e8c478", 1700); return false;
         };
         const toggleInvisible = () => {
-            const m = api.webpack.findByProps("updateStatus") || api.webpack.findByProps("setStatus");
+            const m = api.webpack.findByProps(["updateStatus"], "updateStatus") || api.webpack.findByProps(["setStatus"], "setStatus");
             const fn = m && (m.updateStatus || m.setStatus);
             if (!fn) { api.toast("Status control not found", "#e8c478", 1700); return; }
             let cur = null;
@@ -30,7 +30,7 @@ window.Skycord.definePlugin({
             try {
                 const SC = api.stores.get("SelectedChannelStore");
                 const cid = SC && SC.getChannelId && SC.getChannelId();
-                const m = api.webpack.findByProps("ackChannel") || api.webpack.findByProps("ack");
+                const m = api.webpack.findByProps(["ackChannel"], "ackChannel") || api.webpack.findByProps(["ack"], "ack");
                 const fn = m && (m.ackChannel || m.ack);
                 if (cid && fn) { fn.call(m, cid); api.toast("Marked read", "#80d09c", 1100); return; }
             } catch { }

@@ -25,15 +25,18 @@ window.Skycord.definePlugin({
             while (i + 4 < b.length && b[i] === 0xFF) {
                 const mk = b[i + 1], len = u16(b, i + 2);
                 if (mk === 0xDA) break;
-                if (mk === 0xE1 && b[i + 4] === 0x45 && b[i + 5] === 0x78 && b[i + 6] === 0x69 && b[i + 7] === 0x66) {
+                if (mk === 0xE1 && i + 18 <= b.length && b[i + 4] === 0x45 && b[i + 5] === 0x78 && b[i + 6] === 0x69 && b[i + 7] === 0x66) {
+                    const segEnd = Math.min(b.length, i + 2 + len);
                     const t = i + 10, le = b[t] === 0x49;
                     const r16 = o => le ? b[t + o] | (b[t + o + 1] << 8) : (b[t + o] << 8) | b[t + o + 1];
                     const r32 = o => le ? (b[t + o] | (b[t + o + 1] << 8) | (b[t + o + 2] << 16) | (b[t + o + 3] << 24)) >>> 0
                         : ((b[t + o] << 24) | (b[t + o + 1] << 16) | (b[t + o + 2] << 8) | b[t + o + 3]) >>> 0;
-                    const ifd = r32(4), n = r16(ifd);
+                    const ifd = r32(4);
+                    if (ifd < 8 || t + ifd + 2 > segEnd) return 1;
+                    const n = r16(ifd);
                     for (let k = 0; k < n; k++) {
                         const e = ifd + 2 + k * 12;
-                        if (t + e + 10 > i + 2 + len) break;
+                        if (t + e + 12 > segEnd) break;
                         if (r16(e) === 0x0112) return r16(e + 8);
                     }
                     return 1;
@@ -182,7 +185,10 @@ window.Skycord.definePlugin({
             if (ours.has(e) || inPanel(e) || !e.clipboardData || !wanted(e.clipboardData.files)) return;
             e.preventDefault(); e.stopImmediatePropagation();
             const target = e.target;
+            let plainText = "";
+            try { plainText = e.clipboardData.getData("text/plain") || ""; } catch { }
             cleanList([...e.clipboardData.files]).then(dt => {
+                if (plainText) { try { dt.setData("text/plain", plainText); } catch { } }
                 const ev = new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true });
                 ours.add(ev);
                 target.dispatchEvent(ev);
