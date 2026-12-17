@@ -385,7 +385,11 @@
     let pluginsDir = "";
     const lastLogged = {};
 
+    const isRequired = rec => !!(rec && (rec.def.required || rec.id === "custom-profile"));
+    const isSeparateTab = rec => !!(rec && (rec.def.separateTab || rec.id === "custom-profile"));
+    const listedPlugins = () => [...plugins.values()].filter(p => !isSeparateTab(p));
     const isEnabled = rec => {
+        if (isRequired(rec)) return true;
         const v = config.enabled[rec.id];
         return v === undefined ? !!rec.def.enabledByDefault : !!v;
     };
@@ -495,6 +499,10 @@
     }
 
     function setEnabled(rec, value) {
+        if (isRequired(rec) && !value) {
+            toast(rec.name + " is required by Skycord and cannot be disabled", "#e8c478", 2200);
+            return;
+        }
         config.enabled[rec.id] = !!value;
         save();
         if (value) tryStart(rec, true); else stopPlugin(rec);
@@ -561,7 +569,7 @@
             }
             if (patched) { updatePluginSummary(); return; }
         }
-        if (panelView === "plugins" || panelView === "status") refreshPanel();
+        if (panelView === "plugins" || panelView === "status" || panelView === "profile") refreshPanel();
         else updateSidebarCounts();
     }
 
@@ -1643,7 +1651,8 @@
 
     // ---------- celestial-style window: own sidebar + starfield ----------
     const IG_TABS = [
-        ["Mods", "plugins", "Plugins", () => ICON_PLUGINS, () => plugins.size],
+        ["Mods", "plugins", "Plugins", () => ICON_PLUGINS, () => listedPlugins().length],
+        ["Mods", "profile", "Custom Profile", () => ICON_PROFILE, () => ""],
         ["Mods", "themes", "Themes", () => ICON_THEMES, () => themeState.list.length],
         ["Data", "logs", "Logs", () => ICON_LOGS, () => { let n = 0; for (const s of logSources.values()) { try { n += (s.list() || []).length; } catch { } } return n; }],
         ["Others", "status", "Status", () => ICON_STATUS, () => {
@@ -2436,7 +2445,7 @@
 
     function updatePluginSummary() {
         if (!panel || panelView !== "plugins") return;
-        const list = [...plugins.values()];
+        const list = listedPlugins();
         const running = list.filter(p => p.status === "ok").length;
         const sub = panel.querySelector(".fc-top .fc-sub");
         if (sub) sub.textContent = list.length ? list.length + " installed, " + running + " running" : "Nothing installed yet";
@@ -2558,8 +2567,51 @@
         return added.length || updated.length ? { added, updated, now } : null;
     }
 
+    function buildCustomProfile() {
+        const rec = plugins.get("custom-profile");
+        let bodyNodes;
+        if (!rec) {
+            bodyNodes = [
+                h("div", { class: "fc-banner warn" },
+                    h("b", null, "Custom Profile"),
+                    h("span", null, SAFE_MODE
+                        ? "Custom Profile is paused while Safe Mode is active."
+                        : "Custom Profile module is loading or missing from the plugins folder."),
+                    SAFE_MODE
+                        ? btn("Leave safe mode", ICO.refresh, () => log("cmd:safe-mode:off"))
+                        : btn("Rescan", ICO.refresh, () => log("cmd:rescan")))
+            ];
+        } else if (rec.status !== "ok") {
+            bodyNodes = [
+                h("div", { class: "fc-banner info" },
+                    h("b", null, rec.status === "waiting" ? "Loading…" : "Status: " + rec.status),
+                    h("span", null, rec.status === "waiting"
+                        ? "Waiting for Discord modules to finish loading…"
+                        : "Custom Profile encountered an issue while starting."))
+            ];
+        } else {
+            try {
+                const opts = typeof rec.def.options === "function" ? (rec.def.options(rec.api) || []) : [];
+                bodyNodes = opts.length ? opts : [note("Custom Profile options unavailable.")];
+            } catch (e) {
+                bodyNodes = [note("Custom Profile UI error: " + (e && e.message || e))];
+            }
+        }
+
+        const pill = h("span", { class: "fc-status " + (rec && rec.status === "ok" ? "ok" : "wait") },
+            h("i"), rec && rec.status === "ok" ? "Required · Active" : (SAFE_MODE ? "Safe Mode" : "Loading"));
+
+        return h("div", panelAttrs(), closeBtn(),
+            h("div", { class: "fc-wrap" },
+                h("div", { class: "fc-top" },
+                    h("div", { style: "display:flex;align-items:center;gap:10px;flex-wrap:wrap" },
+                        h("h1", null, "Custom Profile"), pill),
+                    h("p", { class: "fc-sub" }, "Built-in Skycord feature — always enabled. Claim a unique @handle, equip Discord badges, avatar decorations, nameplates, profile effects & themes.")),
+                h("div", { style: "margin-top:14px;padding:12px 14px;border-radius:var(--ig-r,6px);background:var(--ig-child,#0f0f0f);border:1px solid var(--ig-child-border,#161616);display:flex;flex-direction:column;gap:10px" }, ...bodyNodes)));
+    }
+
     function buildPanel() {
-        const list = [...plugins.values()].sort((a, b) => a.name.localeCompare(b.name));
+        const list = listedPlugins().sort((a, b) => a.name.localeCompare(b.name));
         const errs = Object.entries(loadErrors);
         const running = list.filter(p => p.status === "ok").length;
         const broken = list.filter(p => isEnabled(p) && p.status !== "ok" && p.status !== "waiting");
@@ -3674,7 +3726,7 @@
 
     function buildViewEl() {
         return panelView === "credits" ? buildCredits() : panelView === "logs" ? buildLogs() : panelView === "themes" ? buildThemes()
-            : panelView === "status" ? buildStatus() : buildPanel();
+            : panelView === "profile" ? buildCustomProfile() : panelView === "status" ? buildStatus() : buildPanel();
     }
 
     function openPanel(left, view) {
@@ -3904,7 +3956,13 @@
             tabOrigClass[view] = link.className;
             return li;
         };
-        ul.append(mk("plugins", "Plugins", ICON_PLUGINS), mk("themes", "Themes", ICON_THEMES), mk("logs", "Logs", ICON_LOGS), mk("credits", "Credits", ICON_CREDITS));
+        ul.append(
+            mk("plugins", "Plugins", ICON_PLUGINS),
+            mk("profile", "Custom Profile", ICON_PROFILE),
+            mk("themes", "Themes", ICON_THEMES),
+            mk("logs", "Logs", ICON_LOGS),
+            mk("credits", "Credits", ICON_CREDITS)
+        );
 
         const logoutSec = sections.find(c => c.querySelector('[class*="destructive"]')) || null;
         sublist.insertBefore(sec, logoutSec);
@@ -3912,6 +3970,7 @@
     }
 
     const ICON_PLUGINS = "M20.5 11H19V7a2 2 0 0 0-2-2h-4V3.5a2.5 2.5 0 0 0-5 0V5H4a2 2 0 0 0-2 2v3.8h1.5a2.7 2.7 0 0 1 0 5.4H2V20a2 2 0 0 0 2 2h3.8v-1.5a2.7 2.7 0 0 1 5.4 0V22H17a2 2 0 0 0 2-2v-4h1.5a2.5 2.5 0 0 0 0-5z";
+    const ICON_PROFILE = "M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z";
     const ICON_THEMES = "M12 3a9 9 0 0 0 0 18c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.42-4.03-8-9-8zm-5.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z";
     const ICON_LOGS = "M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z";
     const ICON_CREDITS = "M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z";
@@ -3984,11 +4043,38 @@
     let sidebarEl = null;
     let sidebarDiag = false;
     function ensureTab() {
-        // Skycord now opens from the plug-in icon next to Inbox instead of Discord Settings
-        if (sidebarEl) sidebarEl = null;
-        if (document.querySelector("[data-skycord-sec], [data-skycord-tab]")) {
-            document.querySelectorAll("[data-skycord-sec], [data-skycord-tab]").forEach(e => e.remove());
+        if (ourTabs.plugins && ourTabs.plugins.isConnected) return;
+        const nav = findNavSections();
+        if (nav) {
+            sidebarEl = nav.container;
+            if (nav.container.querySelector("[data-skycord-tab]")) return;
+            ensureStyle();
+            if (placeNavSection(nav)) { if (!tabLogged) { tabLogged = true; log("settings section added (found via nav-sections)"); } }
+            else if (!sidebarDiag) { sidebarDiag = true; log("diag: settings nav found but no section/item template (sections=" + nav.sections.length + ")"); }
+            return;
         }
+        const found = findByRole() || findByListItemId() || findByLogout();
+        if (!found) {
+            sidebarEl = null;
+            if (panel && panelLeft > 0) closePanel();
+            return;
+        }
+        sidebarEl = found.container;
+        if (found.container.querySelector("[data-skycord-tab]")) return;
+        ensureStyle();
+        document.querySelectorAll("[data-skycord-sec]").forEach(e => e.remove());
+        const parent = found.anchor.parentElement;
+        const ref = found.anchor.nextSibling;
+        ourTabs.plugins = makeTab(found.template, "plugins", "Plugins", ICON_PLUGINS);
+        ourTabs.profile = makeTab(found.template, "profile", "Custom Profile", ICON_PROFILE);
+        ourTabs.themes = makeTab(found.template, "themes", "Themes", ICON_THEMES);
+        ourTabs.logs = makeTab(found.template, "logs", "Logs", ICON_LOGS);
+        ourTabs.credits = makeTab(found.template, "credits", "Credits", ICON_CREDITS);
+        for (const v of ["plugins", "profile", "themes", "logs", "credits"]) tabOrigClass[v] = ourTabs[v].className;
+        for (const el of [makeSeparator(found.container), makeHeader(found.container, "Skycord"), ourTabs.plugins, ourTabs.profile, ourTabs.themes, ourTabs.logs, ourTabs.credits]) {
+            parent.insertBefore(el, ref);
+        }
+        if (!tabLogged) { tabLogged = true; log("settings section added (found via " + found.mode + ")"); }
     }
 
     // ---------- entry points ----------
@@ -4014,8 +4100,8 @@
         }
         if (existing) existing.remove();
         const bar = document.querySelector('[class*="trailing_"], [class*="titleBar_"], [class*="typeWindows_"]');
-        const inbox = (bar && bar.querySelector('[aria-label="Inbox"], [aria-label="Odebrane"], [aria-label*="Inbox" i]'))
-            || document.querySelector('[aria-label="Inbox"], [aria-label="Odebrane"]');
+        const inbox = (bar && bar.querySelector('[aria-label="Inbox"], [aria-label="Odebrane"], [aria-label*="Inbox" i], [class*="recentsIcon"]'))
+            || document.querySelector('[aria-label="Inbox"], [aria-label="Odebrane"], [class*="recentsIcon"]');
         if (!inbox) return;
         let anchor = inbox;
         while (anchor.parentElement && anchor.parentElement.children.length === 1 && anchor.parentElement !== document.body) {
@@ -4087,6 +4173,7 @@
         status: () => Object.fromEntries([...plugins.values()].map(p => [p.id, p.status])),
         enable(id, value = true) { const p = plugins.get(id); if (p) { setEnabled(p, value); refreshPanel(); } return !!p; },
         open: () => openPanel(0, "plugins"),
+        openProfile: () => openPanel(0, "profile"),
         openLogs: (view = "logs") => openPanel(0, view),
         openThemes: () => openPanel(0, "themes"),
         isCancelled: id => cancelledNonces.has(String(id)),
@@ -4115,7 +4202,7 @@
                 if (SAFE_MODE) toast(SAFE_MODE === "crash" ? "Skycord safe mode: Discord didn't start properly 3 times, so plugins and themes are off. Click the plug-in icon > Status"
                     : "Skycord safe mode: plugins and themes are off. Click the plug-in icon > Status", "#e8c478", 9000);
                 else {
-                    toast("Skycord loaded: " + plugins.size + " plugins. Click the plug-in icon next to Inbox");
+                    toast("Skycord loaded: " + plugins.size + " plugins. Open via plug-in icon or Settings > Skycord");
                     // the start counts as good once the plugins ran for 20 s without freezing Discord
                     setTimeout(() => log("cmd:boot-ok"), 20000);
                 }

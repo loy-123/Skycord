@@ -14,6 +14,8 @@ window.Skycord.definePlugin({
     version: "1.3.0",
     category: "Look",
     enabledByDefault: true,
+    required: true,
+    separateTab: true,
     webpack: true,
 
     start(api) {
