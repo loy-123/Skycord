@@ -1615,6 +1615,37 @@
     #skycord-panel .st-kv span{color:var(--ig-feature2)}
     #skycord-panel .st-kv b{font-weight:600;color:#ffffff;text-align:right;word-break:break-all;font-family:var(--ig-mono);font-size:11.5px}
     #skycord-panel .st-kv b.ok{color:var(--ig-success)} #skycord-panel .st-kv b.bad{color:var(--ig-danger)} #skycord-panel .st-kv b.warn{color:var(--ig-caution)}
+
+    /* performance / resource allocator tab */
+    #skycord-panel .sc-perf-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin-bottom:14px}
+    #skycord-panel .sc-perf-stat{padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.032);border:1px solid rgba(255,255,255,.085);
+        display:flex;flex-direction:column;gap:3px;min-width:0}
+    #skycord-panel .sc-perf-stat small{font-size:10.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--ig-secondary)}
+    #skycord-panel .sc-perf-stat b{font:700 18px var(--ig-font);color:#ffffff;letter-spacing:-.015em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    #skycord-panel .sc-perf-stat span{font:500 11px var(--ig-mono);color:var(--ig-feature2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    #skycord-panel .sc-perf-presets{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:9px;margin-bottom:14px}
+    #skycord-panel .sc-perf-preset{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:11px 13px;border-radius:12px;text-align:left;
+        background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.09);color:var(--ig-feature);cursor:pointer;
+        transition:background-color .16s var(--ig-ease),border-color .16s var(--ig-ease),transform .14s var(--ig-ease)}
+    #skycord-panel .sc-perf-preset:hover{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.24);color:#ffffff}
+    #skycord-panel .sc-perf-preset:active{transform:scale(.985)}
+    #skycord-panel .sc-perf-preset.on{background:#ffffff;border-color:#ffffff;color:#09090b}
+    #skycord-panel .sc-perf-preset b{font-size:13px;font-weight:700;color:inherit}
+    #skycord-panel .sc-perf-preset span{font-size:11px;line-height:1.35;color:var(--ig-secondary)}
+    #skycord-panel .sc-perf-preset.on span{color:#3f3f46}
+    #skycord-panel .sc-perf-seg{display:inline-flex;flex-wrap:wrap;gap:5px}
+    #skycord-panel .sc-perf-seg button{height:28px;padding:0 10px;border-radius:8px;font:600 11.5px var(--ig-font);
+        background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.1);color:var(--ig-feature2);cursor:pointer;
+        transition:background-color .15s var(--ig-ease),color .15s var(--ig-ease),border-color .15s var(--ig-ease)}
+    #skycord-panel .sc-perf-seg button:hover{background:rgba(255,255,255,.1);color:#ffffff;border-color:rgba(255,255,255,.22)}
+    #skycord-panel .sc-perf-seg button.on{background:#ffffff;border-color:#ffffff;color:#09090b;font-weight:700}
+    #skycord-panel .sc-perf-rowmeta{display:flex;flex-direction:column;gap:2px;min-width:0}
+    #skycord-panel .sc-perf-rowmeta small{font-size:11.5px;color:var(--ig-secondary);font-weight:400}
+    #skycord-panel .sc-perf-tag{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;font:700 9.5px var(--ig-mono);
+        letter-spacing:.04em;text-transform:uppercase;background:rgba(255,255,255,.08);color:#e4e4e7;vertical-align:1px}
+    #skycord-panel .sc-perf-tag.live{background:rgba(74,222,128,.16);color:var(--ig-success)}
+    #skycord-panel .sc-perf-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-top:14px;padding-top:12px;
+        border-top:1px solid rgba(255,255,255,.075)}
     #skycord-panel .st-list{display:flex;flex-direction:column;gap:4px;margin-top:8px}
     #skycord-panel .st-plug{display:flex;align-items:center;gap:8px;font-size:12px;min-width:0}
     #skycord-panel .st-plug span{flex:none;color:var(--ig-title);font-weight:600}
@@ -1773,6 +1804,7 @@
         ["Mods & Options", "plugins", "Plugins", () => ICON_PLUGINS, () => listedPlugins().length],
         ["Mods & Options", "profile", "Custom Profile", () => ICON_PROFILE, () => ""],
         ["Mods & Options", "themes", "Themes", () => ICON_THEMES, () => themeState.list.length],
+        ["Skycord", "performance", "Performance", () => ICON_PERF, () => (resState && resState.needsRestart) ? "!" : ""],
         ["Skycord", "logs", "Logs", () => ICON_LOGS, () => { let n = 0; for (const s of logSources.values()) { try { n += (s.list() || []).length; } catch { } } return n; }],
         ["Skycord", "status", "Status", () => ICON_STATUS, () => {
             const n = [...plugins.values()].filter(p => isEnabled(p) && p.status !== "ok" && p.status !== "waiting").length + Object.keys(loadErrors).length;
@@ -1782,6 +1814,7 @@
     ];
     const ICON_CLOUD = "M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z";
     const ICON_STATUS = "M3 13h4l3-8 4 14 3-6h4v-2h-5.2l-1.6 3.2L10 1 6.3 11H3z";
+    const ICON_PERF = "M12 3a9 9 0 0 0-9 9c0 2.75 1.24 5.21 3.19 6.86l1.42-1.42A7 7 0 1 1 19 12c0 1.93-.78 3.68-2.05 4.95l1.42 1.42A8.96 8.96 0 0 0 21 12a9 9 0 0 0-9-9zm0 6a3 3 0 0 0-1 5.82V15h2v-.18A3 3 0 0 0 12 9zm3.54-1.54-3.18 3.18 1.41 1.41 3.18-3.18-1.41-1.41z";
     // small version badge in the sidebar: shows the commit the auto-updater last installed.
     // Hover for the repo + install time; click to copy the full SHA.
     function buildVersionBadge() {
@@ -4140,6 +4173,65 @@
         return el;
     }
 
+    // ---------- Performance & Resource Allocator (RAM / CPU / GPU / Cache) ----------
+    const HW = INFO.hardware || {
+        cpuModel: "Unknown CPU",
+        cpuThreads: Number(navigator.hardwareConcurrency || 4),
+        totalRamMb: Math.round((Number(navigator.deviceMemory || 8)) * 1024),
+        totalRamGb: Number(navigator.deviceMemory || 8),
+        maxSafeRamMb: Math.min(16384, Math.max(1024, Math.floor((Number(navigator.deviceMemory || 8) * 1024 * 0.75) / 256) * 256))
+    };
+    const resState = {
+        cfg: Object.assign({
+            preset: "balanced", ramMb: 0, cpuPriority: "normal", rasterThreads: 0,
+            gpuMode: "auto", diskCacheMb: 0, noBgThrottle: false, v8OptimizeSize: false
+        }, INFO.resources || {}),
+        boot: Object.assign({}, INFO.bootResources || INFO.resources || {}),
+        metrics: Object.assign({ ramUsedMb: 0, procCount: 0, cpuPct: 0 }, INFO.metrics || {}),
+        needsRestart: !!INFO.resourcesNeedsRestart
+    };
+    const PRIO_LABELS = {
+        low: "Low (Eco)",
+        below_normal: "Below Normal",
+        normal: "Normal",
+        above_normal: "Above Normal",
+        high: "High"
+    };
+    const clampRam = mb => Math.min(HW.maxSafeRamMb, Math.max(512, Math.round(mb / 128) * 128));
+    const clampThreads = n => Math.min(Math.min(8, Math.max(1, HW.cpuThreads)), Math.max(1, n));
+    const PERF_PRESETS = [
+        {
+            id: "potato", name: "Potato / Low-Spec", desc: "1 GB RAM · Low CPU · 1 thread · Lite UI",
+            make: () => ({ preset: "potato", ramMb: clampRam(1024), cpuPriority: "below_normal", rasterThreads: 1, gpuMode: "low_end", diskCacheMb: 128, noBgThrottle: false, v8OptimizeSize: true }),
+            lite: "on"
+        },
+        {
+            id: "gaming", name: "Gaming", desc: "2 GB RAM · Below Normal CPU · Keeps game FPS",
+            make: () => ({ preset: "gaming", ramMb: clampRam(2048), cpuPriority: "below_normal", rasterThreads: clampThreads(2), gpuMode: "auto", diskCacheMb: 256, noBgThrottle: false, v8OptimizeSize: false }),
+            lite: "auto"
+        },
+        {
+            id: "balanced", name: "Balanced", desc: "Discord defaults · Auto RAM, threads & GPU",
+            make: () => ({ preset: "balanced", ramMb: 0, cpuPriority: "normal", rasterThreads: 0, gpuMode: "auto", diskCacheMb: 0, noBgThrottle: false, v8OptimizeSize: false }),
+            lite: "auto"
+        },
+        {
+            id: "performance", name: "Performance", desc: "4 GB RAM · Above Normal CPU · GPU Boost",
+            make: () => ({ preset: "performance", ramMb: clampRam(4096), cpuPriority: "above_normal", rasterThreads: clampThreads(4), gpuMode: "boost", diskCacheMb: 512, noBgThrottle: true, v8OptimizeSize: false }),
+            lite: "off"
+        },
+        {
+            id: "max", name: "Max Power", desc: "Up to 8 GB RAM · High CPU · Max threads & 1 GB cache",
+            make: () => ({ preset: "max", ramMb: clampRam(8192), cpuPriority: "high", rasterThreads: clampThreads(8), gpuMode: "boost", diskCacheMb: 1024, noBgThrottle: true, v8OptimizeSize: false }),
+            lite: "off"
+        }
+    ];
+    function saveResourcesNow(nextCfg, silent) {
+        resState.cfg = Object.assign({}, resState.cfg, nextCfg);
+        log("cmd:resources:save:" + JSON.stringify(resState.cfg));
+        if (!silent) toast("Applying Discord resource settings…", "#ffffff", 1800);
+    }
+
     // ---------- Status tab: health check, problems, performance, tools ----------
     let lastCoreMsg = null;
     window.addEventListener("skycord-core", e => {
@@ -4148,9 +4240,201 @@
             lastCoreMsg = { msg: d.msg, ok: !!d.ok, t: Date.now() };
             toast(d.msg, d.ok ? "#80d09c" : "#e88080", 3500);
             if (panel && panelView === "status") refreshPanel();
+            return;
+        }
+        if (d.type === "resources") {
+            lastMetricsPull = Date.now();
+            if (d.ok) {
+                if (d.resources) resState.cfg = d.resources;
+                if (d.bootResources) resState.boot = d.bootResources;
+                if (d.metrics) resState.metrics = d.metrics;
+                resState.needsRestart = !!d.needsRestart;
+                toast(d.needsRestart
+                    ? "Saved! CPU priority applied live (" + (d.appliedPids || 1) + " procs). Restart Discord for RAM/GPU/thread limits."
+                    : "Applied live to " + (d.appliedPids || 1) + " Discord process(es)!", "#4ade80", 3600);
+                updateSidebarCounts();
+                if (panel && panelView === "performance") refreshPanel();
+            } else {
+                toast(d.msg || "Failed to save resource settings", "#f25f66", 3500);
+            }
+            return;
+        }
+        if (d.type === "resources-metrics") {
+            lastMetricsPull = Date.now();
+            if (d.resources) resState.cfg = d.resources;
+            if (d.bootResources) resState.boot = d.bootResources;
+            if (d.metrics) resState.metrics = d.metrics;
+            if (typeof d.needsRestart === "boolean") resState.needsRestart = d.needsRestart;
+            if (panel && panelView === "performance") refreshPanel();
+            return;
+        }
+        if (d.type === "resources-trim") {
+            lastMetricsPull = Date.now();
+            if (d.metrics) resState.metrics = d.metrics;
+            toast("Discord cache cleared (live RAM: " + (resState.metrics.ramUsedMb || "?") + " MB)", "#4ade80", 2800);
+            if (panel && panelView === "performance") refreshPanel();
         }
     });
+    let lastMetricsPull = 0;
     const fmtTime = t => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+    function buildPerformance() {
+        const cfg = resState.cfg;
+        const m = resState.metrics || {};
+        const fmtRam = mb => !mb ? "Auto (Default)" : (mb >= 1024 ? (mb % 1024 === 0 ? (mb / 1024) + " GB" : (mb / 1024).toFixed(1) + " GB") : mb + " MB");
+        const shortCpu = String(HW.cpuModel || "Unknown CPU").replace(/\(R\)|\(TM\)|CPU|Processor|with Radeon.*|@\s*[\d.]+\s*GHz/gi, "").replace(/\s+/g, " ").trim();
+
+        const ramChoices = [["0", "Auto (Discord default)"]];
+        for (const mb of [512, 1024, 1536, 2048, 3072, 4096, 6144, 8192, 12288, 16384]) {
+            if (mb <= HW.maxSafeRamMb) ramChoices.push([String(mb), fmtRam(mb)]);
+        }
+        if (cfg.ramMb > 0 && !ramChoices.some(([v]) => Number(v) === cfg.ramMb)) {
+            ramChoices.push([String(cfg.ramMb), fmtRam(cfg.ramMb)]);
+        }
+
+        const threadChoices = [["0", "Auto"]];
+        const maxThreads = Math.min(8, Math.max(1, HW.cpuThreads));
+        for (let i = 1; i <= maxThreads; i++) threadChoices.push([String(i), i + (i === 1 ? " thread" : " threads")]);
+
+        const gpuChoices = [
+            ["auto", "Standard (Discord default)"],
+            ["boost", "GPU Boost (Zero-Copy + GPU Raster)"],
+            ["low_end", "Low-VRAM Safe (Lighter GPU)"],
+            ["disable", "Disable Hardware Acceleration (CPU only)"]
+        ];
+        const cacheChoices = [
+            ["0", "Auto (Default)"],
+            ["128", "128 MB (Low disk)"],
+            ["256", "256 MB"],
+            ["512", "512 MB"],
+            ["1024", "1 GB (Fast switching)"],
+            ["2048", "2 GB (Max cache)"]
+        ];
+        const liteChoices = [
+            ["auto", "Auto (" + (LOW_SPEC_HW ? "Low-spec -> Lite" : "Standard") + ")"],
+            ["on", "Lite (Max smoothness, 0 background canvas)"],
+            ["off", "Standard (Full Skycord effects)"]
+        ];
+
+        const statsRow = h("div", { class: "sc-perf-stats" },
+            h("div", { class: "sc-perf-stat" },
+                h("small", null, "Detected CPU"),
+                h("b", null, HW.cpuThreads + " threads"),
+                h("span", { title: HW.cpuModel }, shortCpu || "CPU")),
+            h("div", { class: "sc-perf-stat" },
+                h("small", null, "System RAM"),
+                h("b", null, HW.totalRamGb + " GB"),
+                h("span", null, "Safe limit: up to " + fmtRam(HW.maxSafeRamMb))),
+            h("div", { class: "sc-perf-stat" },
+                h("small", null, "Discord RAM (Live)"),
+                h("b", null, m.ramUsedMb ? m.ramUsedMb + " MB" : "…"),
+                h("span", null, (m.procCount || 1) + " process" + ((m.procCount || 1) === 1 ? "" : "es") + (cfg.ramMb ? " · cap " + fmtRam(cfg.ramMb) : " · cap Auto"))),
+            h("div", { class: "sc-perf-stat" },
+                h("small", null, "OS CPU Priority"),
+                h("b", null, PRIO_LABELS[cfg.cpuPriority] || "Normal"),
+                h("span", null, "Applies live to all processes")));
+
+        const presetsGrid = h("div", { class: "sc-perf-presets" }, ...PERF_PRESETS.map(pr => {
+            const b = h("button", { type: "button", class: "sc-perf-preset" + (cfg.preset === pr.id ? " on" : "") },
+                h("b", null, pr.name),
+                h("span", null, pr.desc));
+            b.addEventListener("click", () => {
+                if (pr.lite) applyLiteMode(pr.lite);
+                saveResourcesNow(pr.make(), false);
+            });
+            return b;
+        }));
+
+        const prioSeg = h("div", { class: "sc-perf-seg" }, ...Object.entries(PRIO_LABELS).map(([key, label]) => {
+            const b = h("button", { type: "button", class: cfg.cpuPriority === key ? "on" : "" }, label);
+            b.addEventListener("click", () => {
+                saveResourcesNow({ preset: "custom", cpuPriority: key }, false);
+            });
+            return b;
+        }));
+
+        const labelWith = (title, desc, tagText, isLive) => h("div", { class: "sc-perf-rowmeta" },
+            h("span", null, title, tagText ? h("span", { class: "sc-perf-tag" + (isLive ? " live" : "") }, tagText) : null),
+            h("small", null, desc));
+
+        const ramSel = select(ramChoices, String(cfg.ramMb || 0), v => {
+            saveResourcesNow({ preset: "custom", ramMb: Number(v) || 0 }, false);
+        });
+        ramSel.style.minWidth = "190px";
+        const thrSel = select(threadChoices, String(cfg.rasterThreads || 0), v => {
+            saveResourcesNow({ preset: "custom", rasterThreads: Number(v) || 0 }, false);
+        });
+        thrSel.style.minWidth = "190px";
+        const gpuSel = select(gpuChoices, cfg.gpuMode || "auto", v => {
+            saveResourcesNow({ preset: "custom", gpuMode: v }, false);
+        });
+        gpuSel.style.minWidth = "230px";
+        const cacheSel = select(cacheChoices, String(cfg.diskCacheMb || 0), v => {
+            saveResourcesNow({ preset: "custom", diskCacheMb: Number(v) || 0 }, false);
+        });
+        cacheSel.style.minWidth = "190px";
+        const liteSel = select(liteChoices, getLitePref(), v => {
+            applyLiteMode(v);
+            toast("Skycord UI mode: " + (isLiteMode() ? "Lite" : "Standard"), "#4ade80", 2000);
+            refreshPanel();
+        });
+        liteSel.style.minWidth = "230px";
+
+        const controlsCard = h("div", { class: "sc-detail-card" },
+            row(labelWith("RAM Allocation (V8 Heap Limit)", "Maximum JS memory Discord can use (safely capped at 75% of your PC's RAM).", "Restart"), ramSel),
+            row(labelWith("OS CPU Priority", "Windows process scheduling priority for Discord main, renderer & GPU processes.", "Live", true), prioSeg),
+            row(labelWith("CPU Raster / Render Threads", "Number of CPU worker threads Chromium uses to draw UI & images.", "Restart"), thrSel),
+            row(labelWith("GPU Rendering Mode", "Boost hardware rasterization on capable GPUs or disable GPU acceleration on weak/buggy drivers.", "Restart"), gpuSel),
+            row(labelWith("Media & Disk Cache", "Higher cache keeps channel images, avatars & assets loaded faster.", "Restart"), cacheSel),
+            row(labelWith("Disable Background Throttling & EcoQoS", "Stops Windows 11 Efficiency Mode & Chromium from slowing Discord when minimized or in games.", "Restart"),
+                toggle(!!cfg.noBgThrottle, v => saveResourcesNow({ preset: "custom", noBgThrottle: v }, false))),
+            row(labelWith("Low-Memory V8 Mode (--optimize-for-size)", "Aggressively reduces JavaScript memory footprint — recommended for 2–4 GB RAM PCs.", "Restart"),
+                toggle(!!cfg.v8OptimizeSize, v => saveResourcesNow({ preset: "custom", v8OptimizeSize: v }, false))),
+            row(labelWith("Skycord UI Lite Mode", "Disables panel shadows, global snow & animated starfield loops for zero-lag UI.", "Live", true), liteSel),
+            h("div", { class: "sc-perf-foot" },
+                h("span", { class: "fc-note" }, resState.needsRestart
+                    ? "Pending boot changes — restart Discord to activate RAM / Thread / GPU / Cache limits."
+                    : "All saved resource settings match the currently running Discord session."),
+                h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" },
+                    btn("Reset to Default", ICO.close, () => {
+                        applyLiteMode("auto");
+                        saveResourcesNow(PERF_PRESETS[2].make(), false);
+                    }, true),
+                    btn("Apply & Restart Discord", ICO.refresh, () => {
+                        toast("Restarting Discord with your resource limits…", "#ffffff", 4000);
+                        setTimeout(() => log("cmd:resources:restart"), 220);
+                    }))));
+
+        const refreshBtn = btn("Refresh", ICO.refresh, () => { lastMetricsPull = Date.now(); log("cmd:resources:metrics"); }, true);
+        const trimBtn = btn("Clear cache", ICO.trash || ICO.close, () => { lastMetricsPull = Date.now(); log("cmd:resources:trim"); }, true);
+        const restartBanner = resState.needsRestart
+            ? h("div", { class: "fc-banner info" },
+                h("b", null, "Restart required"),
+                h("span", null, "RAM, CPU thread, GPU or cache limits were updated. Restart Discord to launch with the new flags."),
+                btn("Restart Discord", ICO.refresh, () => {
+                    toast("Restarting Discord with your resource limits…", "#ffffff", 4000);
+                    setTimeout(() => log("cmd:resources:restart"), 220);
+                }))
+            : null;
+
+        // Pull fresh live RAM/process metrics once when entering Performance (3s cooldown prevents refresh loops)
+        if (Date.now() - lastMetricsPull > 3000) {
+            lastMetricsPull = Date.now();
+            setTimeout(() => { if (panel && panelView === "performance") log("cmd:resources:metrics"); }, 120);
+        }
+
+        return h("div", panelAttrs(), closeBtn(),
+            h("div", { class: "fc-wrap" },
+                h("div", { class: "fc-top" },
+                    h("div", { class: "fc-top-left" },
+                        h("h1", null, "Performance & Resources"),
+                        h("p", { class: "fc-sub" }, "Allocate RAM, CPU priority, render threads, GPU & cache")),
+                    h("div", { class: "fc-top-right" }, refreshBtn, trimBtn)),
+                restartBanner,
+                statsRow,
+                presetsGrid,
+                controlsCard));
+    }
 
     function buildStatus() {
         const list = [...plugins.values()];
@@ -4363,7 +4647,8 @@
 
     function buildViewEl() {
         return panelView === "credits" ? buildCredits() : panelView === "logs" ? buildLogs() : panelView === "themes" ? buildThemes()
-            : panelView === "profile" ? buildCustomProfile() : panelView === "status" ? buildStatus() : buildPanel();
+            : panelView === "profile" ? buildCustomProfile() : panelView === "performance" ? buildPerformance()
+            : panelView === "status" ? buildStatus() : buildPanel();
     }
 
     // Warm shell & Plugins grid cache: makes reopening Skycord and switching back to Plugins instant (<1ms)
@@ -4682,6 +4967,7 @@
             mk("plugins", "Plugins", ICON_PLUGINS),
             mk("profile", "Custom Profile", ICON_PROFILE),
             mk("themes", "Themes", ICON_THEMES),
+            mk("performance", "Performance", ICON_PERF),
             mk("logs", "Logs", ICON_LOGS),
             mk("credits", "Credits", ICON_CREDITS)
         );
@@ -4796,10 +5082,11 @@
         ourTabs.plugins = makeTab(found.template, "plugins", "Plugins", ICON_PLUGINS);
         ourTabs.profile = makeTab(found.template, "profile", "Custom Profile", ICON_PROFILE);
         ourTabs.themes = makeTab(found.template, "themes", "Themes", ICON_THEMES);
+        ourTabs.performance = makeTab(found.template, "performance", "Performance", ICON_PERF);
         ourTabs.logs = makeTab(found.template, "logs", "Logs", ICON_LOGS);
         ourTabs.credits = makeTab(found.template, "credits", "Credits", ICON_CREDITS);
-        for (const v of ["plugins", "profile", "themes", "logs", "credits"]) tabOrigClass[v] = ourTabs[v].className;
-        for (const el of [makeSeparator(found.container), makeHeader(found.container, "Skycord"), ourTabs.plugins, ourTabs.profile, ourTabs.themes, ourTabs.logs, ourTabs.credits]) {
+        for (const v of ["plugins", "profile", "themes", "performance", "logs", "credits"]) tabOrigClass[v] = ourTabs[v].className;
+        for (const el of [makeSeparator(found.container), makeHeader(found.container, "Skycord"), ourTabs.plugins, ourTabs.profile, ourTabs.themes, ourTabs.performance, ourTabs.logs, ourTabs.credits]) {
             parent.insertBefore(el, ref);
         }
         if (!tabLogged) { tabLogged = true; log("settings section added (found via " + found.mode + ")"); }
@@ -4919,6 +5206,7 @@
         enable(id, value = true) { const p = plugins.get(id); if (p) { setEnabled(p, value); refreshPanel(); } return !!p; },
         open: () => openPanel(0, "plugins"),
         openProfile: () => openPanel(0, "profile"),
+        openPerformance: () => openPanel(0, "performance"),
         openLogs: (view = "logs") => openPanel(0, view),
         openThemes: () => openPanel(0, "themes"),
         isCancelled: id => cancelledNonces.has(String(id)),

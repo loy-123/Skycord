@@ -9,6 +9,7 @@ const { spawn } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const os = require("os");
 
 const skycordDir = path.join(__dirname, "..");
 const logsDir = path.join(skycordDir, "logs");
@@ -26,6 +27,198 @@ const log = m => {
 };
 try { fs.mkdirSync(pluginsDir, { recursive: true }); } catch { }
 log("loader started");
+
+// ---------- hardware detection & Discord resource allocator (RAM / CPU / GPU / cache) ----------
+const resourcesFile = path.join(skycordDir, "resources.json");
+const CPU_PRIORITY_MAP = {
+    low: (os.constants && os.constants.priority && os.constants.priority.PRIORITY_LOW) ?? 19,
+    below_normal: (os.constants && os.constants.priority && os.constants.priority.PRIORITY_BELOW_NORMAL) ?? 10,
+    normal: (os.constants && os.constants.priority && os.constants.priority.PRIORITY_NORMAL) ?? 0,
+    above_normal: (os.constants && os.constants.priority && os.constants.priority.PRIORITY_ABOVE_NORMAL) ?? -7,
+    high: (os.constants && os.constants.priority && os.constants.priority.PRIORITY_HIGH) ?? -14
+};
+const VALID_GPU_MODES = new Set(["auto", "boost", "low_end", "disable"]);
+const VALID_PRESETS = new Set(["potato", "gaming", "balanced", "performance", "max", "custom"]);
+
+function getHardwareInfo() {
+    try {
+        const cpus = os.cpus() || [];
+        const cpuThreads = Math.max(1, cpus.length || 1);
+        const cpuModel = (cpus[0] && cpus[0].model ? String(cpus[0].model) : "Unknown CPU").replace(/\s+/g, " ").trim();
+        const totalRamMb = Math.max(1024, Math.round((os.totalmem() || 4 * 1024 ** 3) / (1024 * 1024)));
+        const totalRamGb = Math.max(1, Math.round(totalRamMb / 1024));
+        const maxSafeRamMb = Math.min(16384, Math.max(1024, Math.floor((totalRamMb * 0.75) / 256) * 256));
+        return { cpuModel, cpuThreads, totalRamMb, totalRamGb, maxSafeRamMb };
+    } catch {
+        return { cpuModel: "Unknown CPU", cpuThreads: 4, totalRamMb: 8192, totalRamGb: 8, maxSafeRamMb: 4096 };
+    }
+}
+const HW_INFO = getHardwareInfo();
+
+function normalizeResources(raw) {
+    const r = raw && typeof raw === "object" ? raw : {};
+    const preset = VALID_PRESETS.has(r.preset) ? r.preset : "balanced";
+    let ramMb = Number(r.ramMb) || 0;
+    if (ramMb > 0) ramMb = Math.min(HW_INFO.maxSafeRamMb, Math.max(512, Math.round(ramMb / 128) * 128));
+    const cpuPriority = Object.prototype.hasOwnProperty.call(CPU_PRIORITY_MAP, r.cpuPriority) ? r.cpuPriority : "normal";
+    let rasterThreads = Number(r.rasterThreads) || 0;
+    if (rasterThreads > 0) rasterThreads = Math.min(Math.min(8, HW_INFO.cpuThreads), Math.max(1, Math.round(rasterThreads)));
+    const gpuMode = VALID_GPU_MODES.has(r.gpuMode) ? r.gpuMode : "auto";
+    let diskCacheMb = Number(r.diskCacheMb) || 0;
+    if (diskCacheMb > 0) diskCacheMb = Math.min(2048, Math.max(64, Math.round(diskCacheMb)));
+    return {
+        preset,
+        ramMb,
+        cpuPriority,
+        rasterThreads,
+        gpuMode,
+        diskCacheMb,
+        noBgThrottle: !!r.noBgThrottle,
+        v8OptimizeSize: !!r.v8OptimizeSize
+    };
+}
+
+function loadResources() {
+    try {
+        if (fs.existsSync(resourcesFile)) return normalizeResources(JSON.parse(fs.readFileSync(resourcesFile, "utf8")));
+    } catch { }
+    return normalizeResources({});
+}
+
+function saveResources(cfg) {
+    const clean = normalizeResources(cfg);
+    try { fs.writeFileSync(resourcesFile, JSON.stringify(clean, null, 2), "utf8"); }
+    catch (e) { log("resources save error: " + e.message); }
+    return clean;
+}
+
+function buildResourceSwitches(cfg) {
+    const switches = [];
+    const jsFlags = [];
+    if (cfg.ramMb > 0) jsFlags.push("--max-old-space-size=" + cfg.ramMb);
+    if (cfg.v8OptimizeSize) jsFlags.push("--optimize-for-size");
+    if (jsFlags.length) switches.push(["js-flags", jsFlags.join(" ")]);
+    if (cfg.rasterThreads > 0) switches.push(["num-raster-threads", String(cfg.rasterThreads)]);
+    if (cfg.diskCacheMb > 0) switches.push(["disk-cache-size", String(cfg.diskCacheMb * 1024 * 1024)]);
+    if (cfg.gpuMode === "boost") {
+        switches.push(["enable-gpu-rasterization", null]);
+        switches.push(["enable-zero-copy", null]);
+        switches.push(["ignore-gpu-blocklist", null]);
+    } else if (cfg.gpuMode === "low_end") {
+        switches.push(["disable-gpu-rasterization", null]);
+        switches.push(["disable-smooth-scrolling", null]);
+    } else if (cfg.gpuMode === "disable") {
+        switches.push(["disable-gpu", null]);
+    }
+    if (cfg.noBgThrottle) {
+        switches.push(["disable-renderer-backgrounding", null]);
+        switches.push(["disable-background-timer-throttling", null]);
+        switches.push(["disable-backgrounding-occluded-windows", null]);
+        switches.push(["disable-features", "UseEcoQoSForBackgroundProcess"]);
+    }
+    return switches;
+}
+
+let activeResources = loadResources();
+const bootResources = Object.assign({}, activeResources);
+
+function applyBootResourceSwitches(cfg) {
+    try {
+        if (!app || !app.commandLine) return;
+        const sw = buildResourceSwitches(cfg);
+        if (!sw.length) return;
+        for (const [name, val] of sw) {
+            if (name === "js-flags" && val) {
+                const existing = app.commandLine.getSwitchValue("js-flags") || "";
+                const cleaned = existing.replace(/--max-old-space-size=\d+/g, "").replace(/--optimize-for-size/g, "").trim();
+                const merged = (cleaned ? cleaned + " " : "") + val;
+                app.commandLine.appendSwitch("js-flags", merged);
+            } else if (name === "disable-features" && val) {
+                const existing = app.commandLine.getSwitchValue("disable-features") || "";
+                const parts = existing.split(",").map(s => s.trim()).filter(Boolean);
+                if (!parts.includes(val)) parts.push(val);
+                app.commandLine.appendSwitch("disable-features", parts.join(","));
+            } else if (val != null) {
+                app.commandLine.appendSwitch(name, val);
+            } else {
+                app.commandLine.appendSwitch(name);
+            }
+        }
+        log("resources: applied boot switches (" + sw.map(([k, v]) => v ? k + "=" + v : k).join(", ") + ")");
+    } catch (e) {
+        log("resources: switch error: " + (e && e.message || e));
+    }
+}
+
+function applyCpuPriorityLive(priorityName) {
+    const prio = Object.prototype.hasOwnProperty.call(CPU_PRIORITY_MAP, priorityName)
+        ? CPU_PRIORITY_MAP[priorityName] : CPU_PRIORITY_MAP.normal;
+    let applied = 0, failed = 0;
+    const pids = new Set([process.pid]);
+    try {
+        if (app && typeof app.getAppMetrics === "function") {
+            for (const m of app.getAppMetrics()) if (m && m.pid) pids.add(m.pid);
+        }
+    } catch { }
+    for (const pid of pids) {
+        try { os.setPriority(pid, prio); applied++; }
+        catch { failed++; }
+    }
+    return { priority: priorityName, applied, failed };
+}
+
+function getLiveMetrics() {
+    let totalKb = 0, procCount = 0, cpuPct = 0;
+    try {
+        if (app && typeof app.getAppMetrics === "function") {
+            const list = app.getAppMetrics() || [];
+            procCount = list.length;
+            for (const m of list) {
+                if (m && m.memory) totalKb += (m.memory.workingSetSize || 0);
+                if (m && m.cpu && typeof m.cpu.percentCPUUsage === "number") cpuPct += m.cpu.percentCPUUsage;
+            }
+        }
+    } catch { }
+    if (!totalKb) {
+        try { totalKb = Math.round((process.memoryUsage().rss || 0) / 1024); procCount = Math.max(1, procCount); } catch { }
+    }
+    return {
+        ramUsedMb: Math.round(totalKb / 1024),
+        procCount,
+        cpuPct: Math.round(cpuPct * 10) / 10
+    };
+}
+
+function resourcesNeedRestart(a, b) {
+    return a.ramMb !== b.ramMb || a.rasterThreads !== b.rasterThreads || a.gpuMode !== b.gpuMode
+        || a.diskCacheMb !== b.diskCacheMb || a.noBgThrottle !== b.noBgThrottle || a.v8OptimizeSize !== b.v8OptimizeSize;
+}
+
+const MANAGED_CLI_RE = /^--(?:js-flags|num-raster-threads|disk-cache-size|enable-gpu-rasterization|disable-gpu-rasterization|enable-zero-copy|ignore-gpu-blocklist|disable-smooth-scrolling|disable-gpu|disable-renderer-backgrounding|disable-background-timer-throttling|disable-backgrounding-occluded-windows|disable-features=UseEcoQoSForBackgroundProcess)(?:=|$)/i;
+
+function relaunchDiscordWithResources(cfg) {
+    try {
+        const clean = saveResources(cfg || activeResources);
+        activeResources = clean;
+        const kept = process.argv.slice(1).filter(a => !MANAGED_CLI_RE.test(String(a || "")));
+        const extra = buildResourceSwitches(clean).map(([k, v]) => v != null ? "--" + k + "=" + v : "--" + k);
+        const args = kept.concat(extra);
+        log("resources: relaunching Discord with args: " + (extra.join(" ") || "(default)"));
+        mediaStopProc();
+        flushPendingDiskWrites();
+        app.relaunch({ args });
+        app.exit(0);
+    } catch (e) {
+        log("resources: relaunch failed: " + (e && e.message || e));
+    }
+}
+
+// Apply configured switches & CPU priority immediately on loader startup
+applyBootResourceSwitches(activeResources);
+if (activeResources.cpuPriority !== "normal") {
+    applyCpuPriorityLive(activeResources.cpuPriority);
+    setTimeout(() => applyCpuPriorityLive(activeResources.cpuPriority), 3500);
+}
 
 function listPlugins(dir = pluginsDir, prefix = "") {
     try {
@@ -1262,7 +1455,10 @@ app.on("browser-window-created", (_event, win) => {
         overlayWebContents.add(win.webContents);
     } else {
         applyWindowIcon(win);
-        win.once("ready-to-show", () => applyWindowIcon(win));
+        win.once("ready-to-show", () => {
+            applyWindowIcon(win);
+            if (activeResources.cpuPriority !== "normal") applyCpuPriorityLive(activeResources.cpuPriority);
+        });
     }
 
     win.webContents.on("did-create-window", (child, details) => {
@@ -1293,6 +1489,51 @@ app.on("browser-window-created", (_event, win) => {
             const fn = cmd === "cmd:settings:export" ? exportSettings : importSettings;
             fn(win.webContents).then(r => replyTo(win.webContents, Object.assign({ type: "settings" }, r)),
                 e => replyTo(win.webContents, { type: "settings", ok: false, msg: "Failed: " + e.message }));
+            return;
+        }
+        if (cmd.startsWith("cmd:resources:")) {
+            const sub = cmd.slice(14);
+            if (sub.startsWith("save:")) {
+                try {
+                    const next = saveResources(JSON.parse(sub.slice(5)));
+                    activeResources = next;
+                    const pr = applyCpuPriorityLive(next.cpuPriority);
+                    const needsRestart = resourcesNeedRestart(next, bootResources);
+                    log("resources saved: preset=" + next.preset + " ram=" + (next.ramMb || "auto") + "MB cpu=" + next.cpuPriority + " (" + pr.applied + " procs) threads=" + (next.rasterThreads || "auto") + " gpu=" + next.gpuMode + " cache=" + (next.diskCacheMb || "auto") + "MB");
+                    replyTo(win.webContents, {
+                        type: "resources", ok: true, resources: next, bootResources,
+                        metrics: getLiveMetrics(), appliedPids: pr.applied, needsRestart
+                    });
+                } catch (e) {
+                    replyTo(win.webContents, { type: "resources", ok: false, msg: "Failed to save: " + (e && e.message || e) });
+                }
+                return;
+            }
+            if (sub === "metrics") {
+                replyTo(win.webContents, {
+                    type: "resources-metrics", ok: true,
+                    resources: activeResources, bootResources,
+                    metrics: getLiveMetrics(), needsRestart: resourcesNeedRestart(activeResources, bootResources)
+                });
+                return;
+            }
+            if (sub === "trim") {
+                (async () => {
+                    try {
+                        if (win && !win.isDestroyed() && win.webContents && win.webContents.session) {
+                            await win.webContents.session.clearCache().catch(() => { });
+                        }
+                    } catch { }
+                    const m = getLiveMetrics();
+                    log("resources: cache cleared (live RAM ~" + m.ramUsedMb + " MB across " + m.procCount + " procs)");
+                    replyTo(win.webContents, { type: "resources-trim", ok: true, metrics: m });
+                })();
+                return;
+            }
+            if (sub === "restart") {
+                relaunchDiscordWithResources(activeResources);
+                return;
+            }
             return;
         }
         if (cmd === "cmd:open-root-folder") { shell.openPath(skycordDir); return; }
@@ -1447,7 +1688,9 @@ app.on("browser-window-created", (_event, win) => {
             const ver = readSkycordVersion();
             const info = { discord: safeCall(() => app.getVersion()), electron: process.versions.electron, chrome: process.versions.chrome,
                 dir: skycordDir, safeMode: safe, bootFailures: readBoot().pending || 0,
-                version: ver.sha, versionAt: ver.at, repo: ver.repo, branch: ver.branch };
+                version: ver.sha, versionAt: ver.at, repo: ver.repo, branch: ver.branch,
+                hardware: HW_INFO, resources: activeResources, bootResources,
+                metrics: getLiveMetrics(), resourcesNeedsRestart: resourcesNeedRestart(activeResources, bootResources) };
             await win.webContents.executeJavaScript(
                 `window.__skycordDiskLogs = ${JSON.stringify(diskLogs)};\n` +
                 `window.__skycordDiskConfig = ${JSON.stringify(diskConfig)};\n` +
