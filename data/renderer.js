@@ -1535,10 +1535,10 @@
     #skycord-panel .ig-user:hover{background:rgba(255,255,255,.075);border-color:rgba(255,255,255,.2)}
     #skycord-panel .ig-ava{width:30px;height:30px;border-radius:8px;flex:none;display:flex;align-items:center;justify-content:center;overflow:hidden;
         background:rgba(255,255,255,.1);color:#ffffff;font-weight:700;font-size:12px}
-    #skycord-panel .ig-ava img{width:100%;height:100%;object-fit:cover}
-    #skycord-panel .ig-utxt{min-width:0;display:flex;flex-direction:column;line-height:1.2}
+    #skycord-panel .ig-ava img{width:100%;height:100%;object-fit:cover;display:block}
+    #skycord-panel .ig-utxt{min-width:0;display:flex;flex-direction:column;line-height:1.25}
     #skycord-panel .ig-utxt b{color:#ffffff;font-weight:600;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    #skycord-panel .ig-utxt small{font-size:10.5px;color:var(--ig-secondary)}
+    #skycord-panel .ig-utxt small{font-size:10.5px;color:var(--ig-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--ig-mono)}
     #skycord-panel .ig-utxt small em{font-style:normal;color:#e4e4e7;font-weight:600}
     #skycord-panel .ig-ver{display:flex;align-items:center;gap:7px;padding:4px 8px;border-radius:8px;cursor:pointer;
         font:600 10.5px var(--ig-mono);color:var(--ig-secondary);background:transparent;border:1px solid transparent;
@@ -2469,8 +2469,128 @@
         return wrap;
     }
 
+    const deriveUid = id => { let x = 0x811c9dc5; const s = String(id || ""); for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 0x01000193); } return "BC-" + (x >>> 0).toString(16).toUpperCase().padStart(8, "0").slice(0, 6); };
+
     let sidebarTabEls = new Map();
-    let sidebarUserCountEl = null;
+    let sidebarUserEls = null;
+
+    function getSidebarUserInfo() {
+        let me = null;
+        try {
+            const US = getStore("UserStore");
+            me = US && US.getCurrentUser && US.getCurrentUser();
+        } catch { }
+
+        const ranks = window.__skycordRanks || {};
+        const meId = (me && me.id) ? String(me.id) : "";
+        const rankEntry = meId && ranks.users ? ranks.users[meId] : null;
+        const remoteProf = meId && ranks.customProfiles ? ranks.customProfiles[meId] : null;
+
+        let localProf = null;
+        try {
+            const raw = localStorage.getItem("skycord_custom_profile_self");
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === "object") localProf = parsed;
+            }
+        } catch { }
+
+        const cleanHandle = s => String(s || "").trim().replace(/^@+/, "");
+        let uname = cleanHandle(remoteProf && remoteProf.handle)
+            || cleanHandle(localProf && localProf.handle)
+            || String((me && (me.username || me.globalName)) || "").trim();
+        if (!uname) {
+            try {
+                const n = document.querySelector('[class*="panels_"] [class*="nameTag_"] [class*="title_"], [class*="panels"] [class*="nameTag"] [class*="title"], [class*="panelTitleContainer"]');
+                if (n && n.textContent.trim()) uname = n.textContent.trim();
+            } catch { }
+        }
+        if (!uname) uname = "Skycord";
+
+        let avatarUrl = "";
+        let fallbackAvatarUrl = "";
+        try {
+            if (me) {
+                if (me.id && me.avatar) {
+                    const ext = String(me.avatar).startsWith("a_") ? "gif" : "png";
+                    fallbackAvatarUrl = `https://cdn.discordapp.com/avatars/${me.id}/${me.avatar}.${ext}?size=80`;
+                }
+                if (typeof me.getAvatarURL === "function") {
+                    avatarUrl = me.getAvatarURL(null, 80, true) || "";
+                }
+                if (!avatarUrl && fallbackAvatarUrl) avatarUrl = fallbackAvatarUrl;
+                if (!avatarUrl && me.id) {
+                    const idx = (me.discriminator && me.discriminator !== "0")
+                        ? (Number(me.discriminator) % 5)
+                        : Number((BigInt(me.id) >> 22n) % 6n);
+                    avatarUrl = `https://cdn.discordapp.com/embed/avatars/${idx}.png`;
+                }
+            }
+        } catch { }
+        if (!avatarUrl) {
+            try {
+                const img = document.querySelector('section[class*="panels_"] img[src*="/avatars/"], section[class*="panels_"] [class*="avatar_"] img, [class*="panels"] [class*="avatar"] img, section[aria-label] [class*="avatar"] img');
+                if (img && img.src) avatarUrl = img.src;
+            } catch { }
+        }
+
+        let uidVal = "";
+        if (rankEntry && rankEntry.uid) {
+            uidVal = String(rankEntry.uid).trim().replace(/^uid\s*/i, "");
+        } else if (meId) {
+            uidVal = deriveUid(meId);
+        }
+
+        return { uname, avatarUrl, fallbackAvatarUrl, uidVal };
+    }
+
+    function updateSidebarUser() {
+        if (!sidebarUserEls) return;
+        const { chip, ava, name, uid } = sidebarUserEls;
+        const { uname, avatarUrl, fallbackAvatarUrl, uidVal } = getSidebarUserInfo();
+
+        if (name.textContent !== uname) name.textContent = uname;
+
+        if (uidVal) {
+            if (uid.dataset.uid !== uidVal) {
+                uid.dataset.uid = uidVal;
+                uid.replaceChildren("UID ", h("em", null, uidVal));
+            }
+        } else if (uid.dataset.uid !== "") {
+            uid.dataset.uid = "";
+            uid.textContent = "";
+        }
+
+        const wantSrc = avatarUrl || "";
+        const wantLetter = (uname[0] || "S").toUpperCase();
+        const wantKey = wantSrc ? ("img:" + wantSrc) : ("txt:" + wantLetter);
+        if (ava.dataset.key !== wantKey || !ava.firstChild) {
+            ava.dataset.key = wantKey;
+            if (wantSrc) {
+                const img = h("img", { src: wantSrc, alt: "" });
+                let triedFallback = false;
+                img.addEventListener("error", () => {
+                    if (!triedFallback && fallbackAvatarUrl && img.src !== fallbackAvatarUrl) {
+                        triedFallback = true;
+                        img.src = fallbackAvatarUrl;
+                        return;
+                    }
+                    ava.dataset.key = "txt:" + wantLetter;
+                    ava.replaceChildren(wantLetter);
+                });
+                ava.replaceChildren(img);
+            } else {
+                ava.replaceChildren(wantLetter);
+            }
+        }
+
+        chip.title = "Open Custom Profile · " + uname + (uidVal ? " · UID " + uidVal : "");
+    }
+
+    window.addEventListener("skycord-ranks", updateSidebarUser);
+    window.addEventListener("skycord-profile-save-res", updateSidebarUser);
+    window.addEventListener("skycord-profile-updated", updateSidebarUser);
+    window.addEventListener("skycord-state", updateSidebarUser);
 
     function updateSidebarCounts() {
         if (!panel || !panel.isConnected) return;
@@ -2484,10 +2604,7 @@
                 cntEl.textContent = n !== "" ? String(n) : "";
             }
         }
-        const running = [...plugins.values()].filter(p => p.status === "ok").length;
-        if (sidebarUserCountEl) {
-            sidebarUserCountEl.lastChild.nodeValue = " · " + running + "/" + plugins.size + " on";
-        }
+        updateSidebarUser();
     }
 
     function igWindow(content, closeEl) {
@@ -2523,15 +2640,13 @@
             side.append(tab);
         }
 
-        const running = [...plugins.values()].filter(p => p.status === "ok").length;
         const ava = h("div", { class: "ig-ava" });
-        try { const img = document.querySelector('[class*="panels"] [class*="avatar"] img, section[aria-label] [class*="avatar"] img'); if (img && img.src) ava.append(h("img", { src: img.src, alt: "" })); } catch { }
-        if (!ava.firstChild) ava.textContent = "S";
-        let uname = "Skycord";
-        try { const n = document.querySelector('[class*="panels"] [class*="nameTag"] [class*="title"], [class*="panelTitleContainer"]'); if (n && n.textContent.trim()) uname = n.textContent.trim(); } catch { }
-        sidebarUserCountEl = h("small", null, h("em", null, "Skycord"), " · " + running + "/" + plugins.size + " on");
+        const nameEl = h("b", null, "");
+        const uidEl = h("small", null, "");
         const userChip = h("div", { class: "ig-user", role: "button", tabindex: "0", title: "Open Custom Profile" },
-            ava, h("div", { class: "ig-utxt" }, h("b", null, uname), sidebarUserCountEl));
+            ava, h("div", { class: "ig-utxt" }, nameEl, uidEl));
+        sidebarUserEls = { chip: userChip, ava, name: nameEl, uid: uidEl };
+        updateSidebarUser();
         userChip.addEventListener("click", () => { if (panelView !== "profile") { animateNext = false; openPanel(panelLeft, "profile"); } });
         userChip.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); userChip.click(); } });
 
@@ -6512,7 +6627,6 @@
     (function startRanksBadges() {
         const DEF = { owner: { label: "OWNER", color: "#f0888a", glow: true }, dev: { label: "DEV", color: "#f2a9bc", glow: true }, admin: { label: "ADMIN", color: "#e8c478", glow: true }, premium: { label: "PREMIUM", color: "#b69cf0", glow: true }, supporter: { label: "SUPPORTER", color: "#80d09c", glow: false }, member: { label: "MEMBER", color: "#9dbfea", glow: false } };
         const GENERIC = { label: "Skycord", color: "#9dbfea", glow: false };
-        const deriveUid = id => { let x = 0x811c9dc5; const s = String(id || ""); for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 0x01000193); } return "BC-" + (x >>> 0).toString(16).toUpperCase().padStart(8, "0").slice(0, 6); };
         const reg = () => { const d = (window.__skycordRanks) || {}; return { ranks: Object.assign({}, DEF, d.ranks || {}), users: d.users || {} }; };
         const myId = () => { try { const US = getStore("UserStore"); const me = US && US.getCurrentUser && US.getCurrentUser(); return (me && me.id) || null; } catch { return null; } };
         let beeSrc = null, beeSet = new Set();

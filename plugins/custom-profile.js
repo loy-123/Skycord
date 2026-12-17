@@ -430,6 +430,7 @@ window.Skycord.definePlugin({
                     themeColors: Array.isArray(prof.themeColors) && prof.themeColors.length === 2 ? prof.themeColors : null
                 }));
             } catch { }
+            try { window.dispatchEvent(new CustomEvent("skycord-profile-updated")); } catch { }
         };
 
         const getAllProfiles = () => {
