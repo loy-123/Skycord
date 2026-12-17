@@ -6,8 +6,8 @@
 window.Skycord.definePlugin({
     id: "auto-translator",
     name: "Auto-Translator",
-    version: "1.4.0",
-    description: "Two-way inline translator next to Auto Bot: translates your sent messages and other people's messages in one clean window.",
+    version: "1.5.0",
+    description: "Two-way inline translator next to Auto Bot: translates your sent messages, others' messages, your own messages in any chosen language, and auto-detects the other person's language per DM.",
     author: "Skycord",
     category: "Chat",
     enabledByDefault: true,
@@ -18,6 +18,7 @@ window.Skycord.definePlugin({
             el.remove();
         }
         document.body.removeAttribute("data-bc-at-in");
+        document.body.removeAttribute("data-bc-at-own");
 
         const POPULAR_CODES = ["auto", "en", "pl", "fr", "ru", "es", "de", "uk", "it", "pt", "nl", "ja", "ko", "zh-CN"];
         const LANGUAGES = [
@@ -239,26 +240,53 @@ window.Skycord.definePlugin({
         let chatDot = null;
         let popover = null;
 
-        const savedTranslations = new Map(); // `${mid}:${tl}` -> string | null (null = skipped/same-lang)
-        const MAX_SAVED_TRANSLATIONS = 600;
-        const MAX_SCAN_MESSAGES = 20;
-        const SAVE_STORAGE_KEY = "skycord_at_saved_v1";
+        const savedTranslations = new Map(); // `${mid}:${dir}:${tl}:${sig}` -> string | null (null = skipped/same-lang)
+        const MAX_SAVED_TRANSLATIONS = 700;
+        const MAX_SCAN_MESSAGES = 24;
+        const SAVE_STORAGE_KEY = "skycord_at_saved_v2";
+        const PEER_STORAGE_KEY = "skycord_at_peers_v1";
         let saveFlushTimer = null;
+        let peerFlushTimer = null;
         try {
             const rawSaved = sessionStorage.getItem(SAVE_STORAGE_KEY);
             if (rawSaved) {
                 const parsed = JSON.parse(rawSaved);
                 if (Array.isArray(parsed)) {
-                    for (const [k, v] of parsed.slice(-250)) savedTranslations.set(k, v);
+                    for (const [k, v] of parsed.slice(-300)) savedTranslations.set(k, v);
                 }
             }
         } catch { }
+        const channelPeerLang = new Map(); // channelId -> { lang, ts }
+        const peerDetectPending = new Map(); // channelId -> Promise<string|null>
+        try {
+            const rawPeers = sessionStorage.getItem(PEER_STORAGE_KEY);
+            if (rawPeers) {
+                const parsed = JSON.parse(rawPeers);
+                if (Array.isArray(parsed)) {
+                    for (const [k, v] of parsed.slice(-120)) {
+                        if (k && v && v.lang) channelPeerLang.set(String(k), v);
+                    }
+                }
+            }
+        } catch { }
+
         const inQueue = [];
         const queuedKeys = new Set();
-        let activeIn = 0; // Strictly 1 at a time
+        let activeIn = 0;
+        const MAX_ACTIVE_IN = 2;
+        let outgoingInFlight = 0;
         let cachedMyId = "";
+        let lastChannelId = "";
         let listObserver = null;
         let observedList = null;
+        let observedScroller = null;
+        let scrollScanTimer = null;
+        const trackedTimers = new Set();
+        const addTimer = (fn, ms) => {
+            const id = setTimeout(() => { trackedTimers.delete(id); fn(); }, ms);
+            trackedTimers.add(id);
+            return id;
+        };
 
         const baseLang = code => {
             const c = String(code || "").toLowerCase();
@@ -268,11 +296,37 @@ window.Skycord.definePlugin({
             return c.split("-")[0];
         };
 
+        const normalizeLangCode = code => {
+            if (!code) return null;
+            const raw = String(code).trim();
+            if (!raw || raw.toLowerCase() === "auto" || raw.toLowerCase() === "und") return null;
+            if (LANG_MAP.has(raw) && raw !== "auto") return raw;
+            const low = raw.toLowerCase();
+            if (low === "he") return "iw";
+            if (low === "nb" || low === "nn") return "no";
+            if (low === "zh" || low === "zh-hans" || low === "zh-cn") return "zh-CN";
+            if (low === "zh-hant" || low === "zh-tw" || low === "zh-hk") return "zh-TW";
+            if (LANG_MAP.has(low) && low !== "auto") return low;
+            const b = low.split("-")[0];
+            if (LANG_MAP.has(b) && b !== "auto") return b;
+            return null;
+        };
+
         const langName = code => {
             if (code === "smart") return "Smart Match";
             return LANG_MAP.get(code) || String(code || "").toUpperCase();
         };
         const shortCode = code => (code === "auto" ? "AUTO" : String(code || "").split("-")[0].toUpperCase());
+
+        function getCurrentChannelId() {
+            try {
+                const SC = api.stores && api.stores.get && api.stores.get("SelectedChannelStore");
+                const cid = SC && SC.getChannelId && SC.getChannelId();
+                if (cid) return String(cid);
+            } catch { }
+            const m = /\/channels\/[^/]+\/(\d+)/.exec(location.pathname || "");
+            return m ? m[1] : "";
+        }
 
         function resolveIncomingTarget() {
             const pref = SETTINGS.get("incomingTarget", "smart") || "smart";
@@ -280,6 +334,147 @@ window.Skycord.definePlugin({
             const sl = SETTINGS.get("sourceLang", "auto") || "auto";
             const tl = SETTINGS.get("targetLang", "en") || "en";
             return sl !== "auto" ? sl : tl;
+        }
+
+        function resolveOwnTarget() {
+            const pref = SETTINGS.get("ownTarget", "smart") || "smart";
+            if (pref !== "smart") return pref;
+            return resolveIncomingTarget();
+        }
+
+        function resolveOutgoingTarget(cid) {
+            if (SETTINGS.get("autoMatchPeer", false)) {
+                const chId = String(cid || getCurrentChannelId() || "");
+                const peer = chId && channelPeerLang.get(chId);
+                if (peer && peer.lang) return peer.lang;
+            }
+            return SETTINGS.get("targetLang", "en") || "en";
+        }
+
+        function flushPeerStorage() {
+            clearTimeout(peerFlushTimer);
+            peerFlushTimer = setTimeout(() => {
+                try {
+                    const entries = [...channelPeerLang.entries()].slice(-120);
+                    sessionStorage.setItem(PEER_STORAGE_KEY, JSON.stringify(entries));
+                } catch { }
+            }, 600);
+        }
+
+        function recordPeerLang(cid, rawLang, silent) {
+            const chId = String(cid || "");
+            const lang = normalizeLangCode(rawLang);
+            if (!chId || !lang) return null;
+            const prev = channelPeerLang.get(chId);
+            const changed = !prev || prev.lang !== lang;
+            channelPeerLang.set(chId, { lang, ts: Date.now() });
+            if (channelPeerLang.size > 150) channelPeerLang.delete(channelPeerLang.keys().next().value);
+            flushPeerStorage();
+            if (changed && chId === getCurrentChannelId()) {
+                paintChatBtn();
+                syncPopoverAutoUI();
+                if (!silent && SETTINGS.get("autoMatchPeer", false) && SETTINGS.get("enabled", false)) {
+                    notify(`Auto-Detect: Replying in ${langName(lang)} (${shortCode(lang)})`, "#4ade80");
+                }
+            }
+            return lang;
+        }
+
+        function stripNonText(s) {
+            return String(s || "")
+                .replace(/```[\s\S]*?```|`[^`]+`|https?:\/\/[^\s<>]+|<a?:\w+:\d+>|<@!?\d+>|<#\d+>|<@&\d+>/gi, " ")
+                .replace(/\s+/g, " ")
+                .trim();
+        }
+
+        function getRecentPeerSample(cid) {
+            const chId = String(cid || getCurrentChannelId() || "");
+            if (!chId) return "";
+            const myId = getMyUserId();
+            const snippets = [];
+            try {
+                const MS = api.stores && api.stores.get && api.stores.get("MessageStore");
+                const col = MS && MS.getMessages && MS.getMessages(chId);
+                const arr = col ? (Array.isArray(col._array) ? col._array : (typeof col.toArray === "function" ? col.toArray() : [])) : [];
+                for (let i = arr.length - 1; i >= 0 && snippets.length < 3; i--) {
+                    const m = arr[i];
+                    if (!m || (m.type !== 0 && m.type !== 19) || typeof m.content !== "string") continue;
+                    const aid = m.author && m.author.id ? String(m.author.id) : "";
+                    if (myId && aid && aid === myId) continue;
+                    if (m.author && m.author.bot) continue;
+                    const clean = stripNonText(m.content);
+                    if (clean.length >= 2 && /\p{L}{2,}/u.test(clean)) snippets.push(clean);
+                }
+            } catch { }
+            if (!snippets.length && chId === getCurrentChannelId()) {
+                const nodes = [...document.querySelectorAll(`li[id^="chat-messages-${chId}-"]`)];
+                for (let i = nodes.length - 1; i >= 0 && snippets.length < 3; i--) {
+                    const li = nodes[i];
+                    const m = /^chat-messages-(\d+)-(\d+)$/.exec(li.id || "");
+                    if (!m) continue;
+                    let isSelf = false;
+                    try {
+                        const MS = api.stores && api.stores.get && api.stores.get("MessageStore");
+                        const stored = MS && MS.getMessage && MS.getMessage(m[1], m[2]);
+                        if (stored && stored.author && ((myId && String(stored.author.id) === myId) || stored.author.bot)) isSelf = true;
+                    } catch { }
+                    if (isSelf) continue;
+                    const c = li.querySelector('[id^="message-content-"]');
+                    const clean = stripNonText(c ? c.textContent : "");
+                    if (clean.length >= 2 && /\p{L}{2,}/u.test(clean)) snippets.push(clean);
+                }
+            }
+            if (!snippets.length) return "";
+            // Favor the newest meaningful message first; join up to ~220 chars for accuracy
+            let out = snippets[0];
+            for (let i = 1; i < snippets.length && out.length < 140; i++) {
+                out += " . " + snippets[i];
+            }
+            return out.slice(0, 240);
+        }
+
+        async function detectLanguageOfText(sample) {
+            const q = stripNonText(sample);
+            if (!q || !/\p{L}{2,}/u.test(q)) return null;
+            // Fast local script shortcut for unambiguous non-Latin scripts
+            if (/[\u3040-\u30ff]/.test(q) && !/[a-zа-яё]/i.test(q)) return "ja";
+            if (/[\uac00-\ud7af]/.test(q) && !/[a-zа-яё]/i.test(q)) return "ko";
+            if (/[\u4e00-\u9fff]/.test(q) && !/[\u3040-\u30ff\uac00-\ud7af a-z]/i.test(q)) return "zh-CN";
+            if (/[ąćęłńóśźż]/i.test(q) && !/[а-яё]/i.test(q)) return "pl";
+
+            let res = { ok: false };
+            const retryBridge = bridgeAlive !== false || (Date.now() - lastBridgeFailAt > 10000);
+            if (retryBridge) {
+                res = await sendBridgeCmd({ q, sl: "auto", tl: "en", detectOnly: true, skipMisspelled: false }, 3500);
+            }
+            if (!res.ok) {
+                res = await translateDirectFallback(q, "auto", "en");
+            }
+            if (res && res.ok && res.detectedSrc) {
+                return normalizeLangCode(res.detectedSrc);
+            }
+            return null;
+        }
+
+        function detectChannelPeerLang(cid, force, announce) {
+            const chId = String(cid || getCurrentChannelId() || "");
+            if (!chId) return Promise.resolve(null);
+            if (!force) {
+                const cached = channelPeerLang.get(chId);
+                if (cached && cached.lang && (Date.now() - cached.ts < 120000)) {
+                    return Promise.resolve(cached.lang);
+                }
+            }
+            if (peerDetectPending.has(chId)) return peerDetectPending.get(chId);
+            const p = (async () => {
+                const sample = getRecentPeerSample(chId);
+                if (!sample) return channelPeerLang.get(chId)?.lang || null;
+                const lang = await detectLanguageOfText(sample);
+                if (lang) return recordPeerLang(chId, lang, !announce);
+                return channelPeerLang.get(chId)?.lang || null;
+            })().finally(() => { peerDetectPending.delete(chId); });
+            peerDetectPending.set(chId, p);
+            return p;
         }
 
         function notify(msg, color) {
@@ -490,7 +685,7 @@ window.Skycord.definePlugin({
 
         const RE_FOREIGN_DIACRITICS = /[ąćęłńóśźżàâçéèêëîïôùûüÿñáíóúäöüßа-яё\u3040-\u30ff\uac00-\ud7af\u4e00-\u9fff]/i;
         const RE_NON_EN_WORDS = /\b(?:nie|tak|jest|siema|elo|spoko|kurwa|czemu|gdzie|kiedy|teraz|bardzo|bonjour|salut|merci|oui|pourquoi|avec|dans|hola|gracias|porque|bueno|hallo|danke|nicht|aber|bitte)\b/i;
-        const RE_EN_WORDS = /\b(?:the|and|for|that|this|with|you|are|have|not|but|from|they|what|your|just|like|can|will|was|it's|don't|i'm|cant|dont|lol|lmao|bro|yeah|nah|okay|hey|hello|thanks|please|good|really|going|know|think|want|make|time|when|where|why|how|who|been|were|would|could|should|about|there|their|here|some|more|very|much|too|out|get|got|did|does|doing|still|never|always|right|now|only|even|back|well|look|need|feel|say|said|tell|told)\b/gi;
+        const RE_EN_WORDS = /\b(?:the|and|for|that|this|with|you|are|have|not|but|from|they|what|your|can|will|was|it's|don't|i'm|cant|dont|yeah|nah|hello|thanks|please|really|going|know|think|want|make|when|where|why|how|who|been|were|would|could|should|about|there|their|here|some|more|very|much|too|get|got|did|does|doing|still|never|always|only|even|need|feel|said|tell|told)\b/gi;
         const RE_PL_WORDS = /\b(?:nie|tak|jest|się|sie|ale|jak|coś|cos|teraz|bardzo|tylko|jeszcze|już|juz|może|moze|wiem|masz|mam|cześć|czesc|siema|elo|spoko|dzieki|dzięki)\b/i;
         const RE_FR_WORDS = /\b(?:je|tu|il|elle|nous|vous|ils|est|sont|pas|que|qui|dans|pour|avec|mais|tout|plus|oui|non|merci|salut|bonjour|mdr|ptdr|tkt)\b/i;
         const RE_ES_WORDS = /\b(?:que|para|con|por|como|pero|todo|esto|esta|hola|gracias|bueno|bien|muy|porque|donde|cuando)\b/i;
@@ -507,7 +702,7 @@ window.Skycord.definePlugin({
                 if (RE_FOREIGN_DIACRITICS.test(text) || RE_NON_EN_WORDS.test(text)) return false;
                 const hits = text.match(RE_EN_WORDS);
                 const wordCount = text.trim().split(/\s+/).length;
-                return !!(hits && (hits.length >= 2 || (wordCount <= 4 && hits.length >= 1)));
+                return !!(hits && (hits.length >= 2 || (wordCount <= 3 && hits.length >= 2) || (wordCount <= 2 && hits.length >= 1)));
             }
             if (target === "fr") return (/[àâçéèêëîïôùûüœ]/i.test(text) || RE_FR_WORDS.test(text)) && !/[ąćęłńóśźżа-яё]/i.test(text);
             if (target === "es") return (/[ñ¿¡]/i.test(text) || RE_ES_WORDS.test(text)) && !/[ąćęłńóśźżа-яё]/i.test(text);
@@ -515,13 +710,16 @@ window.Skycord.definePlugin({
             return false;
         }
 
-        async function translateText(rawText, overrideSl, overrideTl) {
+        async function translateText(rawText, overrideSl, overrideTl, opts) {
             const raw = String(rawText || "");
             if (!raw.trim() || /^\s*\/\S+/.test(raw)) return { ok: false, text: raw };
 
+            const isOutgoing = !!(opts && opts.isOutgoing);
             const sl = (overrideSl || SETTINGS.get("sourceLang", "auto") || "auto").trim() || "auto";
-            const tl = (overrideTl || SETTINGS.get("targetLang", "en") || "en").trim() || "en";
-            if ((sl !== "auto" && baseLang(sl) === baseLang(tl)) || (sl === "auto" && looksAlreadyTargetLang(raw, tl))) {
+            const tl = (overrideTl || resolveOutgoingTarget() || "en").trim() || "en";
+            // For outgoing messages, NEVER skip via local regex heuristic (which mis-skips loanwords like "bro"/"ok");
+            // let the real translator detect the language when sl === "auto".
+            if ((sl !== "auto" && baseLang(sl) === baseLang(tl)) || (!isOutgoing && sl === "auto" && looksAlreadyTargetLang(raw, tl))) {
                 return { ok: true, text: raw, detectedSrc: sl === "auto" ? tl : sl, unchanged: true };
             }
 
@@ -545,35 +743,38 @@ window.Skycord.definePlugin({
                 return { ok: true, text: raw, detectedSrc: sl, unchanged: true };
             }
 
-            let res = { ok: false };
-            const retryBridge = bridgeAlive !== false || (Date.now() - lastBridgeFailAt > 15000);
-            if (!retryBridge) {
-                res = await translateDirectFallback(prep.maskedText, sl, tl);
-                if (!res.ok && !warnedRestart) {
-                    warnedRestart = true;
-                    notify("Auto-Translator: Quit Discord from tray & reopen once to activate", "#f0b232");
-                }
-            } else {
-                res = await sendBridgeCmd({ q: prep.maskedText, sl, tl, skipMisspelled: skipUnrecognized }, 2200);
-                if (res.ok) {
-                    if (bridgeAlive !== true) { bridgeAlive = true; updatePopoverBridgeUI(); }
-                } else if (res.timeout) {
-                    lastBridgeFailAt = Date.now();
+            const bridgeTimeout = isOutgoing ? 5000 : 4000;
+            const attemptTranslate = async (useSpellMask) => {
+                const retryBridge = bridgeAlive !== false || (Date.now() - lastBridgeFailAt > 10000);
+                if (!retryBridge) {
                     const direct = await translateDirectFallback(prep.maskedText, sl, tl);
-                    if (direct.ok) {
-                        res = direct;
-                    } else if (bridgeAlive === null) {
-                        bridgeAlive = false;
-                        updatePopoverBridgeUI();
-                        if (!warnedRestart) {
-                            warnedRestart = true;
-                            notify("Auto-Translator: Quit Discord from tray & reopen once to activate", "#f0b232");
-                        }
+                    if (!direct.ok && !warnedRestart) {
+                        warnedRestart = true;
+                        notify("Auto-Translator: Quit Discord from tray & reopen once to activate", "#f0b232");
                     }
+                    return direct;
                 }
+                let r = await sendBridgeCmd({ q: prep.maskedText, sl, tl, skipMisspelled: useSpellMask }, bridgeTimeout);
+                if (r.ok) {
+                    if (bridgeAlive !== true) { bridgeAlive = true; updatePopoverBridgeUI(); }
+                    return r;
+                }
+                if (r.timeout) {
+                    const direct = await translateDirectFallback(prep.maskedText, sl, tl);
+                    if (direct.ok) return direct;
+                    // Only mark bridge dead if a lightweight ping also fails
+                    if (bridgeAlive === null) probeBridge();
+                }
+                return r;
+            };
+
+            let res = await attemptTranslate(skipUnrecognized);
+            // Retry outgoing once quickly without spell-masking if a transient network/rate-limit glitch happened
+            if ((!res || !res.ok) && isOutgoing) {
+                res = await attemptTranslate(false);
             }
 
-            if (!res.ok || !res.text) {
+            if (!res || !res.ok || !res.text) {
                 return { ok: false, text: raw };
             }
 
@@ -613,11 +814,20 @@ window.Skycord.definePlugin({
             if (foot) foot.textContent = bridgeAlive === true ? "Connected" : (bridgeAlive === false ? "Restart Discord required" : "Connecting...");
         }
 
-        // ---------- Optimized 1-by-1 Incoming Translation + Saved Cache + Scoped Watcher ----------
+        // ---------- Optimized Inline Translation (Incoming + Optional Own) + Flux DM-Switch Tracking ----------
+        function wantAnyInline() {
+            if (!SETTINGS.get("enabled", false)) return false;
+            return (SETTINGS.get("translateIncoming", true) !== false) || !!SETTINGS.get("translateOwn", false);
+        }
+
         function syncIncomingBodyAttr() {
-            const active = !!SETTINGS.get("enabled", false) && (SETTINGS.get("translateIncoming", true) !== false);
-            if (active) document.body.setAttribute("data-bc-at-in", "1");
+            const on = !!SETTINGS.get("enabled", false);
+            const inActive = on && (SETTINGS.get("translateIncoming", true) !== false);
+            const ownActive = on && !!SETTINGS.get("translateOwn", false);
+            if (inActive) document.body.setAttribute("data-bc-at-in", "1");
             else document.body.removeAttribute("data-bc-at-in");
+            if (ownActive) document.body.setAttribute("data-bc-at-own", "1");
+            else document.body.removeAttribute("data-bc-at-own");
         }
 
         function saveTranslation(key, val) {
@@ -628,42 +838,61 @@ window.Skycord.definePlugin({
             clearTimeout(saveFlushTimer);
             saveFlushTimer = setTimeout(() => {
                 try {
-                    const entries = [...savedTranslations.entries()].slice(-250);
+                    const entries = [...savedTranslations.entries()].slice(-300);
                     sessionStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(entries));
                 } catch { }
             }, 800);
         }
 
+        function textSig(s) {
+            const t = String(s || "").trim();
+            return t.length + ":" + t.slice(0, 20);
+        }
+
+        function pruneDisconnectedQueue() {
+            for (let i = inQueue.length - 1; i >= 0; i--) {
+                const j = inQueue[i];
+                if (!j.contentEl || !j.contentEl.isConnected) {
+                    queuedKeys.delete(j.key);
+                    inQueue.splice(i, 1);
+                }
+            }
+        }
+
         function pumpInQueue() {
-            if (!SETTINGS.get("enabled", false) || SETTINGS.get("translateIncoming", true) === false) {
+            if (!wantAnyInline()) {
                 inQueue.length = 0;
                 queuedKeys.clear();
                 return;
             }
-            if (activeIn >= 1 || !inQueue.length) return; // Strictly translate 1 message at a time
-            const job = inQueue.shift();
-            queuedKeys.delete(job.key);
-            if (!job.contentEl || !job.contentEl.isConnected) {
-                if (inQueue.length) pumpInQueue();
-                return;
+            // Give outgoing message translations priority so sending never lags or competes for rate limits
+            if (outgoingInFlight > 0) return;
+            while (activeIn < MAX_ACTIVE_IN && inQueue.length) {
+                const job = inQueue.shift();
+                queuedKeys.delete(job.key);
+                if (!job.contentEl || !job.contentEl.isConnected) continue;
+                activeIn++;
+                translateText(job.text, "auto", job.targetLang, { isOutgoing: false }).then(res => {
+                    if (!res || !res.ok) return; // Keep eligible for retry on transient errors
+                    // Feed detected incoming peer language straight into Auto-Detect with 0 extra network calls
+                    if (!job.isMine && job.cid && res.detectedSrc && res.detectedSrc !== "auto") {
+                        recordPeerLang(job.cid, res.detectedSrc, true);
+                    }
+                    if (res.unchanged || !res.text || res.text.trim().toLowerCase() === job.text.trim().toLowerCase()) {
+                        saveTranslation(job.key, null);
+                        return;
+                    }
+                    const srcBadge = res.detectedSrc && res.detectedSrc !== "auto" ? `${shortCode(res.detectedSrc)} \u00b7 ` : "";
+                    const outStr = srcBadge + res.text;
+                    saveTranslation(job.key, outStr);
+                    if (job.contentEl && job.contentEl.isConnected) {
+                        job.contentEl.setAttribute(job.isMine ? "data-bc-tr-own" : "data-bc-tr", outStr);
+                    }
+                }).catch(() => { }).finally(() => {
+                    activeIn = Math.max(0, activeIn - 1);
+                    if (inQueue.length && outgoingInFlight === 0) pumpInQueue();
+                });
             }
-            activeIn = 1;
-            translateText(job.text, "auto", job.targetLang).then(res => {
-                if (!res || !res.ok) return; // Keep eligible for retry on transient errors
-                if (res.unchanged || !res.text || res.text.trim().toLowerCase() === job.text.trim().toLowerCase()) {
-                    saveTranslation(job.key, null);
-                    return;
-                }
-                const srcBadge = res.detectedSrc && res.detectedSrc !== "auto" ? `${shortCode(res.detectedSrc)} \u00b7 ` : "";
-                const outStr = srcBadge + res.text;
-                saveTranslation(job.key, outStr);
-                if (job.contentEl && job.contentEl.isConnected) {
-                    job.contentEl.setAttribute("data-bc-tr", outStr);
-                }
-            }).catch(() => { }).finally(() => {
-                activeIn = 0;
-                if (inQueue.length) pumpInQueue();
-            });
         }
 
         function handleMessageNode(li, prioritize) {
@@ -671,32 +900,24 @@ window.Skycord.definePlugin({
             const m = /^chat-messages-(\d+)-(\d+)$/.exec(li.id);
             if (!m) return;
             const cid = m[1], mid = m[2];
-            const targetLang = resolveIncomingTarget();
-            const key = `${mid}:${targetLang}`;
-
             const contentEl = li.querySelector('[id^="message-content-"]');
             if (!contentEl) return;
 
-            // Instant synchronous apply if this message was already translated/checked before
-            if (savedTranslations.has(key)) {
-                const saved = savedTranslations.get(key);
-                if (saved && contentEl.getAttribute("data-bc-tr") !== saved) {
-                    contentEl.setAttribute("data-bc-tr", saved);
-                }
-                return;
-            }
-
-            if (queuedKeys.has(key)) return;
-
             const myId = getMyUserId();
+            if (!myId) return; // Wait until UserStore / AuthenticationStore loads
+
             const MS = api.stores && api.stores.get && api.stores.get("MessageStore");
             let msgText = "";
             let authorId = "";
+            let isBot = false;
             let skipMsg = false;
+            let hasStored = false;
             try {
                 const stored = MS && MS.getMessage && MS.getMessage(cid, mid);
                 if (stored) {
+                    hasStored = true;
                     authorId = stored.author && stored.author.id ? String(stored.author.id) : "";
+                    isBot = !!(stored.author && stored.author.bot);
                     if ((stored.type !== 0 && stored.type !== 19) || typeof stored.content !== "string" || !stored.content.trim()) {
                         skipMsg = true;
                     } else {
@@ -705,30 +926,50 @@ window.Skycord.definePlugin({
                 }
             } catch { }
 
-            if (skipMsg || (myId && authorId && authorId === myId)) {
-                saveTranslation(key, null);
-                return;
-            }
-            if (!myId) return; // Wait until UserStore / AuthenticationStore loads so we never translate our own messages
+            if (skipMsg) return;
+            // If MessageStore is available but hasn't hydrated this message yet, wait rather than misclassifying own vs incoming
+            if (MS && typeof MS.getMessage === "function" && !hasStored) return;
+
+            const isMine = !!(myId && authorId && authorId === myId);
+            const wantIn = SETTINGS.get("translateIncoming", true) !== false;
+            const wantOwn = !!SETTINGS.get("translateOwn", false);
+            if (isMine && !wantOwn) return;
+            if (!isMine && !wantIn) return;
 
             if (!msgText) {
-                if (li.querySelector('[class*="systemMessage_"], [class*="iconContainer_"]')) {
-                    saveTranslation(key, null);
-                    return;
-                }
+                if (li.querySelector('[class*="systemMessage_"], [class*="iconContainer_"]')) return;
                 msgText = (contentEl.textContent || "").trim();
             }
+            if (!msgText || msgText.length < 2 || msgText.length > 1200) return;
 
-            if (!msgText || msgText.length < 2 || msgText.length > 1200 || looksAlreadyTargetLang(msgText, targetLang)) {
+            const targetLang = isMine ? resolveOwnTarget() : resolveIncomingTarget();
+            const attrName = isMine ? "data-bc-tr-own" : "data-bc-tr";
+            const key = `${mid}:${isMine ? "own" : "in"}:${targetLang}:${textSig(msgText)}`;
+
+            // Instant synchronous apply if this exact message text was already translated/checked
+            if (savedTranslations.has(key)) {
+                const saved = savedTranslations.get(key);
+                if (saved && contentEl.getAttribute(attrName) !== saved) {
+                    contentEl.setAttribute(attrName, saved);
+                }
+                return;
+            }
+
+            if (queuedKeys.has(key)) return;
+
+            if (looksAlreadyTargetLang(msgText, targetLang)) {
                 saveTranslation(key, null);
+                if (!isMine && !isBot && msgText.trim().split(/\s+/).length >= 2) {
+                    recordPeerLang(cid, targetLang, true);
+                }
                 return;
             }
 
             queuedKeys.add(key);
-            const job = { key, contentEl, text: msgText, targetLang };
+            const job = { key, cid, mid, isMine, contentEl, text: msgText, targetLang };
             if (prioritize) inQueue.unshift(job);
             else inQueue.push(job);
-            if (inQueue.length > MAX_SCAN_MESSAGES) {
+            if (inQueue.length > MAX_SCAN_MESSAGES + 12) {
                 const dropped = inQueue.pop();
                 if (dropped) queuedKeys.delete(dropped.key);
             }
@@ -736,7 +977,7 @@ window.Skycord.definePlugin({
 
         function scanLast20() {
             syncIncomingBodyAttr();
-            if (!SETTINGS.get("enabled", false) || SETTINGS.get("translateIncoming", true) === false) return;
+            if (!wantAnyInline()) return;
             const list = observedList && observedList.isConnected
                 ? observedList
                 : document.querySelector('[data-list-id="chat-messages"]');
@@ -744,28 +985,55 @@ window.Skycord.definePlugin({
                 ? [...list.children].filter(el => el.id && el.id.startsWith("chat-messages-"))
                 : [...document.querySelectorAll('li[id^="chat-messages-"]')];
             if (!nodes.length) return;
-            const last20 = nodes.slice(-MAX_SCAN_MESSAGES);
-            // Queue newest messages first so latest chats translate immediately
-            for (let i = last20.length - 1; i >= 0; i--) {
-                handleMessageNode(last20[i], false);
+
+            // Translate visible viewport messages + latest messages so scrolling up also catches up cleanly
+            const vh = window.innerHeight || 900;
+            const picked = [];
+            const seenSet = new Set();
+            for (let i = nodes.length - 1; i >= 0 && picked.length < MAX_SCAN_MESSAGES; i--) {
+                const el = nodes[i];
+                const r = el.getBoundingClientRect();
+                if (r.bottom >= -150 && r.top <= vh + 150) {
+                    picked.push(el);
+                    seenSet.add(el);
+                }
+            }
+            for (let i = nodes.length - 1; i >= Math.max(0, nodes.length - MAX_SCAN_MESSAGES) && picked.length < MAX_SCAN_MESSAGES; i--) {
+                if (!seenSet.has(nodes[i])) picked.push(nodes[i]);
+            }
+            for (const el of picked) {
+                handleMessageNode(el, false);
             }
             pumpInQueue();
         }
 
-        function attachListObserver() {
-            if (!SETTINGS.get("enabled", false) || SETTINGS.get("translateIncoming", true) === false) {
+        const onScrollerScroll = () => {
+            if (!wantAnyInline()) return;
+            clearTimeout(scrollScanTimer);
+            scrollScanTimer = setTimeout(scanLast20, 220);
+        };
+
+        function attachListObserver(force) {
+            if (!wantAnyInline()) {
                 if (listObserver) { listObserver.disconnect(); listObserver = null; observedList = null; }
+                if (observedScroller) { observedScroller.removeEventListener("scroll", onScrollerScroll); observedScroller = null; }
                 return;
             }
-            if (observedList && observedList.isConnected) return;
             const listEl = document.querySelector('[data-list-id="chat-messages"]') ||
                 (() => { const li = document.querySelector('li[id^="chat-messages-"]'); return li && li.parentElement; })();
             if (!listEl || !listEl.isConnected) return;
+            if (!force && observedList === listEl && listObserver) return;
 
             if (listObserver) listObserver.disconnect();
             observedList = listEl;
+            const sc = listEl.closest('[class*="scroller_"], [class*="scrollerBase_"]');
+            if (sc !== observedScroller) {
+                if (observedScroller) observedScroller.removeEventListener("scroll", onScrollerScroll);
+                observedScroller = sc;
+                if (observedScroller) observedScroller.addEventListener("scroll", onScrollerScroll, { passive: true });
+            }
             listObserver = new MutationObserver(mutations => {
-                if (!SETTINGS.get("enabled", false) || SETTINGS.get("translateIncoming", true) === false) return;
+                if (!wantAnyInline()) return;
                 let queuedAny = false;
                 for (const mut of mutations) {
                     for (const node of mut.addedNodes) {
@@ -773,6 +1041,9 @@ window.Skycord.definePlugin({
                         if (node.tagName === "LI" && node.id && node.id.startsWith("chat-messages-")) {
                             handleMessageNode(node, true);
                             queuedAny = true;
+                        } else if (node.querySelectorAll) {
+                            const nested = node.querySelectorAll('li[id^="chat-messages-"]');
+                            for (const li of nested) { handleMessageNode(li, true); queuedAny = true; }
                         }
                     }
                 }
@@ -782,38 +1053,121 @@ window.Skycord.definePlugin({
             scanLast20();
         }
 
-        function retranslateVisibleIncoming() {
-            for (const el of document.querySelectorAll('[id^="message-content-"][data-bc-tr]')) {
-                el.removeAttribute("data-bc-tr");
+        function retranslateVisibleIncoming(scope) {
+            const doIn = !scope || scope === "all" || scope === "in";
+            const doOwn = !scope || scope === "all" || scope === "own";
+            if (doIn) {
+                for (const el of document.querySelectorAll('[id^="message-content-"][data-bc-tr]')) el.removeAttribute("data-bc-tr");
+            }
+            if (doOwn) {
+                for (const el of document.querySelectorAll('[id^="message-content-"][data-bc-tr-own]')) el.removeAttribute("data-bc-tr-own");
             }
             inQueue.length = 0;
             queuedKeys.clear();
-            savedTranslations.clear();
-            try { sessionStorage.removeItem(SAVE_STORAGE_KEY); } catch { }
+            if (!scope || scope === "all") {
+                savedTranslations.clear();
+                try { sessionStorage.removeItem(SAVE_STORAGE_KEY); } catch { }
+            } else {
+                const tag = ":" + scope + ":";
+                for (const k of [...savedTranslations.keys()]) {
+                    if (k.includes(tag)) savedTranslations.delete(k);
+                }
+            }
+            attachListObserver(false);
             scanLast20();
         }
 
-        // Re-translate edited incoming messages cleanly via Flux MESSAGE_UPDATE
-        try {
-            if (api.flux && typeof api.flux.subscribe === "function") {
-                api.flux.subscribe("MESSAGE_UPDATE", payload => {
-                    if (!SETTINGS.get("enabled", false) || SETTINGS.get("translateIncoming", true) === false) return;
+        function onChannelChanged(newCid) {
+            const cid = String(newCid || getCurrentChannelId() || "");
+            if (cid) lastChannelId = cid;
+            pruneDisconnectedQueue();
+            paintChatBtn();
+            syncPopoverAutoUI();
+            if (SETTINGS.get("enabled", false)) {
+                // Staggered scans handle Discord's async React hydration when switching DMs
+                addTimer(() => { attachListObserver(false); scanLast20(); }, 70);
+                addTimer(() => { attachListObserver(false); scanLast20(); }, 320);
+                addTimer(() => { scanLast20(); }, 900);
+                if (SETTINGS.get("autoMatchPeer", false) && cid) {
+                    addTimer(() => { detectChannelPeerLang(cid, false, false); }, 180);
+                }
+            }
+        }
+
+        // Subscribe to Flux events (retrying via runDomPass if Discord's Flux dispatcher wasn't ready on cold boot)
+        let fluxWired = false;
+        function ensureFluxWired() {
+            if (fluxWired) return true;
+            try {
+                if (!api.flux || typeof api.flux.subscribe !== "function") return false;
+                const ok1 = api.flux.subscribe("CHANNEL_SELECT", payload => {
+                    onChannelChanged(payload && payload.channelId);
+                });
+                if (!ok1) return false;
+                api.flux.subscribe("LOAD_MESSAGES_SUCCESS", payload => {
+                    const cid = payload && payload.channelId ? String(payload.channelId) : "";
+                    if (!cid || cid !== getCurrentChannelId()) return;
+                    if (SETTINGS.get("enabled", false)) {
+                        addTimer(() => { attachListObserver(false); scanLast20(); }, 80);
+                        if (SETTINGS.get("autoMatchPeer", false)) {
+                            addTimer(() => { detectChannelPeerLang(cid, false, false); }, 160);
+                        }
+                    }
+                });
+                api.flux.subscribe("MESSAGE_CREATE", payload => {
+                    if (!SETTINGS.get("enabled", false)) return;
                     const msg = payload && payload.message;
                     if (!msg || !msg.id || !msg.channel_id) return;
-                    const targetLang = resolveIncomingTarget();
-                    const key = `${msg.id}:${targetLang}`;
-                    savedTranslations.delete(key);
-                    queuedKeys.delete(key);
+                    const cid = String(msg.channel_id);
+                    const curCid = getCurrentChannelId();
+                    if (cid !== curCid) return;
+                    const myId = getMyUserId();
+                    const aid = msg.author && msg.author.id ? String(msg.author.id) : "";
+                    const isMine = !!(myId && aid && aid === myId);
+                    if (!isMine && !(msg.author && msg.author.bot) && SETTINGS.get("autoMatchPeer", false) && typeof msg.content === "string") {
+                        const clean = stripNonText(msg.content);
+                        if (clean.length >= 2 && /\p{L}{2,}/u.test(clean)) {
+                            const dp = detectLanguageOfText(clean)
+                                .then(lang => (lang ? recordPeerLang(cid, lang, false) : null))
+                                .finally(() => { if (peerDetectPending.get(cid) === dp) peerDetectPending.delete(cid); });
+                            peerDetectPending.set(cid, dp);
+                        }
+                    }
+                    if (wantAnyInline()) {
+                        const tryHandle = () => {
+                            const li = document.getElementById(`chat-messages-${cid}-${msg.id}`);
+                            if (li) { handleMessageNode(li, true); pumpInQueue(); return true; }
+                            return false;
+                        };
+                        addTimer(() => { if (!tryHandle()) addTimer(tryHandle, 240); }, 45);
+                    }
+                });
+                api.flux.subscribe("MESSAGE_UPDATE", payload => {
+                    if (!wantAnyInline()) return;
+                    const msg = payload && payload.message;
+                    if (!msg || !msg.id || !msg.channel_id) return;
+                    const prefix = `${msg.id}:`;
+                    for (const k of [...savedTranslations.keys()]) {
+                        if (k.startsWith(prefix)) savedTranslations.delete(k);
+                    }
+                    for (const k of [...queuedKeys]) {
+                        if (k.startsWith(prefix)) queuedKeys.delete(k);
+                    }
                     const li = document.getElementById(`chat-messages-${msg.channel_id}-${msg.id}`);
                     if (li) {
                         const c = li.querySelector('[id^="message-content-"]');
-                        if (c) c.removeAttribute("data-bc-tr");
+                        if (c) { c.removeAttribute("data-bc-tr"); c.removeAttribute("data-bc-tr-own"); }
                         handleMessageNode(li, true);
                         pumpInQueue();
                     }
                 });
+                fluxWired = true;
+                return true;
+            } catch {
+                return false;
             }
-        } catch { }
+        }
+        ensureFluxWired();
 
         probeBridge();
 
@@ -831,17 +1185,52 @@ window.Skycord.definePlugin({
             entry.resolve(d);
         });
 
-        // Zero input/typing watchers: translates strictly on Send and new incoming <li> nodes only.
+        // Outgoing send hook: prioritizes outgoing translation and awaits Auto-Detect if switching DMs quickly
+        api.messages.onSend((msg, ctx) => {
+            if (!SETTINGS.get("enabled", false)) return;
+            const cid = ctx && ctx.channelId ? String(ctx.channelId) : getCurrentChannelId();
 
-        api.messages.onSend(msg => {
-            if (!SETTINGS.get("enabled", false) || SETTINGS.get("translateOutgoing", true) === false) return;
+            // Even if outgoing translation is OFF, if "See My Messages Translated" is ON, schedule post-send translation
+            if (SETTINGS.get("translateOwn", false) && ctx && typeof ctx.onSent === "function") {
+                ctx.onSent(sentMsg => {
+                    if (!sentMsg || !sentMsg.id) return;
+                    const scid = String(sentMsg.channel_id || cid || getCurrentChannelId());
+                    const tryOwn = () => {
+                        const li = document.getElementById(`chat-messages-${scid}-${sentMsg.id}`);
+                        if (li) { handleMessageNode(li, true); pumpInQueue(); return true; }
+                        return false;
+                    };
+                    addTimer(() => { if (!tryOwn()) addTimer(tryOwn, 320); }, 90);
+                });
+            }
+
+            if (SETTINGS.get("translateOutgoing", true) === false) return;
             if (!msg || typeof msg.content !== "string" || !msg.content.trim()) return;
-            return translateText(msg.content).then(out => {
-                if (out && out.ok && out.text && out.text !== msg.content) {
-                    msg.content = out.text;
+
+            outgoingInFlight++;
+            return (async () => {
+                try {
+                    let targetTl = resolveOutgoingTarget(cid);
+                    // If Auto-Detect is ON, wait for any in-flight detection or run detection immediately for fresh DMs
+                    if (SETTINGS.get("autoMatchPeer", false) && cid) {
+                        if (peerDetectPending.has(cid)) {
+                            const fresh = await peerDetectPending.get(cid);
+                            if (fresh) targetTl = fresh;
+                        } else if (!channelPeerLang.get(cid)) {
+                            const detected = await detectChannelPeerLang(cid, false, false);
+                            if (detected) targetTl = detected;
+                        }
+                    }
+                    const out = await translateText(msg.content, undefined, targetTl, { isOutgoing: true });
+                    if (out && out.ok && out.text && out.text !== msg.content) {
+                        msg.content = out.text;
+                    }
+                    return msg;
+                } finally {
+                    outgoingInFlight = Math.max(0, outgoingInFlight - 1);
+                    if (outgoingInFlight === 0 && inQueue.length) pumpInQueue();
                 }
-                return msg;
-            });
+            })();
         }, 5);
 
         // ---------- High-Contrast Clean Styles ----------
@@ -850,7 +1239,8 @@ window.Skycord.definePlugin({
                 from{opacity:0;transform:translateY(5px) scale(.985)}
                 to{opacity:1;transform:translateY(0) scale(1)}
             }
-            body[data-bc-at-in="1"] [id^="message-content-"][data-bc-tr]::after{
+            body[data-bc-at-in="1"] [id^="message-content-"][data-bc-tr]::after,
+            body[data-bc-at-own="1"] [id^="message-content-"][data-bc-tr-own]::after{
                 content:attr(data-bc-tr);
                 display:block;
                 margin-top:3px;
@@ -869,8 +1259,16 @@ window.Skycord.definePlugin({
                 word-break:break-word;
                 transition:color .12s ease;
             }
+            body[data-bc-at-own="1"] [id^="message-content-"][data-bc-tr-own]::after{
+                content:attr(data-bc-tr-own);
+                color:color-mix(in srgb,#4ade80 35%,#c4ccd9);
+                background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='22' viewBox='0 0 18 22' fill='none'%3E%3Cpath d='M6 0V9Q6 14 11 14H17' stroke='rgba(74,222,128,0.45)' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+            }
             body[data-bc-at-in="1"] li[id^="chat-messages-"]:hover [id^="message-content-"][data-bc-tr]::after{
                 color:color-mix(in srgb,var(--sky-ac,#9dbfea) 55%,#eef2f7);
+            }
+            body[data-bc-at-own="1"] li[id^="chat-messages-"]:hover [id^="message-content-"][data-bc-tr-own]::after{
+                color:color-mix(in srgb,#4ade80 58%,#eef2f7);
             }
 
             .bc-at-chatbtn{
@@ -957,6 +1355,18 @@ window.Skycord.definePlugin({
             }
             .bc-at-chip:hover{color:#fff;border-color:rgba(255,255,255,.2)}
             .bc-at-chip.active{color:#4ade80;border-color:rgba(74,222,128,.55);background:rgba(74,222,128,.12)}
+            .bc-at-qbar{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+            .bc-at-qbtn{
+                display:flex;align-items:center;justify-content:center;gap:6px;
+                height:30px;padding:0 9px;border-radius:8px;cursor:pointer;
+                font-size:11px;font-weight:700;letter-spacing:.01em;
+                background:#141720;color:#b8c1d1;border:1px solid rgba(255,255,255,.09);
+                transition:background .14s ease,border-color .14s ease,color .14s ease;
+                white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+            }
+            .bc-at-qbtn:hover{background:#1b202e;color:#fff;border-color:rgba(255,255,255,.2)}
+            .bc-at-qbtn.on{background:rgba(74,222,128,.16);color:#6ee7a0;border-color:rgba(74,222,128,.55)}
+            .bc-at-qbtn.on-blue{background:rgba(126,182,255,.16);color:#9fd0ff;border-color:rgba(126,182,255,.55)}
 
             .bc-at-list{display:flex;flex-direction:column;gap:5px}
             .bc-at-row{
@@ -1043,10 +1453,19 @@ window.Skycord.definePlugin({
             if (!chatBtn) return;
             const on = !!SETTINGS.get("enabled", false);
             const sl = SETTINGS.get("sourceLang", "auto");
-            const tl = SETTINGS.get("targetLang", "en");
+            const cid = getCurrentChannelId();
+            const tl = resolveOutgoingTarget(cid);
+            const autoOn = !!SETTINGS.get("autoMatchPeer", false);
             const inTl = resolveIncomingTarget();
+            const ownOn = !!SETTINGS.get("translateOwn", false);
+            const ownTl = resolveOwnTarget();
             chatBtn.classList.toggle("on", on);
-            chatBtn.title = `Auto-Translator: ${on ? "ON" : "OFF"} (Send: ${langName(sl)} \u2192 ${langName(tl)} | Read: ${langName(inTl)})\nLeft-click: Turn ${on ? "OFF" : "ON"} | Right-click: Options`;
+            chatBtn.title = `Auto-Translator: ${on ? "ON" : "OFF"} (Send: ${langName(sl)} \u2192 ${langName(tl)}${autoOn ? " [Auto-Detect]" : ""} | Read: ${langName(inTl)}${ownOn ? " | Mine: " + langName(ownTl) : ""})\nLeft-click: Turn ${on ? "OFF" : "ON"} | Right-click: Options`;
+        }
+
+        let popoverSyncAutoFn = null;
+        function syncPopoverAutoUI() {
+            if (popover && typeof popoverSyncAutoFn === "function") popoverSyncAutoFn();
         }
 
         function setEnabled(next) {
@@ -1054,12 +1473,15 @@ window.Skycord.definePlugin({
             paintChatBtn();
             syncIncomingBodyAttr();
             if (next) {
-                attachListObserver();
+                attachListObserver(false);
                 scanLast20();
-            } else if (listObserver) {
-                listObserver.disconnect();
-                listObserver = null;
-                observedList = null;
+                if (SETTINGS.get("autoMatchPeer", false)) {
+                    const cid = getCurrentChannelId();
+                    if (cid) detectChannelPeerLang(cid, false, false);
+                }
+            } else {
+                if (listObserver) { listObserver.disconnect(); listObserver = null; observedList = null; }
+                if (observedScroller) { observedScroller.removeEventListener("scroll", onScrollerScroll); observedScroller = null; }
             }
         }
 
@@ -1074,6 +1496,7 @@ window.Skycord.definePlugin({
         function closePopover() {
             for (const el of document.querySelectorAll("#bc-at-popover")) el.remove();
             popover = null;
+            popoverSyncAutoFn = null;
         }
 
         function fillSelect(sel, list, selected) {
@@ -1102,15 +1525,19 @@ window.Skycord.definePlugin({
             popover.id = "bc-at-popover";
 
             const slInit = SETTINGS.get("sourceLang", "auto");
-            const tlInit = SETTINGS.get("targetLang", "en");
+            const curCid = getCurrentChannelId();
+            const tlInit = resolveOutgoingTarget(curCid);
             const inInit = SETTINGS.get("incomingTarget", "smart");
+            const ownInit = SETTINGS.get("ownTarget", "smart");
+            const autoInit = !!SETTINGS.get("autoMatchPeer", false);
+            const ownOnInit = !!SETTINGS.get("translateOwn", false);
             const isOn = !!SETTINGS.get("enabled", false);
 
             popover.innerHTML = `
                 <div class="bc-at-head">
                     <div class="bc-at-head-l">
                         <span class="bc-at-title">Auto-Translator</span>
-                        <span class="bc-at-pairtag" id="bc-at-pairtag">${shortCode(slInit)} \u2192 ${shortCode(tlInit)}</span>
+                        <span class="bc-at-pairtag" id="bc-at-pairtag">${shortCode(slInit)} \u2192 ${shortCode(tlInit)}${autoInit ? " \u00b7 AUTO" : ""}</span>
                     </div>
                     <button type="button" class="bc-at-power${isOn ? " on" : ""}" id="bc-at-toggle">${isOn ? "ON" : "OFF"}</button>
                 </div>
@@ -1123,11 +1550,19 @@ window.Skycord.definePlugin({
                         <button type="button" class="bc-at-swap" id="bc-at-swap" title="Swap languages">\u21c4</button>
                         <select class="bc-at-sel" id="bc-at-tl" title="Send translated to"></select>
                     </div>
+                    <div class="bc-at-qbar">
+                        <button type="button" class="bc-at-qbtn${autoInit ? " on" : ""}" id="bc-at-autodetect" title="Automatically detect the other person's language in each DM/channel and reply in it">${autoInit ? ("\u2728 Auto: " + shortCode(tlInit)) : "\u2728 Auto-Detect"}</button>
+                        <button type="button" class="bc-at-qbtn${ownOnInit ? " on-blue" : ""}" id="bc-at-seemine" title="Also show your own sent messages translated in your chosen language">${ownOnInit ? ("\u2713 Mine: " + shortCode(resolveOwnTarget())) : "See Mine"}</button>
+                    </div>
                     <div class="bc-at-chips" id="bc-at-chips"></div>
                     <div class="bc-at-list" id="bc-at-switches"></div>
                     <div class="bc-at-subsel-wrap">
                         <span class="bc-at-row-s" style="margin:0;white-space:nowrap">Translate theirs to:</span>
                         <select class="bc-at-subsel" id="bc-at-in-tl" title="Language for incoming messages"></select>
+                    </div>
+                    <div class="bc-at-subsel-wrap">
+                        <span class="bc-at-row-s" style="margin:0;white-space:nowrap">Translate mine to:</span>
+                        <select class="bc-at-subsel" id="bc-at-own-tl" title="Language for viewing your own translated messages"></select>
                     </div>
                     <button type="button" class="bc-at-extra-btn" id="bc-at-extra-btn">
                         <span>Custom Slang & Live Test</span>
@@ -1154,9 +1589,12 @@ window.Skycord.definePlugin({
             const $ = id => popover.querySelector("#" + id);
             const togBtn = $("bc-at-toggle");
             const pairTag = $("bc-at-pairtag");
+            const autoBtn = $("bc-at-autodetect");
+            const mineBtn = $("bc-at-seemine");
             const slHost = $("bc-at-sl");
             const tlHost = $("bc-at-tl");
             const inHost = $("bc-at-in-tl");
+            const ownHost = $("bc-at-own-tl");
             const slSel = api.ui.select(ORDERED_SOURCE, slInit, v => {
                 if (!v || v === "-") return;
                 SETTINGS.set("sourceLang", v);
@@ -1170,6 +1608,11 @@ window.Skycord.definePlugin({
 
             const tlSel = api.ui.select(ORDERED_TARGET, tlInit, v => {
                 if (!v || v === "-") return;
+                // Manual target choice overrides Auto-Detect so user stays in full control
+                if (SETTINGS.get("autoMatchPeer", false)) {
+                    SETTINGS.set("autoMatchPeer", false);
+                    syncSwitchEl("autoMatchPeer", false);
+                }
                 SETTINGS.set("targetLang", v);
                 saveRecentPair(SETTINGS.get("sourceLang", "auto"), v);
                 syncHead();
@@ -1183,11 +1626,33 @@ window.Skycord.definePlugin({
                 if (!v || v === "-") return;
                 SETTINGS.set("incomingTarget", v);
                 paintChatBtn();
-                retranslateVisibleIncoming();
+                syncQuickButtons();
+                retranslateVisibleIncoming("in");
+                if (SETTINGS.get("ownTarget", "smart") === "smart" && SETTINGS.get("translateOwn", false)) {
+                    retranslateVisibleIncoming("own");
+                }
             });
             inSel.style.flex = "1";
             inSel.style.minWidth = "0";
             inHost.replaceWith(inSel);
+
+            const ownSel = api.ui.select(ORDERED_INCOMING, ownInit, v => {
+                if (!v || v === "-") return;
+                SETTINGS.set("ownTarget", v);
+                // Auto-enable "See Mine" when the user picks an explicit language for their own messages
+                if (!SETTINGS.get("translateOwn", false)) {
+                    SETTINGS.set("translateOwn", true);
+                    syncSwitchEl("translateOwn", true);
+                    syncIncomingBodyAttr();
+                }
+                paintChatBtn();
+                syncQuickButtons();
+                retranslateVisibleIncoming("own");
+            });
+            ownSel.style.flex = "1";
+            ownSel.style.minWidth = "0";
+            ownHost.replaceWith(ownSel);
+
             const swapBtn = $("bc-at-swap");
             const chipsEl = $("bc-at-chips");
             const switchesEl = $("bc-at-switches");
@@ -1200,14 +1665,71 @@ window.Skycord.definePlugin({
             const customTa = $("bc-at-custom");
             customTa.value = String(SETTINGS.get("customSlang", "") || "");
 
+            const switchMap = new Map();
+            const syncSwitchEl = (key, val) => {
+                const sw = switchMap.get(key);
+                if (sw) sw.classList.toggle("on", !!val);
+            };
+
             const reposition = () => {
                 if (!popover || !anchor) return;
                 const rect = anchor.getBoundingClientRect();
                 const pw = 336;
-                const ph = popover.offsetHeight || 400;
+                const ph = popover.offsetHeight || 440;
                 popover.style.left = Math.max(12, Math.min(window.innerWidth - pw - 12, rect.right - pw)) + "px";
                 popover.style.top = Math.max(12, rect.top - ph - 10) + "px";
             };
+
+            const syncQuickButtons = () => {
+                const autoOn = !!SETTINGS.get("autoMatchPeer", false);
+                const effTl = resolveOutgoingTarget(getCurrentChannelId());
+                autoBtn.classList.toggle("on", autoOn);
+                autoBtn.textContent = autoOn ? ("\u2728 Auto: " + shortCode(effTl)) : "\u2728 Auto-Detect";
+
+                const ownOn = !!SETTINGS.get("translateOwn", false);
+                mineBtn.classList.toggle("on-blue", ownOn);
+                mineBtn.textContent = ownOn ? ("\u2713 Mine: " + shortCode(resolveOwnTarget())) : "See Mine";
+            };
+
+            const toggleAutoDetect = async nextVal => {
+                const next = typeof nextVal === "boolean" ? nextVal : !SETTINGS.get("autoMatchPeer", false);
+                SETTINGS.set("autoMatchPeer", next);
+                syncSwitchEl("autoMatchPeer", next);
+                if (next) {
+                    const cid = getCurrentChannelId();
+                    autoBtn.textContent = "\u2728 Detecting...";
+                    const detected = cid ? await detectChannelPeerLang(cid, true, false) : null;
+                    if (detected) {
+                        notify(`Auto-Detect ON: Replying in ${langName(detected)} (${shortCode(detected)})`, "#4ade80");
+                    } else {
+                        notify("Auto-Detect ON: Will match this chat's language as messages arrive", "#7eb6ff");
+                    }
+                    if (!popover) { paintChatBtn(); return; }
+                    fillSelect(tlSel, ORDERED_TARGET, resolveOutgoingTarget(cid));
+                } else {
+                    fillSelect(tlSel, ORDERED_TARGET, SETTINGS.get("targetLang", "en"));
+                    notify("Auto-Detect OFF (using manual target language)", "#a1a1aa");
+                }
+                syncHead(true);
+                renderChips();
+            };
+
+            const toggleSeeMine = nextVal => {
+                const next = typeof nextVal === "boolean" ? nextVal : !SETTINGS.get("translateOwn", false);
+                SETTINGS.set("translateOwn", next);
+                syncSwitchEl("translateOwn", next);
+                syncIncomingBodyAttr();
+                paintChatBtn();
+                syncQuickButtons();
+                if (next) {
+                    attachListObserver(false);
+                    scanLast20();
+                    notify(`Showing your messages in ${langName(resolveOwnTarget())}`, "#7eb6ff");
+                }
+            };
+
+            autoBtn.onclick = () => toggleAutoDetect();
+            mineBtn.onclick = () => toggleSeeMine();
 
             const makeSwitchRow = (title, desc, key, defVal, onFlip) => {
                 const row = document.createElement("div");
@@ -1215,11 +1737,12 @@ window.Skycord.definePlugin({
                 const info = document.createElement("div");
                 info.innerHTML = `<div class="bc-at-row-t">${title}</div><div class="bc-at-row-s">${desc}</div>`;
                 const sw = document.createElement("span");
-                const cur = SETTINGS.get(key, defVal) !== false;
+                const cur = defVal ? SETTINGS.get(key, true) !== false : !!SETTINGS.get(key, false);
                 sw.className = "bc-at-sw" + (cur ? " on" : "");
                 sw.setAttribute("role", "switch");
+                switchMap.set(key, sw);
                 row.onclick = () => {
-                    const next = SETTINGS.get(key, defVal) === false;
+                    const next = !(defVal ? SETTINGS.get(key, true) !== false : !!SETTINGS.get(key, false));
                     SETTINGS.set(key, next);
                     sw.classList.toggle("on", next);
                     onFlip?.(next);
@@ -1230,26 +1753,38 @@ window.Skycord.definePlugin({
 
             switchesEl.append(
                 makeSwitchRow("Translate My Messages", "Translates what you send", "translateOutgoing", true),
+                makeSwitchRow("Auto-Detect Person's Language", "Auto-picks reply language per DM/channel", "autoMatchPeer", false, next => toggleAutoDetect(next)),
                 makeSwitchRow("Translate Their Messages", "Shows translation under others' texts", "translateIncoming", true, () => {
                     syncIncomingBodyAttr();
-                    attachListObserver();
+                    attachListObserver(false);
                     scanLast20();
                 }),
+                makeSwitchRow("See My Messages Translated", "Shows your own messages in your chosen language", "translateOwn", false, next => toggleSeeMine(next)),
                 makeSwitchRow("Proper Grammar", "Clean grammar, caps & punctuation", "properGrammar", true),
                 makeSwitchRow("Slang Support", "Understands EN / PL / FR / RU / gaming slang", "expandSlang", true),
                 makeSwitchRow("Keep Typos & Unknowns", "Leaves misspelled/unknown words as typed", "skipUnrecognized", true),
                 makeSwitchRow("Show Icon in Chat Bar", "Toggle icon visibility (Ctrl+Shift+T anytime)", "showChatButton", true, () => ensureChatButton())
             );
 
-            const syncHead = () => {
+            const syncHead = (skipRetranslate) => {
                 const sl = SETTINGS.get("sourceLang", "auto");
-                const tl = SETTINGS.get("targetLang", "en");
-                pairTag.textContent = `${shortCode(sl)} \u2192 ${shortCode(tl)}`;
+                const effTl = resolveOutgoingTarget(getCurrentChannelId());
+                const autoOn = !!SETTINGS.get("autoMatchPeer", false);
+                pairTag.textContent = `${shortCode(sl)} \u2192 ${shortCode(effTl)}${autoOn ? " \u00b7 AUTO" : ""}`;
+                syncQuickButtons();
                 paintChatBtn();
-                retranslateVisibleIncoming();
+                if (!skipRetranslate) retranslateVisibleIncoming("all");
+            };
+
+            popoverSyncAutoFn = () => {
+                if (!popover) return;
+                const effTl = resolveOutgoingTarget(getCurrentChannelId());
+                if (SETTINGS.get("autoMatchPeer", false)) fillSelect(tlSel, ORDERED_TARGET, effTl);
+                syncHead(true);
             };
 
             const renderChips = () => {
+                const autoOn = !!SETTINGS.get("autoMatchPeer", false);
                 const curPair = `${SETTINGS.get("sourceLang", "auto")}|${SETTINGS.get("targetLang", "en")}`;
                 const saved = SETTINGS.get("recentPairs", null);
                 const list = Array.isArray(saved) && saved.length
@@ -1259,10 +1794,14 @@ window.Skycord.definePlugin({
                 for (const [a, b] of list) {
                     const chip = document.createElement("button");
                     chip.type = "button";
-                    chip.className = "bc-at-chip" + (`${a}|${b}` === curPair ? " active" : "");
+                    chip.className = "bc-at-chip" + (!autoOn && `${a}|${b}` === curPair ? " active" : "");
                     chip.textContent = `${shortCode(a)}\u2192${shortCode(b)}`;
                     chip.title = `${langName(a)} \u2192 ${langName(b)}`;
                     chip.onclick = () => {
+                        if (SETTINGS.get("autoMatchPeer", false)) {
+                            SETTINGS.set("autoMatchPeer", false);
+                            syncSwitchEl("autoMatchPeer", false);
+                        }
                         SETTINGS.set("sourceLang", a);
                         SETTINGS.set("targetLang", b);
                         fillSelect(slSel, ORDERED_SOURCE, a);
@@ -1274,6 +1813,7 @@ window.Skycord.definePlugin({
                 }
             };
             renderChips();
+            syncQuickButtons();
             reposition();
 
             extraBtn.onclick = () => {
@@ -1290,6 +1830,10 @@ window.Skycord.definePlugin({
             };
 
             swapBtn.onclick = () => {
+                if (SETTINGS.get("autoMatchPeer", false)) {
+                    SETTINGS.set("autoMatchPeer", false);
+                    syncSwitchEl("autoMatchPeer", false);
+                }
                 const curSl = SETTINGS.get("sourceLang", "auto");
                 const curTl = SETTINGS.get("targetLang", "en");
                 const nextSl = curTl;
@@ -1310,7 +1854,7 @@ window.Skycord.definePlugin({
                 const val = testIn.value.trim();
                 if (!val) return;
                 testOut.textContent = "Translating...";
-                const res = await translateText(val);
+                const res = await translateText(val, undefined, resolveOutgoingTarget(getCurrentChannelId()), { isOutgoing: true });
                 if (!popover) return;
                 testOut.textContent = res && res.ok ? res.text : "Quit Discord from tray and reopen once so the translator bridge loads.";
                 reposition();
@@ -1370,19 +1914,33 @@ window.Skycord.definePlugin({
         }
 
         const runDomPass = () => {
+            if (!fluxWired) ensureFluxWired();
             const wantBtn = SETTINGS.get("showChatButton", true) !== false;
             if (wantBtn && (!chatBtn || !chatBtn.isConnected)) ensureChatButton();
             else if (!wantBtn && chatBtn) ensureChatButton();
 
-            if (SETTINGS.get("enabled", false) && SETTINGS.get("translateIncoming", true) !== false) {
-                if (!observedList || !observedList.isConnected) attachListObserver();
+            // Fallback DM/channel switch detection even if Flux wasn't ready yet at boot
+            const curCid = getCurrentChannelId();
+            if (curCid && curCid !== lastChannelId) {
+                onChannelChanged(curCid);
+                return;
+            }
+
+            if (wantAnyInline()) {
+                const curList = document.querySelector('[data-list-id="chat-messages"]');
+                if (!observedList || !observedList.isConnected || (curList && curList !== observedList)) {
+                    attachListObserver(true);
+                } else {
+                    scanLast20();
+                }
             } else if (listObserver) {
                 listObserver.disconnect();
                 listObserver = null;
                 observedList = null;
+                if (observedScroller) { observedScroller.removeEventListener("scroll", onScrollerScroll); observedScroller = null; }
             }
         };
-        api.dom.observe(runDomPass, { throttle: 1500 });
+        api.dom.observe(runDomPass, { throttle: 900 });
         try { runDomPass(); } catch { }
 
         api.on(document, "pointerdown", e => {
@@ -1402,22 +1960,30 @@ window.Skycord.definePlugin({
             }
         });
 
-        this._helpers = { ORDERED_SOURCE, ORDERED_TARGET, translateText, setEnabled, paintChatBtn };
+        this._helpers = { ORDERED_SOURCE, ORDERED_TARGET, translateText, setEnabled, paintChatBtn, detectChannelPeerLang };
 
         api.cleanup(() => {
             this._helpers = null;
             clearTimeout(saveFlushTimer);
+            clearTimeout(peerFlushTimer);
+            clearTimeout(scrollScanTimer);
+            for (const id of trackedTimers) clearTimeout(id);
+            trackedTimers.clear();
             if (listObserver) { listObserver.disconnect(); listObserver = null; }
+            if (observedScroller) { observedScroller.removeEventListener("scroll", onScrollerScroll); observedScroller = null; }
             observedList = null;
             closePopover();
             document.body.removeAttribute("data-bc-at-in");
+            document.body.removeAttribute("data-bc-at-own");
             for (const el of document.querySelectorAll('[data-bc-at], .bc-at-chatbtn')) el.remove();
             for (const el of document.querySelectorAll('[id^="message-content-"][data-bc-tr]')) el.removeAttribute("data-bc-tr");
+            for (const el of document.querySelectorAll('[id^="message-content-"][data-bc-tr-own]')) el.removeAttribute("data-bc-tr-own");
             chatBtn = null;
             chatDot = null;
             inQueue.length = 0;
             queuedKeys.clear();
             savedTranslations.clear();
+            peerDetectPending.clear();
             for (const entry of pending.values()) clearTimeout(entry.timer);
             pending.clear();
         });

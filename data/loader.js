@@ -1079,17 +1079,19 @@ function skycordTranslate(payload, targetWc) {
     const sl = String((payload && payload.sl) || "auto").toLowerCase().replace(/[^a-z-]/g, "") || "auto";
     const tl = String((payload && payload.tl) || "en").toLowerCase().replace(/[^a-z-]/g, "") || "en";
     const skipMisspelled = !payload || payload.skipMisspelled !== false;
+    const detectOnly = !!(payload && payload.detectOnly);
     const emit = detail => {
         if (wc && !wc.isDestroyed()) {
             wc.executeJavaScript(`window.dispatchEvent(new CustomEvent("skycord-translate-res",{detail:${JSON.stringify(detail)}}));`).catch(() => { });
         }
     };
-    const fetchGoogleSingle = async (text, src, dst) => {
-        const url = `https://translate.googleapis.com/translate_a/single?client=dict-chrome-ex&sl=${encodeURIComponent(src)}&tl=${encodeURIComponent(dst)}&dt=t&dt=qca&q=${encodeURIComponent(text)}`;
+    const fetchGoogleSingle = async (text, src, dst, client = "dict-chrome-ex", timeoutMs = 2600) => {
+        const extra = client === "dict-chrome-ex" ? "&dt=t&dt=qca" : "&dt=t";
+        const url = `https://translate.googleapis.com/translate_a/single?client=${encodeURIComponent(client)}&sl=${encodeURIComponent(src)}&tl=${encodeURIComponent(dst)}${extra}&q=${encodeURIComponent(text)}`;
         const res = await fetch(url, {
             cache: "no-store",
             headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36" },
-            signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(1800) : undefined
+            signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined
         });
         if (!res.ok) return null;
         return await res.json();
@@ -1097,24 +1099,28 @@ function skycordTranslate(payload, targetWc) {
     if (payload && payload.ping) {
         emit({ reqId, ok: true, pong: true });
         if (typeof fetch === "function") {
-            fetchGoogleSingle("ok", "en", "pl").catch(() => { });
+            fetchGoogleSingle("ok", "en", "pl", "dict-chrome-ex", 1800).catch(() => { });
         }
         return;
     }
     if (!q || typeof fetch !== "function") { emit({ reqId, ok: false, error: "Invalid request" }); return; }
     (async () => {
         try {
-            const data = await fetchGoogleSingle(q, sl, tl);
+            const data = await fetchGoogleSingle(q, sl, tl, "dict-chrome-ex", 2600);
             if (Array.isArray(data) && Array.isArray(data[0])) {
                 let text = data[0].map(s => (s && s[0]) || "").join("");
                 const detectedSrc = (data[2] && String(data[2])) || sl;
+                if (detectOnly) {
+                    emit({ reqId, ok: true, text: text || q, detectedSrc, engine: "google-dce" });
+                    return;
+                }
                 const spellHtml = data[7] && typeof data[7][0] === "string" ? data[7][0] : "";
                 if (skipMisspelled && spellHtml && spellHtml.includes("<b><i>") && detectedSrc !== tl) {
                     const maskedObj = skycordMaskSpellTags(q, spellHtml);
                     if (maskedObj && maskedObj.maskMap.size) {
                         const effectiveSrc = (detectedSrc && detectedSrc !== "auto") ? detectedSrc : sl;
                         try {
-                            const data2 = await fetchGoogleSingle(maskedObj.masked, effectiveSrc, tl);
+                            const data2 = await fetchGoogleSingle(maskedObj.masked, effectiveSrc, tl, "dict-chrome-ex", 2200);
                             if (Array.isArray(data2) && Array.isArray(data2[0])) {
                                 let t2 = data2[0].map(s => (s && s[0]) || "").join("");
                                 for (const [k, orig] of maskedObj.maskMap.entries()) {
@@ -1129,11 +1135,19 @@ function skycordTranslate(payload, targetWc) {
             }
         } catch { }
         try {
+            const dataGtx = await fetchGoogleSingle(q, sl, tl, "gtx", 2200);
+            if (Array.isArray(dataGtx) && Array.isArray(dataGtx[0])) {
+                const text = dataGtx[0].map(s => (s && s[0]) || "").join("");
+                const detectedSrc = (dataGtx[2] && String(dataGtx[2])) || sl;
+                if (text || detectOnly) { emit({ reqId, ok: true, text: text || q, detectedSrc, engine: "google-gtx" }); return; }
+            }
+        } catch { }
+        try {
             const c5Url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(q)}`;
             const res = await fetch(c5Url, {
                 cache: "no-store",
                 headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36" },
-                signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(1600) : undefined
+                signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(2200) : undefined
             });
             if (res.ok) {
                 const data = await res.json();
