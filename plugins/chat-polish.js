@@ -149,13 +149,21 @@ window.Skycord.definePlugin({
     },
 
     options(api) {
+        const raw = String(api.settings.get("custom", "gg=Good game everyone!\nbrb=Be right back in a few mins") || "");
+        const pairs = raw.split(/\r?\n/).map(l => l.trim()).filter(l => l.includes("="))
+            .map(l => { const i = l.indexOf("="); return [l.slice(0, i).trim(), l.slice(i + 1).trim()]; });
+        const builder = api.ui.pairList(pairs, next => {
+            api.settings.set("custom", next.map(([k, v]) => `${k}=${v}`).join("\n"));
+        }, {
+            prefix: "//",
+            stripPrefixRe: /^\/+/,
+            leftPlaceholder: "shortcut (e.g. gg)",
+            rightPlaceholder: "Text to insert…",
+            emptyText: "No custom macros yet — add one above."
+        });
         return [
-            api.ui.note("Type // in any chat box to trigger the live macro picker (↑/↓ + Tab or Enter). Built-ins: //time, //date, //ts, //specs, //shrug, //tableflip, //divider, //code."),
-            api.ui.row("Custom macros (name=text per line)", api.ui.textarea(
-                api.settings.get("custom", "gg=Good game everyone!\nbrb=Be right back in a few mins"),
-                v => api.settings.set("custom", v),
-                "name=replacement text"
-            ))
+            api.ui.note("Type // in any chat box and press Tab or Enter. Built-ins always available: //time, //date, //ts, //specs, //shrug, //tableflip, //divider, //code."),
+            builder
         ];
     }
 });

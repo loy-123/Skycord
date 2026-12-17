@@ -498,7 +498,7 @@
             // send a command to loader.js (main process), e.g. api.command("window:top:on")
             command: c => log("cmd:" + c),
             toast: (msg, color) => toast(msg, color),
-            ui: { h, toggle, row, note, chips, textarea, input, select, confirm: confirmDialog }
+            ui: { h, toggle, row, note, chips, textarea, input, select, tagList, pairList, confirm: confirmDialog }
         };
     }
 
@@ -817,6 +817,88 @@
             setVal(newVal !== undefined ? newVal : curVal, false);
         };
         return wrap;
+    }
+
+    // Visual 1-click word/tag chip builder (replaces raw multi-line textareas)
+    function tagList(valueStr, onChange, placeholder) {
+        const parse = s => String(s || "").split(/[\r\n,]+/).map(x => x.trim()).filter(Boolean);
+        let items = parse(valueStr);
+        const emit = () => { if (typeof onChange === "function") onChange(items.join("\n")); };
+        const inEl = h("input", { class: "fc-input", type: "text", placeholder: placeholder || "Type a word and press Enter…", spellcheck: "false" });
+        inEl.style.flex = "1";
+        inEl.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); addOne(); } });
+        const chipsBox = h("div", { class: "sc-tag-chips" });
+        const render = () => {
+            chipsBox.textContent = "";
+            if (!items.length) {
+                chipsBox.append(h("span", { class: "sc-tag-empty" }, "None added yet — type above and click Add."));
+                return;
+            }
+            items.forEach((w, idx) => {
+                const rm = h("button", { type: "button", class: "sc-tag-x", title: "Remove" }, "×");
+                rm.addEventListener("click", () => { items.splice(idx, 1); emit(); render(); });
+                chipsBox.append(h("span", { class: "sc-tag-chip" }, h("span", null, w), rm));
+            });
+        };
+        const addOne = () => {
+            const v = inEl.value.trim();
+            if (!v) return;
+            for (const part of parse(v)) {
+                if (!items.some(x => x.toLowerCase() === part.toLowerCase())) items.push(part);
+            }
+            inEl.value = "";
+            emit();
+            render();
+        };
+        const addBtn = h("button", { type: "button", class: "fc-btn", style: "height:32px!important;padding:0 12px!important" }, "+ Add");
+        addBtn.addEventListener("click", addOne);
+        render();
+        return h("div", { class: "sc-tag-editor" }, h("div", { class: "sc-tag-bar" }, inEl, addBtn), chipsBox);
+    }
+
+    // Visual 1-click key -> value rule builder (replaces raw "a=b" or "a => b" textareas)
+    function pairList(pairs, onChange, opts) {
+        const o = opts || {};
+        let list = Array.isArray(pairs) ? pairs.map(p => [String(p[0] || ""), String(p[1] || "")]) : [];
+        const emit = () => { if (typeof onChange === "function") onChange(list.map(p => p.slice())); };
+        const leftIn = h("input", { class: "fc-input", type: "text", placeholder: o.leftPlaceholder || "Trigger", spellcheck: "false" });
+        leftIn.style.width = o.leftWidth || "140px";
+        const rightIn = h("input", { class: "fc-input", type: "text", placeholder: o.rightPlaceholder || "Result", spellcheck: "false" });
+        rightIn.style.flex = "1";
+        leftIn.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); rightIn.focus(); } });
+        rightIn.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); addPair(); } });
+        const rowsBox = h("div", { class: "sc-pair-rows" });
+        const render = () => {
+            rowsBox.textContent = "";
+            if (!list.length) {
+                rowsBox.append(h("span", { class: "sc-tag-empty" }, o.emptyText || "No rules yet — add one above."));
+                return;
+            }
+            list.forEach(([k, v], idx) => {
+                const rm = h("button", { type: "button", class: "sc-tag-x", title: "Remove" }, "×");
+                rm.addEventListener("click", () => { list.splice(idx, 1); emit(); render(); });
+                rowsBox.append(h("div", { class: "sc-pair-row" },
+                    h("code", null, (o.prefix || "") + k),
+                    h("span", { class: "sc-pair-arr" }, "→"),
+                    h("span", { class: "sc-pair-val" }, v),
+                    rm));
+            });
+        };
+        const addPair = () => {
+            const k = leftIn.value.trim().replace(o.stripPrefixRe || /^$/, "");
+            const v = rightIn.value.trim();
+            if (!k || !v) return;
+            const i = list.findIndex(p => p[0].toLowerCase() === k.toLowerCase());
+            if (i >= 0) list[i][1] = v; else list.unshift([k, v]);
+            leftIn.value = ""; rightIn.value = "";
+            emit();
+            render();
+            leftIn.focus();
+        };
+        const addBtn = h("button", { type: "button", class: "fc-btn", style: "height:32px!important;padding:0 12px!important" }, "+ Add");
+        addBtn.addEventListener("click", addPair);
+        render();
+        return h("div", { class: "sc-pair-editor" }, h("div", { class: "sc-tag-bar" }, leftIn, h("span", { class: "sc-pair-arr" }, "→"), rightIn, addBtn), rowsBox);
     }
 
     // ---------- confirm dialog (api.ui.confirm) ----------
@@ -1619,11 +1701,51 @@
     #skycord-panel .sc-tile.bad .sc-tile-dot{background:var(--ig-danger);box-shadow:0 0 10px rgba(242,95,102,.9)}
     #skycord-panel .sc-tile.wait .sc-tile-dot{background:var(--ig-caution);box-shadow:0 0 10px rgba(250,204,21,.8)}
     #skycord-panel .sc-tile-gear{position:absolute;top:7px;left:7px;z-index:2;width:24px;height:24px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;
-        background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:#e4e4e7;opacity:0;transform:scale(.92);
-        transition:opacity .18s var(--ig-ease),transform .18s var(--ig-ease),background-color .16s var(--ig-ease),color .16s var(--ig-ease)}
-    #skycord-panel .sc-tile:hover .sc-tile-gear{opacity:1;transform:scale(1)}
-    #skycord-panel .sc-tile-gear:hover{background:#ffffff;color:#09090b;border-color:#ffffff}
+        background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);color:#a1a1aa;opacity:.48;transform:scale(.95);
+        transition:opacity .16s var(--ig-ease),transform .16s var(--ig-ease),background-color .15s var(--ig-ease),color .15s var(--ig-ease)}
+    #skycord-panel .sc-tile:hover .sc-tile-gear{opacity:1;transform:scale(1);color:#e4e4e7;background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.16)}
+    #skycord-panel .sc-tile-gear:hover{background:#ffffff!important;color:#09090b!important;border-color:#ffffff!important}
     #skycord-panel .sc-tile-gear svg{width:13px;height:13px}
+    #skycord-panel .sc-tile-desc{flex-direction:column;gap:5px}
+    #skycord-panel .sc-tile-kbd{padding:1px 7px;border-radius:999px;font:700 9.5px var(--ig-mono);letter-spacing:.03em;
+        background:rgba(255,255,255,.11);color:#ffffff;border:1px solid rgba(255,255,255,.16)}
+
+    /* visual tagList & pairList builders + plugin How-to guide + Quick Tools menu */
+    #skycord-panel .sc-tag-editor,#skycord-panel .sc-pair-editor{display:flex;flex-direction:column;gap:8px;width:100%;padding:6px 0}
+    #skycord-panel .sc-tag-bar{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+    #skycord-panel .sc-tag-chips{display:flex;flex-wrap:wrap;gap:6px}
+    #skycord-panel .sc-tag-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 8px 4px 10px;border-radius:8px;
+        background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:#f4f4f5;font-size:12px;font-weight:600}
+    #skycord-panel .sc-tag-x{all:unset;box-sizing:border-box;width:18px;height:18px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;
+        cursor:pointer;color:#a1a1aa;font:700 13px/1 sans-serif;transition:background-color .13s,color .13s}
+    #skycord-panel .sc-tag-x:hover{background:rgba(242,95,102,.22);color:#f25f66}
+    #skycord-panel .sc-tag-empty{font-size:11.5px;color:var(--ig-secondary);padding:2px 0}
+    #skycord-panel .sc-pair-rows{display:flex;flex-direction:column;gap:5px}
+    #skycord-panel .sc-pair-row{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:9px;
+        background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.085);font-size:12px}
+    #skycord-panel .sc-pair-row code{font:700 11.5px var(--ig-mono);color:#ffffff;background:rgba(255,255,255,.08);padding:2px 7px;border-radius:6px;flex:none}
+    #skycord-panel .sc-pair-arr{color:var(--ig-secondary);font-weight:700;flex:none}
+    #skycord-panel .sc-pair-val{flex:1;min-width:0;color:var(--ig-feature);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #skycord-panel .sc-howto{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:10px;padding:9px 12px;border-radius:10px;
+        background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.1);font-size:12px;color:#e4e4e7}
+    #skycord-panel .sc-howto b{color:#ffffff;font-weight:700;margin-right:6px}
+    #skycord-panel .sc-howto kbd{padding:2px 7px;border-radius:6px;font:700 10.5px var(--ig-mono);background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);color:#ffffff;margin:0 3px}
+
+    /* Quick Tools 1-click floating launcher (right-click Cloud icon or click Quick Tools in sidebar) */
+    .sc-qt-menu{position:fixed;z-index:100075;width:330px;padding:10px;border-radius:14px;background:#0e0e13;border:1px solid rgba(255,255,255,.16);
+        box-shadow:0 24px 64px rgba(0,0,0,.85);font-family:var(--ig-font,"gg sans","Inter",system-ui,sans-serif);color:#f4f4f5;
+        animation:sc-dd-in .14s cubic-bezier(.22,1,.36,1) both}
+    .sc-qt-head{display:flex;align-items:center;justify-content:space-between;padding:2px 4px 9px;margin-bottom:8px;border-bottom:1px solid rgba(255,255,255,.08)}
+    .sc-qt-head b{font:800 11.5px var(--ig-font,system-ui,sans-serif);letter-spacing:.12em;text-transform:uppercase;color:#ffffff}
+    .sc-qt-head small{font:600 10px var(--ig-mono,monospace);color:#71717a}
+    .sc-qt-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+    .sc-qt-btn{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:2px;padding:9px 10px;border-radius:10px;cursor:pointer;
+        background:rgba(255,255,255,.038);border:1px solid rgba(255,255,255,.085);color:#e4e4e7;
+        transition:background-color .14s,border-color .14s,color .14s}
+    .sc-qt-btn:hover{background:#ffffff;border-color:#ffffff;color:#09090b}
+    .sc-qt-btn b{font:700 12px var(--ig-font,system-ui,sans-serif);color:inherit}
+    .sc-qt-btn small{font-size:10.5px;color:#71717a}
+    .sc-qt-btn:hover small{color:#3f3f46}
 
     /* bottom full-width bar: solid white when ON, matte dark gray when OFF (exact B&W mirror of Screenshot 2) */
     #skycord-panel .sc-tile-bar{height:36px;padding:0 12px;display:flex;align-items:center;justify-content:center;gap:6px;
@@ -2359,7 +2481,12 @@
         searchBtn.addEventListener("click", triggerPalette);
         searchBtn.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); triggerPalette(); } });
 
-        const side = h("div", { class: "ig-side" }, brand, searchBtn);
+        const qtBtn = h("div", { class: "ig-side-search", role: "button", tabindex: "0", style: "margin-top:-8px", title: "1-click launcher for Zen Mode, Bookmarks, Scheduler, Drafts & Soundscape" },
+            svgIcon(ICO.sparkles), h("span", null, "Quick Tools"), h("kbd", null, "1-Click"));
+        qtBtn.addEventListener("click", e => { e.stopPropagation(); openQuickTools(qtBtn); });
+        qtBtn.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openQuickTools(qtBtn); } });
+
+        const side = h("div", { class: "ig-side" }, brand, searchBtn, qtBtn);
         sidebarTabEls = new Map();
         let sec = null;
         for (const [section, view, label, icon, count] of IG_TABS) {
@@ -3495,6 +3622,104 @@
     const ICON_SLIDERS = "M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z";
     const ICON_BACK = "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z";
 
+    // Curated "Essentials" set so new users immediately see the most useful plugins without digging through 90 tiles
+    const ESSENTIAL_PLUGINS = new Set([
+        "split-large-messages", "fake-nitro", "fix-embeds", "member-count", "voice-double-click",
+        "draft-vault", "smart-bookmarks", "message-scheduler", "zen-mode", "show-usernames",
+        "auto-translator", "dm-folders", "mute-ring", "spotify", "chat-polish", "clear-urls", "link-safety"
+    ]);
+    // Simple 1-line "How to use" & shortcut hints + optional 1-click launcher for interactive plugins
+    const PLUGIN_HOWTO = {
+        "zen-mode": { key: "Alt+Shift+Z", tip: "Hide sidebars & open Pomodoro timer", launch: rec => rec.def.__toggleZen && rec.def.__toggleZen(), btn: "Toggle Zen Mode" },
+        "smart-bookmarks": { key: "Ctrl+Shift+D", tip: "Hover any message → click Bookmark icon, or open Vault", launch: rec => rec.def.__openVault && rec.def.__openVault(), btn: "Open Bookmarks Vault" },
+        "message-scheduler": { key: "Ctrl+Shift+L", tip: "Type ;at 10m hello in chat, or open Queue Manager", launch: rec => rec.def.__openModal && rec.def.__openModal(), btn: "Open Scheduler" },
+        "voice-fx": { key: "Ctrl+Shift+A", tip: "Mix Rain, Brown Noise, Wind & Lo-Fi live", launch: rec => rec.def.__openModal && rec.def.__openModal(), btn: "Open Soundscape Mixer" },
+        "draft-vault": { key: "Ctrl+Shift+M", tip: "Drafts save automatically — open Saved Drafts anytime", launch: rec => rec.def.__openModal && rec.def.__openModal(), btn: "Open Saved Drafts" },
+        "chat-polish": { key: "//macro", tip: "Type // in any chat box and press Tab or Enter" },
+        "split-large-messages": { key: "Automatic", tip: "Just send messages over 2000 chars (@nosplit to bypass once)" },
+        "fix-embeds": { key: "Automatic", tip: "Send any X, TikTok, Instagram or Reddit link (@raw to skip)" },
+        "fake-nitro": { key: "Emoji Picker", tip: "Pick any external or animated emoji in Discord's normal picker" },
+        "member-count": { key: "Automatic", tip: "Shows Online / Total count at the top of the right member list" },
+        "voice-double-click": { key: "Double-Click", tip: "Double-click voice channels to join; watch join/leave toasts" },
+        "custom-sounds": { key: "DM Alerts", tip: "Add close friends below and test each chime with ▶" },
+        "show-usernames": { key: "Automatic", tip: "Shows @username next to nicknames & removes Nitro clutter" },
+        "notebook": { key: "Ctrl+Shift+N", tip: "Open notes & checklist popup (Ctrl+Shift+Y saves selection)" },
+        "quick-messages": { key: "Ctrl+Shift+Q", tip: "Open canned reply picker and press 1–9" },
+        "privacy-blur": { key: "Ctrl+Shift+B", tip: "Blur chat & DMs for screen sharing (Ctrl+Shift+X panic key)" },
+        "passcode-lock": { key: "Ctrl+L", tip: "Lock Discord immediately with your passcode" },
+        "status-switcher": { key: "Ctrl+Shift+S", tip: "Cycle Online / Idle / DND / Invisible instantly" },
+        "mini-2048": { key: "Ctrl+Shift+G", tip: "Play 2048 with arrow keys or WASD" },
+        "window-tools": { key: "Ctrl+Alt+T", tip: "Pin Discord Always-on-Top or adjust window opacity" },
+        "confetti": { key: "Ctrl+Alt+C", tip: "Fires on 'gg', 'congrats', or anytime with Ctrl+Alt+C" },
+        "auto-command": { key: "Right-Click 🤖", tip: "Right-click the robot icon in chat to configure auto-send" },
+        "auto-translator": { key: "Ctrl+Shift+T", tip: "Click the translate icon in chat bar or press Ctrl+Shift+T" },
+        "burn-after": { key: "!burn 5m", tip: "Start a message with !burn 5m to auto-delete it after 5 minutes" },
+        "reminder": { key: ";remind 10m", tip: "Type ;remind 10m take a break in any chat" },
+        "send-timestamps": { key: "{18:30}", tip: "Type {18:30} or {in 2h} — auto-converts to Discord timestamps" },
+        "fancy-fonts": { key: ";bold text", tip: "Start with ;bold, ;italic, ;mono, ;cursive, or ;flip" },
+        "kaomoji": { key: ";;shrug", tip: "Type ;;shrug, ;;flip, or ;;happy in chat" },
+        "spoiler-send": { key: ";sp text", tip: "Start a message with ;sp to wrap it in a spoiler" },
+        "quick-delete": { key: "Shift+Click", tip: "Hold Shift and click your own message to delete instantly" },
+        "copy-message": { key: "Alt+Click", tip: "Hold Alt and click any message to copy its full text" },
+        "copy-ids": { key: "Alt+Shift+Click", tip: "Alt+Shift+Click a message or avatar to copy its ID" },
+        "read-aloud": { key: "Alt+Click", tip: "Hold Alt and click any message to hear it read aloud" }
+    };
+
+    function launchPluginTool(id) {
+        const rec = plugins.get(id);
+        if (!rec) { toast("Plugin not installed", "#f25f66", 1800); return; }
+        if (!isEnabled(rec)) {
+            setEnabled(rec, true);
+            lastSig = sig();
+            updateSidebarCounts();
+        }
+        const hw = PLUGIN_HOWTO[id];
+        if (hw && typeof hw.launch === "function") {
+            closePanel();
+            setTimeout(() => { try { hw.launch(rec); } catch { } }, 40);
+            return;
+        }
+        activePluginId = id;
+        openPanel(0, "plugins");
+    }
+
+    let qtMenuEl = null;
+    function closeQuickTools() { if (qtMenuEl) { qtMenuEl.remove(); qtMenuEl = null; } }
+    function openQuickTools(anchorEl) {
+        if (qtMenuEl) { closeQuickTools(); return; }
+        ensureStyle();
+        closeActiveDropdown();
+        const tools = [
+            { title: "Zen Focus Mode", sub: "Cinema chat + Pomodoro", run: () => launchPluginTool("zen-mode") },
+            { title: "Bookmarks Vault", sub: "Saved chat messages", run: () => launchPluginTool("smart-bookmarks") },
+            { title: "Message Scheduler", sub: "Timed auto-send queue", run: () => launchPluginTool("message-scheduler") },
+            { title: "Saved Drafts", sub: "Unfinished messages", run: () => launchPluginTool("draft-vault") },
+            { title: "Soundscape Studio", sub: "Rain · Lo-Fi · Focus", run: () => launchPluginTool("voice-fx") },
+            { title: "Command Palette", sub: "Search anything (Alt+K)", run: () => openCommandPalette() },
+            { title: "Performance & RAM", sub: "CPU / RAM allocator", run: () => openPanel(0, "performance") },
+            { title: "Mod Profiles", sub: "1-click bundles", run: () => openPanel(0, "profiles") }
+        ];
+        const menu = h("div", { class: "sc-qt-menu", role: "menu" },
+            h("div", { class: "sc-qt-head" }, h("b", null, "Quick Tools"), h("small", null, "No shortcuts needed")),
+            h("div", { class: "sc-qt-grid" }, ...tools.map(t => {
+                const b = h("button", { type: "button", class: "sc-qt-btn" }, h("b", null, t.title), h("small", null, t.sub));
+                b.addEventListener("click", e => { e.stopPropagation(); closeQuickTools(); t.run(); });
+                return b;
+            })));
+        const r = anchorEl && anchorEl.getBoundingClientRect ? anchorEl.getBoundingClientRect() : { right: window.innerWidth - 16, bottom: 42, left: window.innerWidth - 346 };
+        menu.style.left = Math.max(12, Math.min(window.innerWidth - 342, r.right - 330)) + "px";
+        menu.style.top = Math.min(window.innerHeight - 280, Math.max(12, r.bottom + 8)) + "px";
+        document.body.append(menu);
+        qtMenuEl = menu;
+        const onDown = e => {
+            if (!qtMenuEl) { document.removeEventListener("pointerdown", onDown, true); return; }
+            if (qtMenuEl.contains(e.target) || (anchorEl && anchorEl.contains && anchorEl.contains(e.target))) return;
+            closeQuickTools();
+            document.removeEventListener("pointerdown", onDown, true);
+        };
+        document.addEventListener("pointerdown", onDown, true);
+    }
+
     function buildPluginDetail(rec) {
         const hasOpts = typeof rec.def.options === "function";
         let opts = [];
@@ -3503,10 +3728,13 @@
             catch (e) { opts = [note("Options error: " + (e && e.message || e))]; }
         }
         const stWrap = h("span", null, statusEl(rec));
+        const swLbl = h("span", { style: "font:700 12px var(--ig-font);color:" + (isEnabled(rec) ? "#ffffff" : "var(--ig-secondary)") }, isEnabled(rec) ? "Enabled" : "Disabled");
         const sw = toggle(isEnabled(rec), v => {
             setEnabled(rec, v);
             lastSig = sig();
             stWrap.replaceChildren(statusEl(rec));
+            swLbl.textContent = v ? "Enabled" : "Disabled";
+            swLbl.style.color = v ? "#ffffff" : "var(--ig-secondary)";
             updateSidebarCounts();
         });
         const backBtn = h("button", { type: "button", class: "sc-navbtn", title: "Back to Plugins (Esc)" }, svgIcon(ICON_BACK));
@@ -3515,6 +3743,20 @@
             animateNext = false;
             openPanel(panelLeft, "plugins");
         });
+        const resetBtn = hasOpts ? btn("Reset defaults", ICO.refresh, () => {
+            delete config.settings[rec.id];
+            save();
+            if (isEnabled(rec)) { stopPlugin(rec); tryStart(rec, true); }
+            toast("Reset " + rec.name + " to default settings", "#4ade80", 2200);
+            refreshPanel();
+        }, true) : null;
+
+        const hw = PLUGIN_HOWTO[String(rec.id || "").toLowerCase()];
+        const howtoBar = hw
+            ? h("div", { class: "sc-howto" },
+                h("div", null, h("b", null, "How to use:"), hw.key ? h("kbd", null, hw.key) : null, " ", hw.tip),
+                hw.launch ? btn(hw.btn || "Open Now", ICO.sparkles, () => launchPluginTool(rec.id)) : null)
+            : null;
 
         return h("div", panelAttrs(), closeBtn(),
             h("div", { class: "fc-wrap" },
@@ -3522,21 +3764,17 @@
                     h("div", { class: "fc-top-left" },
                         backBtn,
                         h("h1", null, rec.name),
-                        rec.version ? h("span", { class: "fc-ver" }, "v" + rec.version) : null,
                         stWrap),
-                    h("div", { class: "fc-top-right" }, sw)),
+                    h("div", { class: "fc-top-right" }, resetBtn, swLbl, sw)),
                 h("div", { class: "sc-detail" },
                     h("div", { class: "sc-detail-hero" },
                         h("div", { class: "sc-detail-ico" }, svgIcon(iconForPlugin(rec))),
                         h("div", { class: "sc-detail-meta" },
-                            h("h2", null, rec.name),
+                            h("h2", null, rec.name, rec.version ? h("span", { class: "fc-ver" }, "v" + rec.version) : null),
                             h("p", null, rec.description || "No description provided."),
-                            h("div", { class: "sc-detail-tags" },
-                                rec.author ? h("span", null, "by " + rec.author) : null,
-                                h("span", null, categoryOf(rec)),
-                                h("code", null, rec.file)))),
+                            howtoBar)),
                     h("div", { class: "sc-detail-card" },
-                        ...(opts.length ? opts : [note("This plugin has no extra settings — toggle it on or off above.")])))));
+                        ...(opts.length ? opts : [note("No setup needed — just toggle it ON above and it works automatically!")])))));
     }
 
     const ICON_STAR_OUTLINE = "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z";
@@ -3549,22 +3787,28 @@
         return s.has(id);
     }
 
-    function pluginTile(rec, onFavChange) {
+    function pluginTile(rec, onFavChange, onToggleChange) {
         const hasOpts = typeof rec.def.options === "function";
         const on = isEnabled(rec);
         const fav = getFavoritesSet().has(rec.id);
+        const isEss = ESSENTIAL_PLUGINS.has(String(rec.id || "").toLowerCase());
+        const hw = PLUGIN_HOWTO[String(rec.id || "").toLowerCase()];
         const stCls = rec.status === "ok" ? " ok" : rec.status === "waiting" ? " wait" : (on && rec.status !== "off" ? " bad" : "");
         const tile = h("div", {
             class: "sc-tile" + (on ? " on" : "") + stCls,
             "data-pid": rec.id,
             "data-cat": categoryOf(rec),
             "data-fav": fav ? "1" : "0",
-            "data-q": (rec.name + " " + rec.description + " " + rec.file).toLowerCase()
+            "data-ess": isEss ? "1" : "0",
+            "data-on": on ? "1" : "0",
+            "data-q": (rec.name + " " + rec.description + " " + rec.file + (hw && hw.key ? " " + hw.key : "")).toLowerCase()
         });
 
         const ico = svgIcon(iconForPlugin(rec));
         ico.setAttribute("class", "sc-tile-ico");
-        const descOverlay = h("div", { class: "sc-tile-desc" }, h("span", null, shortDescForPlugin(rec)));
+        const descOverlay = h("div", { class: "sc-tile-desc" },
+            h("span", null, shortDescForPlugin(rec)),
+            hw && hw.key && hw.key !== "Automatic" ? h("em", { class: "sc-tile-kbd" }, hw.key) : null);
         const dot = h("i", { class: "sc-tile-dot", title: on ? (rec.status === "ok" ? "Running" : rec.status) : "Disabled" });
         const starBtn = h("button", { type: "button", class: "sc-tile-star" + (fav ? " on" : ""), title: fav ? "Remove from Favorites" : "Add to Favorites" }, svgIcon(ICON_STAR_OUTLINE));
         starBtn.addEventListener("click", e => {
@@ -3578,7 +3822,7 @@
         const body = h("div", { class: "sc-tile-body" }, ico, descOverlay, starBtn, dot);
 
         if (hasOpts) {
-            const gear = h("button", { type: "button", class: "sc-tile-gear", title: "Settings" }, svgIcon(ICON_SLIDERS));
+            const gear = h("button", { type: "button", class: "sc-tile-gear", title: "Open Settings" }, svgIcon(ICON_SLIDERS));
             gear.addEventListener("click", e => {
                 e.stopPropagation();
                 activePluginId = rec.id;
@@ -3588,7 +3832,7 @@
             body.append(gear);
         }
 
-        const bar = h("div", { class: "sc-tile-bar" }, h("span", null, rec.name));
+        const bar = h("div", { class: "sc-tile-bar", title: "Click to toggle ON / OFF" }, h("span", null, rec.name));
 
         const doToggle = () => {
             const next = !isEnabled(rec);
@@ -3598,8 +3842,10 @@
             tile.classList.toggle("ok", rec.status === "ok");
             tile.classList.toggle("wait", rec.status === "waiting");
             tile.classList.toggle("bad", next && rec.status !== "ok" && rec.status !== "waiting");
+            tile.setAttribute("data-on", next ? "1" : "0");
             dot.title = next ? (rec.status === "ok" ? "Running" : rec.status) : "Disabled";
             updatePluginSummary();
+            if (typeof onToggleChange === "function") onToggleChange();
         };
 
         bar.addEventListener("click", e => { e.stopPropagation(); doToggle(); });
@@ -3659,31 +3905,40 @@
         const rank = c => CATEGORIES.indexOf(c) < 0 ? 99 : CATEGORIES.indexOf(c);
         const order = [...groups.keys()].sort((a, b) => rank(a) - rank(b));
 
-        let favCountEl = null;
+        let favCountEl = null, onCountEl = null;
         const updateFavCount = () => {
             const favSet = getFavoritesSet();
             const cnt = list.filter(p => favSet.has(p.id)).length;
             if (favCountEl) favCountEl.textContent = String(cnt);
             if (catFilter === "Favorites") applyFilter();
         };
+        const updateEnabledCount = () => {
+            const cnt = list.filter(isEnabled).length;
+            if (onCountEl) onCountEl.textContent = String(cnt);
+            if (catFilter === "Enabled") applyFilter();
+        };
 
         const grid = h("div", { class: "sc-grid" });
         const frag = document.createDocumentFragment();
-        for (const p of list) frag.append(pluginTile(p, updateFavCount));
+        for (const p of list) frag.append(pluginTile(p, updateFavCount, updateEnabledCount));
         for (const [f, m] of errs) {
-            const errCard = h("div", { class: "sc-tile err bad", "data-cat": "Other", "data-fav": "0", "data-q": (f + " " + m).toLowerCase(), title: m },
+            const errCard = h("div", { class: "sc-tile err bad", "data-cat": "Other", "data-fav": "0", "data-ess": "0", "data-on": "0", "data-q": (f + " " + m).toLowerCase(), title: m },
                 h("div", { class: "sc-tile-body" }, h("span", { style: "font:800 22px var(--ig-mono);color:var(--ig-danger)" }, "!"), h("i", { class: "sc-tile-dot" })),
                 h("div", { class: "sc-tile-bar" }, h("span", null, f)));
             frag.append(errCard);
         }
         grid.append(frag);
 
-        if (catFilter !== "All" && catFilter !== "Favorites" && !groups.has(catFilter)) catFilter = "All";
+        const SPECIAL_CATS = ["All", "Essentials", "Enabled", "Favorites"];
+        if (!SPECIAL_CATS.includes(catFilter) && !groups.has(catFilter)) catFilter = "All";
         const initFavCount = list.filter(p => getFavoritesSet().has(p.id)).length;
-        const chips = ["All", "Favorites", ...order].map(c => {
-            const cntNum = c === "All" ? list.length : c === "Favorites" ? initFavCount : groups.get(c).length;
+        const initEssCount = list.filter(p => ESSENTIAL_PLUGINS.has(String(p.id || "").toLowerCase())).length;
+        const initOnCount = list.filter(isEnabled).length;
+        const chips = [...SPECIAL_CATS, ...order].map(c => {
+            const cntNum = c === "All" ? list.length : c === "Essentials" ? initEssCount : c === "Enabled" ? initOnCount : c === "Favorites" ? initFavCount : groups.get(c).length;
             const cntNode = h("i", null, String(cntNum));
             if (c === "Favorites") favCountEl = cntNode;
+            if (c === "Enabled") onCountEl = cntNode;
             const chip = h("button", { type: "button", class: "fc-cat" + (catFilter === c ? " on" : "") }, c, cntNode);
             chip.addEventListener("click", () => {
                 catFilter = c;
@@ -3701,17 +3956,22 @@
             let shown = 0;
             for (const r of grid.querySelectorAll(".sc-tile[data-q]")) {
                 const cat = r.getAttribute("data-cat");
-                const isFav = r.getAttribute("data-fav") === "1";
-                const catOk = catFilter === "All" || (catFilter === "Favorites" ? isFav : cat === catFilter);
+                const catOk = catFilter === "All"
+                    || (catFilter === "Essentials" && r.getAttribute("data-ess") === "1")
+                    || (catFilter === "Enabled" && r.getAttribute("data-on") === "1")
+                    || (catFilter === "Favorites" && r.getAttribute("data-fav") === "1")
+                    || cat === catFilter;
                 const hit = (!q || r.getAttribute("data-q").includes(q)) && catOk;
                 r.style.display = hit ? "" : "none";
                 if (hit) shown++;
             }
             empty.textContent = shown ? "" : catFilter === "Favorites" && !q
                 ? "No favorite plugins yet — hover any tile and click the ★ star to pin it here."
-                : (list.length + errs.length)
-                    ? "No plugins match \u201c" + searchText.trim() + "\u201d."
-                    : "No plugins found. Put .js files in the plugins folder, then press Rescan.";
+                : catFilter === "Enabled" && !q
+                    ? "No plugins are currently enabled — click any tile's bottom bar to turn it on."
+                    : (list.length + errs.length)
+                        ? "No plugins match \u201c" + searchText.trim() + "\u201d."
+                        : "No plugins found. Put .js files in the plugins folder, then press Rescan.";
             empty.style.display = shown ? "none" : "";
             grid.style.display = shown ? "" : "none";
         };
@@ -5554,6 +5814,7 @@
             tile.classList.toggle("wait", rec.status === "waiting");
             tile.classList.toggle("bad", on && rec.status !== "ok" && rec.status !== "waiting");
             tile.setAttribute("data-fav", fav ? "1" : "0");
+            tile.setAttribute("data-on", on ? "1" : "0");
             const star = tile.querySelector(".sc-tile-star");
             if (star) star.classList.toggle("on", fav);
             const dot = tile.querySelector(".sc-tile-dot");
@@ -5641,6 +5902,7 @@
 
     function closePanel(keepTab) {
         closeActiveDropdown();
+        closeQuickTools();
         lastPosSig = "";
         if (panel) {
             try {
@@ -6008,16 +6270,22 @@
         const b = document.createElement("button");
         b.id = "bc-topbar-plugins-btn";
         b.type = "button";
-        b.title = "Skycord";
+        b.title = "Skycord · Left-click: Open · Right-click: Quick Tools";
         b.setAttribute("aria-label", "Skycord");
         b.append(svgIcon(ICON_CLOUD));
         b.classList.toggle("on", !!(panel && panel.isConnected));
         b.addEventListener("click", e => {
             e.preventDefault();
             e.stopPropagation();
+            closeQuickTools();
             if (panel && panel.isConnected && panelView === "plugins") { closePanel(); return; }
             animateNext = true;
             openPanel(0, "plugins");
+        });
+        b.addEventListener("contextmenu", e => {
+            e.preventDefault();
+            e.stopPropagation();
+            openQuickTools(b);
         });
         host.insertBefore(b, anchor);
     }
@@ -6037,7 +6305,7 @@
     document.addEventListener("click", e => {
         if (!panel) return;
         const t = e.target;
-        if (!t || !t.closest || t.closest("#skycord-panel") || t.closest(".sc-dd-menu") || t.closest("[data-skycord-tab]") || t.closest("#bc-topbar-plugins-btn")) return;
+        if (!t || !t.closest || t.closest("#skycord-panel") || t.closest(".sc-dd-menu") || t.closest(".sc-qt-menu") || t.closest("[data-skycord-tab]") || t.closest("#bc-topbar-plugins-btn")) return;
         if (t.closest('[role="tab"]') || (panelLeft > 0 && sidebarEl && sidebarEl.contains(t)) || (panelLeft === 0 && t.closest('[aria-label*="Settings" i], [aria-label*="Ustawienia" i]'))) closePanel();
     }, true);
     document.addEventListener("keydown", e => {
@@ -6051,6 +6319,11 @@
         if (cmdkEl) return;
         if (!panel) return;
         if (e.key === "Escape") {
+            if (qtMenuEl) {
+                e.stopPropagation(); e.preventDefault();
+                closeQuickTools();
+                return;
+            }
             if (activeDropdown) {
                 e.stopPropagation(); e.preventDefault();
                 closeActiveDropdown();

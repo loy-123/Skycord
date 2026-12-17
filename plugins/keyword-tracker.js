@@ -57,13 +57,12 @@ window.Skycord.definePlugin({
 
     options(api) {
         return [
-            api.ui.note("Words to watch for (one per line or comma separated, at least 2 letters):"),
-            api.ui.textarea(api.settings.get("words", ""), v => { api.settings.set("words", v); if (this.__rebuild) this.__rebuild(); }, "my name\nproject deadline\nraid"),
+            api.ui.note("Add words to watch across all servers & DMs — you'll get a notice and a log entry whenever someone mentions them."),
+            api.ui.tagList(api.settings.get("words", ""), v => { api.settings.set("words", v); if (this.__rebuild) this.__rebuild(); }, "Add watched word (2+ letters) and press Enter…"),
             api.ui.row("Pop-up notice", api.ui.toggle(api.settings.get("toast", true), v => api.settings.set("toast", v))),
             api.ui.row("Sound", api.ui.toggle(api.settings.get("sound", true), v => api.settings.set("sound", v))),
             api.ui.row("Only when I'm not looking at that channel", api.ui.toggle(api.settings.get("onlyAway", true), v => api.settings.set("onlyAway", v))),
-            api.ui.row("Ignore bots", api.ui.toggle(api.settings.get("skipBots", true), v => api.settings.set("skipBots", v))),
-            api.ui.note("Matches are also saved in the Logs tab.")
+            api.ui.row("Ignore bots", api.ui.toggle(api.settings.get("skipBots", true), v => api.settings.set("skipBots", v)))
         ];
     }
 });

@@ -103,20 +103,68 @@ window.Skycord.definePlugin({
 
     options(api) {
         const self = this;
-        const toneNames = ["crystal", "bell", "pop", "marimba", "radar", "retro"];
-        const previewBar = api.ui.h("div", { style: "display:flex;gap:6px;flex-wrap:wrap" }, ...toneNames.map(t => {
-            const b = api.ui.h("button", { type: "button", class: "fc-btn sec", style: "height:28px;padding:0 10px;font-size:11.5px" }, "▶ " + t);
-            b.addEventListener("click", () => { if (self.__playTone) self.__playTone(t); });
-            return b;
-        }));
+        const toneOpts = [
+            ["crystal", "Crystal (bright chime)"],
+            ["bell", "Soft Bell"],
+            ["pop", "Double Pop"],
+            ["marimba", "Warm Marimba"],
+            ["radar", "Radar Ping"],
+            ["retro", "Retro Blip"]
+        ];
+        const parseList = () => String(api.settings.get("rules", "") || "").split(/\r?\n/)
+            .map(l => l.trim()).filter(l => l && !l.startsWith("#") && l.includes("="))
+            .map(l => { const i = l.indexOf("="); return [l.slice(0, i).trim(), l.slice(i + 1).trim().toLowerCase()]; });
+        let rules = parseList();
+        const saveRules = () => api.settings.set("rules", rules.map(([u, t]) => `${u}=${t}`).join("\n"));
+
+        let pickedTone = "crystal";
+        const nameIn = api.ui.h("input", { class: "fc-input", type: "text", placeholder: "Friend username or User ID…", spellcheck: "false" });
+        nameIn.style.flex = "1";
+        nameIn.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); addFriend(); } });
+        const toneSel = api.ui.select(toneOpts, pickedTone, v => { pickedTone = v; if (self.__playTone) self.__playTone(v); });
+        toneSel.style.minWidth = "170px";
+        const prevBtn = api.ui.h("button", { type: "button", class: "fc-btn sec", style: "height:32px!important;padding:0 10px!important" }, "▶ Test");
+        prevBtn.addEventListener("click", () => { if (self.__playTone) self.__playTone(pickedTone); });
+        const listBox = api.ui.h("div", { class: "sc-pair-rows" });
+
+        const render = () => {
+            listBox.textContent = "";
+            if (!rules.length) {
+                listBox.append(api.ui.h("span", { class: "sc-tag-empty" }, "No friends added yet — enter a username above, pick a tone, and click + Add."));
+                return;
+            }
+            rules.forEach(([who, tone], idx) => {
+                const playB = api.ui.h("button", { type: "button", class: "fc-btn sec", style: "height:24px!important;padding:0 8px!important;font-size:11px!important" }, "▶ " + tone);
+                playB.addEventListener("click", () => { if (self.__playTone) self.__playTone(tone); });
+                const rm = api.ui.h("button", { type: "button", class: "sc-tag-x", title: "Remove" }, "×");
+                rm.addEventListener("click", () => { rules.splice(idx, 1); saveRules(); render(); });
+                listBox.append(api.ui.h("div", { class: "sc-pair-row" },
+                    api.ui.h("code", null, "@" + who.replace(/^@/, "")),
+                    api.ui.h("span", { class: "sc-pair-arr" }, "→"),
+                    api.ui.h("span", { class: "sc-pair-val" }, playB),
+                    rm));
+            });
+        };
+        const addFriend = () => {
+            const who = nameIn.value.trim().replace(/^@+/, "");
+            if (!who) return;
+            const i = rules.findIndex(r => r[0].toLowerCase() === who.toLowerCase());
+            if (i >= 0) rules[i][1] = pickedTone; else rules.unshift([who, pickedTone]);
+            nameIn.value = "";
+            saveRules();
+            render();
+        };
+        const addBtn = api.ui.h("button", { type: "button", class: "fc-btn", style: "height:32px!important;padding:0 12px!important" }, "+ Add");
+        addBtn.addEventListener("click", addFriend);
+        render();
+
+        const builder = api.ui.h("div", { class: "sc-pair-editor" },
+            api.ui.h("div", { class: "sc-tag-bar" }, nameIn, toneSel, prevBtn, addBtn),
+            listBox);
+
         return [
-            api.ui.note("Format: username=tone or userId=tone (one per line). Available tones: crystal, bell, pop, marimba, radar, retro."),
-            api.ui.row("Preview tones", previewBar),
-            api.ui.row("Friend tone rules", api.ui.textarea(
-                api.settings.get("rules", ""),
-                v => api.settings.set("rules", v),
-                "bestfriend=crystal\n123456789012345678=marimba"
-            )),
+            api.ui.note("Pick any friend by username or ID and assign them a unique chime. Selecting a tone automatically previews it!"),
+            builder,
             api.ui.row("Volume (%)", api.ui.input(api.settings.get("volume", 55), v => api.settings.set("volume", Math.max(5, Math.min(100, Number(v) || 55))), "55", "number")),
             api.ui.row("Only play on DMs & Group DMs", api.ui.toggle(api.settings.get("dmOnly", true) !== false, v => api.settings.set("dmOnly", v)))
         ];

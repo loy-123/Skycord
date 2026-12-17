@@ -43,10 +43,21 @@ window.Skycord.definePlugin({
     },
 
     options(api) {
+        const raw = String(api.settings.get("rules", "") || "");
+        const pairs = raw.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith("#") && l.includes("=>"))
+            .map(l => { const i = l.indexOf("=>"); return [l.slice(0, i).trim(), l.slice(i + 2).trim()]; });
+        const builder = api.ui.pairList(pairs, next => {
+            api.settings.set("rules", next.map(([k, v]) => `${k} => ${v}`).join("\n"));
+        }, {
+            leftPlaceholder: "When I type (e.g. ;shrug)",
+            rightPlaceholder: "Replace with…",
+            leftWidth: "175px",
+            emptyText: "No replace rules yet — add one above (e.g. omw → On my way!)."
+        });
         return [
-            api.ui.textarea(api.settings.get("rules", ""), v => api.settings.set("rules", v), "find => replace   (one rule per line, /regex/flags allowed, # comments)"),
-            api.ui.row("Also apply when editing a message", api.ui.toggle(api.settings.get("edits", true), v => api.settings.set("edits", v))),
-            api.ui.note("Plain rules match exact text. Regex rules can use $1 etc. Write \\n for a new line. Text inside `code` is never changed.")
+            api.ui.note("Automatically replaces words or shortcuts right before your message is sent. Text inside `code` is never touched."),
+            builder,
+            api.ui.row("Also apply when editing a message", api.ui.toggle(api.settings.get("edits", true), v => api.settings.set("edits", v)))
         ];
     }
 });

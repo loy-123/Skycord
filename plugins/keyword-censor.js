@@ -56,8 +56,8 @@ window.Skycord.definePlugin({
     options(api) {
         const set = (k, v) => api.settings.set(k, v);
         return [
-            api.ui.note("One word or phrase per line (or comma-separated). Matching messages are blurred (hover to reveal) or hidden. Visual only — nothing is sent or changed for others."),
-            api.ui.textarea(api.settings.get("words", ""), v => set("words", v), "e.g.\nmy street address\nreal name\nproject-codename"),
+            api.ui.note("Add any sensitive words or phrases below. Matching messages are blurred (hover to reveal) or hidden locally."),
+            api.ui.tagList(api.settings.get("words", ""), v => set("words", v), "Add sensitive word (e.g. real name, address) and press Enter…"),
             api.ui.row("Mode", api.ui.select([["blur", "Blur (reveal on hover)"], ["hide", "Hide the whole message"]], api.settings.get("mode", "blur"), v => set("mode", v))),
             api.ui.row("Reveal blurred messages on hover", api.ui.toggle(api.settings.get("reveal", true), v => set("reveal", v))),
             api.ui.row("Match whole words only", api.ui.toggle(api.settings.get("wholeWord", true), v => set("wholeWord", v))),
