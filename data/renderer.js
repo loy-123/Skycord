@@ -1174,366 +1174,365 @@
         delete window.__skycordFont;
     })();
 
-    // ---------- imgui look (celestial palette) ----------
-    // surfaces #0c0c0c / #0f0f0f / #111 / #181818, hairline borders #161616-#262626, pastel blue accent
-    // rgb(157,191,234), pink warning rgb(242,169,188), rounding 4/6/8/10, mono font, 28px rows.
+    // ---------- OneClient-inspired obsidian glass & electric blue UI ----------
+    // Deep midnight canvas #0b0e15 with ambient royal-blue glow, floating rounded glass cards,
+    // horizontal top navigation bar, clean geometric sans-serif UI, and electric blue (#3b6bff) accents.
     const IMGUI_CSS = `
-    :root{--ig-bg:#0c0c0c;--ig-panel:#111111;--ig-child:#0f0f0f;--ig-child-border:#161616;--ig-popup:#141414;--ig-border:#202020;--ig-hover-border:#3e3e3e;
-        --ig-input:#181818;--ig-input-hover:#1d1d1d;--ig-input-border:#262626;
-        --ig-bright:#e8ecf2;--ig-title:#c8ced8;--ig-feature:#aab1bd;--ig-feature2:#7c8390;--ig-secondary:#646b78;--ig-subtle:#4a505c;
-        --ig-accent:#9dbfea;--ig-accent-rgb:157,191,234;--ig-pink:#f2a9bc;--ig-danger:#e88080;--ig-success:#80d09c;--ig-caution:#e8c478;
-        --ig-r-s:4px;--ig-r:6px;--ig-r-p:8px;--ig-r-card:10px;
-        --ig-font:"BC Mono","JetBrains Mono",ui-monospace,"Cascadia Mono",Consolas,monospace}
-    #skycord-panel{--bc-accent:var(--ig-accent);--bc-line:var(--ig-child-border);--bc-surface:var(--ig-child);--bc-surface-2:var(--ig-input);--bc-inset:#0b0b0b;
+    :root{
+        --ig-bg:#0b0e15;--ig-panel:#121623;--ig-child:rgba(15,19,30,.88);--ig-child-border:rgba(255,255,255,.08);
+        --ig-popup:#131826;--ig-border:rgba(255,255,255,.09);--ig-hover-border:rgba(82,125,255,.48);
+        --ig-input:rgba(255,255,255,.045);--ig-input-hover:rgba(255,255,255,.075);--ig-input-border:rgba(255,255,255,.10);
+        --ig-bright:#f4f7ff;--ig-title:#e7edfc;--ig-feature:#bcc6dc;--ig-feature2:#8c97b0;--ig-secondary:#6e7891;--ig-subtle:#566079;
+        --ig-accent:#3b6bff;--ig-accent-rgb:59,107,255;--ig-accent-hover:#527dff;--ig-accent-active:#2c58e6;
+        --ig-pink:#8da8ff;--ig-danger:#f25f66;--ig-success:#34d37c;--ig-caution:#f4c152;
+        --ig-r-s:8px;--ig-r:10px;--ig-r-p:14px;--ig-r-card:16px;
+        --ig-font:"gg sans","Inter","Segoe UI Variable","Segoe UI",system-ui,-apple-system,sans-serif;
+        --ig-mono:"BC Mono","JetBrains Mono",ui-monospace,"Cascadia Mono",Consolas,monospace
+    }
+    #skycord-panel{--bc-accent:var(--ig-accent);--bc-line:var(--ig-child-border);--bc-surface:var(--ig-child);--bc-surface-2:var(--ig-input);--bc-inset:rgba(9,12,20,.78);
         --bc-dim:var(--ig-secondary);--bc-text:var(--ig-feature);--bc-head:var(--ig-bright);
         padding:0!important;overflow:hidden!important;animation:none!important;background:transparent!important;
-        font-family:var(--ig-font)!important;font-size:12.5px!important;line-height:1.45;color:var(--ig-feature);-webkit-font-smoothing:antialiased}
+        font-family:var(--ig-font)!important;font-size:13px!important;line-height:1.45;color:var(--ig-feature);-webkit-font-smoothing:antialiased}
     #skycord-panel[data-light]{--bc-line:var(--ig-child-border)}
-    #skycord-panel.bc-anim .ig-window{animation:ig-open .3s cubic-bezier(.2,1.2,.4,1) both}
-    @keyframes ig-open{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:none}}
-    #skycord-panel .ig-window{position:relative;display:grid;grid-template-columns:168px 1fr;height:100%;width:100%;max-width:none;margin:0;
-        border:0;border-left:1px solid var(--ig-border);border-radius:0;background:var(--ig-bg);box-shadow:none;overflow:hidden;contain:strict}
-    #skycord-panel .ig-stars{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
-    #skycord-panel .ig-side{position:relative;z-index:1;display:flex;flex-direction:column;padding:18px 8px 8px;border-right:1px solid var(--ig-border);min-height:0}
-    #skycord-panel .ig-brand{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 0 18px;height:26px;color:var(--ig-bright);
-        font:800 17px var(--ig-font);letter-spacing:.02em}
-    #skycord-panel .ig-brand i{width:8px;height:8px;border-radius:2px;background:var(--ig-accent);box-shadow:0 0 10px rgba(var(--ig-accent-rgb),.8)}
-    #skycord-panel .ig-brand .ig-logo{width:22px;height:16px;object-fit:contain;flex:none;filter:drop-shadow(0 0 8px rgba(var(--ig-accent-rgb),.7))}
-    #skycord-panel .ig-brand b{color:var(--ig-accent);font-weight:800}
-    #skycord-panel .ig-sec{height:22px;padding:0 0 6px 8px;display:flex;align-items:flex-end;color:var(--ig-subtle);font-size:10.5px;font-weight:600}
-    #skycord-panel .ig-sec+.ig-tab{margin-top:0}
-    #skycord-panel .ig-gap{height:6px}
-    #skycord-panel .ig-tab{position:relative;display:flex;align-items:center;gap:10px;height:28px;padding:0 10px 0 8px;margin-bottom:2px;border-radius:var(--ig-r);
-        color:var(--ig-feature2);font-weight:500;cursor:pointer;transition:color .15s,background .15s,padding .18s cubic-bezier(.2,.8,.2,1)}
-    #skycord-panel .ig-tab svg{width:15px;height:15px;transition:transform .18s}
-    #skycord-panel .ig-tab:hover{color:var(--ig-feature);padding-left:14px;background:rgba(15,15,15,.6);box-shadow:inset 0 0 0 1px rgba(22,22,22,.6)}
-    #skycord-panel .ig-tab.on{color:var(--ig-accent);padding-left:14px;background:rgba(var(--ig-accent-rgb),.14);box-shadow:none}
-    #skycord-panel .ig-tab .ig-count{margin-left:auto;font-size:10.5px;color:var(--ig-subtle)}
-    #skycord-panel .ig-tab.on .ig-count{color:rgba(var(--ig-accent-rgb),.7)}
-    #skycord-panel .ig-user{margin-top:auto;display:flex;align-items:center;gap:10px;padding:6px;border-radius:calc(var(--ig-r) + 2px);
-        background:var(--ig-child);border:1px solid var(--ig-child-border)}
-    #skycord-panel .ig-ava{width:28px;height:28px;border-radius:var(--ig-r);flex:none;display:flex;align-items:center;justify-content:center;overflow:hidden;
-        background:var(--ig-input);color:var(--ig-feature);font-weight:700}
-    #skycord-panel .ig-ava img{width:100%;height:100%;object-fit:cover}
-    #skycord-panel .ig-utxt{min-width:0;display:flex;flex-direction:column;line-height:1.25}
-    #skycord-panel .ig-utxt b{color:var(--ig-bright);font-weight:600;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    #skycord-panel .ig-utxt small{font-size:10.5px;color:var(--ig-secondary)}
-    #skycord-panel .ig-utxt small em{font-style:normal;color:var(--ig-accent)}
-    #skycord-panel .ig-ver{margin-top:6px;display:flex;align-items:center;gap:6px;padding:4px 8px;border-radius:var(--ig-r);cursor:pointer;
-        font:600 10.5px var(--ig-font);color:var(--ig-secondary);background:transparent;border:1px solid transparent;transition:background .15s,color .15s,border-color .15s;user-select:none}
-    #skycord-panel .ig-ver:hover{background:var(--ig-child);color:var(--ig-feature);border-color:var(--ig-child-border)}
-    #skycord-panel .ig-ver i{width:6px;height:6px;border-radius:50%;flex:none;background:var(--ig-accent);box-shadow:0 0 7px rgba(var(--ig-accent-rgb),.8)}
-    #skycord-panel .ig-ver.dev i{background:#d8a24a;box-shadow:0 0 7px rgba(216,162,74,.7)}
-    #skycord-panel .ig-ver span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:.3px}
-    #skycord-panel .ig-content{position:relative;z-index:1;min-height:0;overflow-y:auto;padding:8px 8px 8px 8px;scrollbar-width:thin;scrollbar-color:#2a2a2a transparent;
-        overscroll-behavior:contain;scrollbar-gutter:stable}
-    #skycord-panel .ig-content>.fc-wrap{max-width:none;margin:0;padding:14px 16px 24px;min-height:100%;
-        background:var(--ig-child);border:1px solid var(--ig-child-border);border-radius:var(--ig-r-p)}
-    #skycord-panel .fc-close{position:absolute!important;top:10px!important;right:12px!important;z-index:3;width:26px!important;height:26px!important;border-radius:var(--ig-r)!important;
-        border:1px solid var(--ig-input-border)!important;background:var(--ig-input);color:var(--ig-feature2)}
-    #skycord-panel .fc-close:hover{transform:none!important;border-color:var(--ig-hover-border)!important;color:var(--ig-bright);background:var(--ig-input-hover)}
-    #skycord-panel .fc-close svg{width:14px;height:14px}
-    #skycord-panel svg{width:15px;height:15px}
+    #skycord-panel.bc-anim .ig-window{animation:ig-open .26s cubic-bezier(.2,1.08,.35,1) both}
+    @keyframes ig-open{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}
 
-    /* page header = celestial card header strip */
-    #skycord-panel .fc-top{margin:-14px -16px 14px;padding:0 44px 0 12px;height:34px;display:flex;align-items:center;gap:12px;
-        background:rgba(250,250,250,.035);border-bottom:1px solid var(--ig-child-border);border-radius:var(--ig-r-p) var(--ig-r-p) 0 0}
-    #skycord-panel .fc-top h1{font:600 12.5px var(--ig-font)!important;letter-spacing:0!important;color:var(--ig-title)!important;margin:0}
-    #skycord-panel .fc-top .fc-sub{margin:0!important;font-size:11px!important;color:var(--ig-secondary)!important}
-    #skycord-panel .fc-sub{font-size:11.5px;color:var(--ig-secondary)}
+    /* main OneClient-style 3-band shell: top navbar + glass workspace + subtle footer */
+    #skycord-panel .ig-window{position:relative;display:flex;flex-direction:column;height:100%;width:100%;max-width:none;margin:0;
+        border:0;border-left:1px solid var(--ig-border);border-radius:0;overflow:hidden;contain:strict;
+        background:
+            radial-gradient(58% 46% at 14% 0%,rgba(var(--ig-accent-rgb),.18),transparent 62%),
+            radial-gradient(52% 48% at 88% 96%,rgba(37,99,235,.15),transparent 64%),
+            radial-gradient(40% 35% at 54% 48%,rgba(120,160,255,.05),transparent 70%),
+            var(--ig-bg)}
+    #skycord-panel .ig-stars{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;opacity:.65}
 
-    /* inputs / buttons */
-    #skycord-panel .fc-search,#skycord-panel .bt-input,#skycord-panel .fc-input,#skycord-panel .fc-select,#skycord-panel .fc-textarea{
-        height:28px;border-radius:var(--ig-r-s)!important;border:1px solid var(--ig-input-border)!important;background:var(--ig-input)!important;color:var(--ig-bright)!important;
-        font:12px var(--ig-font)!important;box-shadow:none!important;transition:border-color .15s,background .15s}
-    #skycord-panel .fc-search{height:30px;padding-left:32px}
-    #skycord-panel .fc-searchwrap svg{left:10px;top:8px;width:14px;height:14px}
-    #skycord-panel .fc-textarea{height:auto;min-height:110px;padding:8px 10px}
-    #skycord-panel .fc-search:hover,#skycord-panel .bt-input:hover,#skycord-panel .fc-input:hover,#skycord-panel .fc-textarea:hover{background:var(--ig-input-hover)!important;border-color:var(--ig-hover-border)!important}
-    #skycord-panel .fc-search:focus,#skycord-panel .bt-input:focus,#skycord-panel .fc-input:focus,#skycord-panel .fc-textarea:focus{border-color:rgba(var(--ig-accent-rgb),.6)!important}
-    #skycord-panel input[type=range]{accent-color:var(--ig-accent)}
-    #skycord-panel .fc-btn{height:28px!important;padding:0 12px!important;gap:7px!important;border-radius:var(--ig-r-s)!important;font:600 12px var(--ig-font)!important;
-        background:var(--ig-accent)!important;color:#0f1216!important;transform:none!important;filter:none!important;transition:box-shadow .15s,background .15s!important}
-    #skycord-panel .fc-btn:hover{background:var(--ig-accent-hover,#b0cbee)!important;box-shadow:0 0 12px rgba(var(--ig-accent-rgb),.3)}
-    #skycord-panel .fc-btn:active{background:var(--ig-accent-active,#8aa8ce)!important}
-    #skycord-panel .fc-btn.sec{background:var(--ig-input)!important;color:var(--ig-feature)!important;box-shadow:inset 0 0 0 1px var(--ig-input-border)}
-    #skycord-panel .fc-btn.sec:hover{background:var(--ig-input-hover)!important;color:var(--ig-bright)!important;box-shadow:inset 0 0 0 1px var(--ig-hover-border)}
-    #skycord-panel .fc-btn:disabled{opacity:.45}
-    #skycord-panel .fc-btn svg{width:13px;height:13px}
-    #skycord-panel .fc-btn.danger{background:var(--ig-danger)!important;color:#140b0b!important}
-    #skycord-panel .fc-toolbar{gap:7px}
-    #skycord-panel .fc-path{margin:10px 0 12px;font:11px var(--ig-font);color:var(--ig-subtle)}
-    #skycord-panel .fc-path svg{width:12px;height:12px}
+    /* top horizontal navigation bar */
+    #skycord-panel .ig-topbar{position:relative;z-index:3;flex:none;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:14px;
+        height:58px;padding:0 18px;border-bottom:1px solid rgba(255,255,255,.07);
+        background:linear-gradient(180deg,rgba(14,18,29,.92),rgba(11,14,22,.78));backdrop-filter:blur(16px)}
+    #skycord-panel .ig-brand{display:flex;align-items:center;gap:10px;min-width:0;color:var(--ig-bright);
+        font:800 14.5px var(--ig-font);letter-spacing:.18em;text-transform:uppercase;user-select:none}
+    #skycord-panel .ig-brand .ig-logo{width:24px;height:18px;object-fit:contain;flex:none;
+        filter:drop-shadow(0 0 10px rgba(var(--ig-accent-rgb),.75))}
+    #skycord-panel .ig-brand b{color:var(--ig-bright);font-weight:800}
+    #skycord-panel .ig-brand em{font-style:normal;color:#7da2ff}
 
-    /* toggle = celestial checkbox (square, accent fill, check mark, glow) */
-    #skycord-panel .fc-switch{width:16px!important;height:16px!important;border-radius:calc(var(--ig-r-s) - 1px)!important;background:var(--ig-input)!important;
-        box-shadow:inset 0 0 0 1px var(--ig-input-border);transition:background .15s,box-shadow .15s}
-    #skycord-panel .fc-switch:hover{background:var(--ig-input-hover)!important;box-shadow:inset 0 0 0 1px var(--ig-hover-border)}
-    #skycord-panel .fc-switch.on{background:var(--ig-accent)!important;box-shadow:inset 0 0 0 1px var(--ig-accent),0 0 8px rgba(var(--ig-accent-rgb),.35);animation:ig-pop .25s ease}
-    #skycord-panel .fc-switch.on:hover{background:var(--ig-accent-hover,#b0cbee)!important}
-    #skycord-panel .fc-knob{all:unset;position:absolute;left:4px;top:1px;width:5px;height:9px;border:solid #0c0c0c;border-width:0 2px 2px 0;transform:rotate(45deg) scale(0);
-        transition:transform .15s cubic-bezier(.3,1.6,.5,1)}
-    #skycord-panel .fc-switch.on .fc-knob{transform:rotate(45deg) scale(1);left:5px!important}
-    @keyframes ig-pop{50%{transform:scale(1.18)}}
-
-    /* plugin rows */
-    #skycord-panel .fc-list{margin-top:4px;border:0!important;background:none!important;border-radius:0;display:flex;flex-direction:column;gap:4px;overflow:visible}
-    #skycord-panel .fc-item{padding:9px 10px 8px!important;border:1px solid transparent!important;border-radius:var(--ig-r);background:none;transition:background .15s,border-color .15s;content-visibility:auto;contain-intrinsic-size:auto 66px;contain:layout style}
-    #skycord-panel .fc-item.open{content-visibility:visible}
-    #skycord-panel .fc-item:hover{background:rgba(24,24,24,.6)!important;border-color:rgba(38,38,38,.6)!important}
-    #skycord-panel .fc-item.open{background:rgba(250,250,250,.03)!important;border-color:var(--ig-child-border)!important}
-    #skycord-panel .fc-head{align-items:center;gap:10px}
-    #skycord-panel .fc-tile{width:26px!important;height:26px!important;border-radius:var(--ig-r)!important;font-size:10.5px!important;font-weight:700!important;transform:none!important;
-        background:var(--ig-input)!important;color:hsl(var(--h,215) 60% 78%)!important;box-shadow:inset 0 0 0 1px var(--ig-input-border)}
-    #skycord-panel .fc-tile.bad{color:var(--ig-danger)!important}
-    #skycord-panel .fc-line{min-height:0;gap:2px 8px}
-    #skycord-panel .fc-name{font-size:12.5px!important;font-weight:600!important;color:var(--ig-bright)!important}
-    #skycord-panel .fc-ver{font-size:10.5px;color:var(--ig-subtle)}
-    #skycord-panel .fc-desc{font-size:11.5px!important;color:var(--ig-secondary)!important;margin-top:1px}
-    #skycord-panel .fc-status{font-size:10.5px;font-weight:600;color:var(--ig-subtle)}
-    #skycord-panel .fc-status i{width:6px;height:6px;border-radius:2px;background:var(--ig-subtle);animation:none!important;box-shadow:none!important}
-    #skycord-panel .fc-status.ok{color:var(--ig-success)} #skycord-panel .fc-status.ok i{background:var(--ig-success);box-shadow:0 0 6px rgba(128,208,156,.6)!important}
-    #skycord-panel .fc-status.wait{color:var(--ig-caution)} #skycord-panel .fc-status.wait i{background:var(--ig-caution)}
-    #skycord-panel .fc-status.bad{color:var(--ig-danger)} #skycord-panel .fc-status.bad i{background:var(--ig-danger)}
-    #skycord-panel .fc-foot{margin:6px 0 0 36px;font-size:10.5px;color:var(--ig-subtle);gap:4px 12px}
-    #skycord-panel .fc-foot code{font:10.5px var(--ig-font);background:var(--ig-input);color:var(--ig-secondary);border-radius:var(--ig-r-s);padding:1px 5px}
-    #skycord-panel .fc-morebtn{font-size:11px;color:var(--ig-feature2);border-radius:var(--ig-r-s)}
-    #skycord-panel .fc-morebtn:hover{background:var(--ig-input);color:var(--ig-bright)}
-    #skycord-panel .fc-morebtn svg{width:15px;height:15px}
-    #skycord-panel .fc-optwrap{margin-left:36px}
-    #skycord-panel .fc-opts{margin-top:8px;padding:2px 10px 8px;border-radius:var(--ig-r);background:#0b0b0b;border:1px solid var(--ig-child-border)}
-    #skycord-panel .fc-row{padding:7px 0;gap:12px;border-bottom:1px solid var(--ig-child-border);color:var(--ig-feature);font-size:12px}
-    #skycord-panel .fc-note{font-size:11px;color:var(--ig-secondary)}
-    #skycord-panel .fc-chip{border-radius:var(--ig-r-s);padding:3px 9px;font-size:11px;background:var(--ig-input);border-color:var(--ig-input-border);color:var(--ig-feature2)}
-    #skycord-panel .fc-chip.on{background:rgba(var(--ig-accent-rgb),.14);border-color:rgba(var(--ig-accent-rgb),.5);color:var(--ig-accent)}
-    #skycord-panel .fc-empty{color:var(--ig-subtle)}
-
-    /* logs */
-    #skycord-panel .bl-cats{margin:4px 0 10px;gap:4px}
-    #skycord-panel .bl-cat-pill{height:26px;padding:0 10px;gap:7px;border-radius:var(--ig-r);font-size:11.5px;font-weight:500;transform:none!important;animation:none!important;
-        background:transparent;border:1px solid transparent;color:var(--ig-feature2)}
-    #skycord-panel .bl-cat-pill svg{width:13px;height:13px}
-    #skycord-panel .bl-cat-pill:hover{background:rgba(24,24,24,.7);border-color:rgba(38,38,38,.7);color:var(--ig-feature)}
-    #skycord-panel .bl-cat-pill.active{background:rgba(var(--ig-accent-rgb),.14);border-color:transparent;color:var(--ig-accent)}
-    #skycord-panel .bl-cat-count{padding:0 5px;border-radius:var(--ig-r-s);font-size:10px;background:var(--ig-input);border:1px solid var(--ig-input-border);color:var(--ig-secondary)}
-    #skycord-panel .bl-cat-pill.active .bl-cat-count{background:rgba(var(--ig-accent-rgb),.12);border-color:transparent;color:var(--ig-accent)}
-    #skycord-panel .bl-srv-dd{position:relative;margin-left:auto;flex:none}
-    #skycord-panel .bl-srv-btn{display:inline-flex;align-items:center;gap:7px;height:26px;max-width:240px;padding:0 9px;border-radius:var(--ig-r);
-        font:500 11.5px var(--ig-font);color:var(--ig-feature);background:var(--ig-input);border:1px solid var(--ig-input-border);cursor:pointer;
-        transition:border-color .15s,background .15s,color .15s}
-    #skycord-panel .bl-srv-btn:hover,#skycord-panel .bl-srv-dd.open .bl-srv-btn{background:var(--ig-input-hover);border-color:var(--ig-hover-border);color:var(--ig-bright)}
-    #skycord-panel .bl-srv-dd.filtered .bl-srv-btn{border-color:rgba(var(--ig-accent-rgb),.45);background:rgba(var(--ig-accent-rgb),.12);color:var(--ig-accent)}
-    #skycord-panel .bl-srv-btn svg.bl-srv-chev{width:14px;height:14px;margin-left:2px;transition:transform .18s ease}
-    #skycord-panel .bl-srv-dd.open .bl-srv-btn svg.bl-srv-chev{transform:rotate(180deg)}
-    #skycord-panel .bl-srv-menu{position:absolute;top:calc(100% + 5px);right:0;z-index:30;min-width:235px;max-width:300px;max-height:270px;
-        overflow-y:auto;padding:5px;border-radius:var(--ig-r-p);background:var(--ig-popup);border:1px solid var(--ig-border);
-        box-shadow:0 12px 32px rgba(0,0,0,.6);display:none;flex-direction:column;gap:2px;scrollbar-width:thin}
-    #skycord-panel .bl-srv-dd.open .bl-srv-menu{display:flex}
-    #skycord-panel .bl-srv-opt{display:flex;align-items:center;gap:8px;width:100%;height:26px;padding:0 8px;border-radius:var(--ig-r-s);
-        font:500 11.5px var(--ig-font);color:var(--ig-feature);cursor:pointer;text-align:left;transition:background .12s,color .12s}
-    #skycord-panel .bl-srv-opt:hover{background:rgba(255,255,255,.06);color:var(--ig-bright)}
-    #skycord-panel .bl-srv-opt.active{background:rgba(var(--ig-accent-rgb),.15);color:var(--ig-accent)}
-    #skycord-panel .bl-srv-opt .bl-cat-count{margin-left:auto;flex:none}
-    #skycord-panel .bl-srv-opt.active .bl-cat-count{background:rgba(var(--ig-accent-rgb),.12);border-color:transparent;color:var(--ig-accent)}
-    #skycord-panel .bl-srv-ico{width:15px;height:15px;border-radius:4px;flex:none;object-fit:cover}
-    #skycord-panel .bl-srv-txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    #skycord-panel .bl-where.click{cursor:pointer;transition:border-color .15s,color .15s}
-    #skycord-panel .bl-where.click:hover{border-color:rgba(var(--ig-accent-rgb),.45);color:var(--ig-bright)}
-    #skycord-panel .bl-list{margin-top:8px;gap:4px;border:0;background:none;border-radius:0;overflow:visible}
-    #skycord-panel .bl-item{padding:9px 46px 9px 12px;gap:10px;border:1px solid var(--ig-child-border)!important;border-radius:var(--ig-r);
-        background:#0d0d0d;box-shadow:inset 2px 0 0 var(--ig-danger);content-visibility:auto;contain-intrinsic-size:auto 44px}
-    #skycord-panel .bl-item:hover{background:#121212;transform:none}
-    #skycord-panel .bl-av{width:28px;height:28px;border-radius:var(--ig-r);opacity:1}
-    #skycord-panel .bl-name{font-size:12px;font-weight:600;color:var(--ig-bright)}
-    #skycord-panel .bl-where,#skycord-panel .bl-cat-tag{font-size:10px;border-radius:var(--ig-r-s);padding:0 6px;background:var(--ig-input);border:1px solid var(--ig-input-border);color:var(--ig-secondary)}
-    #skycord-panel .bl-tag{border-radius:var(--ig-r-s);font-size:9.5px;background:rgba(232,128,128,.16);color:var(--ig-danger)}
-    #skycord-panel .bl-text{font-size:12px;color:var(--ig-feature)}
-    #skycord-panel .bl-time,#skycord-panel .bl-note{font-size:10.5px;color:var(--ig-subtle)}
-    #skycord-panel .bl-att a{color:var(--ig-accent)}
-    #skycord-panel .bl-x{top:8px;right:8px;width:26px;height:26px;border-radius:var(--ig-r)}
-    #skycord-panel .bl-x:hover{background:rgba(232,128,128,.16);color:var(--ig-danger);transform:none}
-    #skycord-panel .fc-empty-wrap{margin-top:10px;padding:36px 20px;border-radius:var(--ig-r-p);border:1px dashed var(--ig-input-border);background:#0d0d0d}
-    #skycord-panel .fc-empty-title{font-size:12.5px;color:var(--ig-title)}
-    #skycord-panel .fc-empty-desc{font-size:11.5px;color:var(--ig-secondary)}
-
-    /* themes */
-    #skycord-panel .bt-add{margin-top:2px;gap:7px}
-    #skycord-panel .bt-input{height:30px}
-    #skycord-panel .bt-bar{gap:7px;margin-top:7px}
-    #skycord-panel .bt-list{gap:4px;margin-top:12px}
-    #skycord-panel .bt-item{padding:9px 10px;gap:10px;border-radius:var(--ig-r);border:1px solid var(--ig-child-border);background:#0d0d0d}
-    #skycord-panel .bt-item:hover{border-color:var(--ig-input-border)}
-    #skycord-panel .bt-item.on{border-color:rgba(var(--ig-accent-rgb),.35);background:rgba(var(--ig-accent-rgb),.05);box-shadow:inset 2px 0 0 var(--ig-accent)}
-    #skycord-panel .bt-name{font-size:12.5px;font-weight:600;color:var(--ig-bright)}
-    #skycord-panel .bt-tag{font-size:9.5px;border-radius:var(--ig-r-s);background:var(--ig-input);color:var(--ig-secondary)}
-    #skycord-panel .bt-desc{font-size:11.5px;color:var(--ig-feature2)}
-    #skycord-panel .bt-sub{font-size:10.5px;color:var(--ig-subtle)}
-    #skycord-panel .bt-sm{height:24px!important;padding:0 9px!important;font-size:11px!important}
-    #skycord-panel .bt-del.armed{background:rgba(232,128,128,.18)!important;color:var(--ig-danger)!important;box-shadow:inset 0 0 0 1px rgba(232,128,128,.5)!important}
-    #skycord-panel .bt-status{font-size:11.5px}
-    #skycord-panel .bt-status.ok{color:var(--ig-success)} #skycord-panel .bt-status.err{color:var(--ig-danger)}
-    #skycord-panel .bt-empty{border-radius:var(--ig-r-p);border-color:var(--ig-input-border);background:#0d0d0d;font-size:11.5px}
-
-    /* credits */
-    #skycord-panel .fc-hero{margin-top:2px;padding:30px 20px 26px!important;border-radius:var(--ig-r-p)!important;border:1px solid var(--ig-child-border)!important;
-        background:radial-gradient(380px circle at var(--mx) var(--my),rgba(var(--ig-accent-rgb),.07),transparent 60%),#0d0d0d!important}
-    #skycord-panel .fc-parts{display:none}
-    #skycord-panel .fc-avatar{--s:84px!important;animation:none!important}
-    #skycord-panel .fc-avatar::before{inset:-3px;border-radius:calc(var(--ig-r-card) + 3px);background:conic-gradient(var(--ig-accent),var(--ig-pink),var(--ig-accent))}
-    #skycord-panel .fc-avatar::after{display:none}
-    #skycord-panel .fc-avatar img{border-radius:var(--ig-r-card);border:3px solid #0d0d0d}
-    #skycord-panel .fc-eyebrow{margin:16px 0 4px;font-size:10px;letter-spacing:.18em;color:var(--ig-subtle)}
-    #skycord-panel .fc-pname{font:800 26px var(--ig-font)!important;letter-spacing:.02em!important;filter:none!important;
-        background:linear-gradient(90deg,var(--ig-bright) 0,var(--ig-accent) 100px,var(--ig-pink) 200px,var(--ig-bright) 300px)!important;background-size:300px 100%!important;
-        -webkit-background-clip:text!important;background-clip:text!important}
-    #skycord-panel .fc-role{font-size:11.5px;color:var(--ig-secondary);margin-top:4px}
-    #skycord-panel .fc-socials{gap:7px;margin-top:18px}
-    #skycord-panel .fc-social{min-width:200px;padding:6px 10px 6px 6px;gap:10px;border-radius:var(--ig-r);background:var(--ig-input);border:1px solid var(--ig-input-border);translate:none!important}
-    #skycord-panel .fc-social:hover{border-color:var(--ig-hover-border)!important;background:var(--ig-input-hover);box-shadow:none!important}
-    #skycord-panel .fc-sico{width:28px;height:28px;border-radius:var(--ig-r)}
-    #skycord-panel .fc-sico svg{width:15px;height:15px}
-    #skycord-panel .fc-social.dc .fc-sico{background:rgba(var(--ig-accent-rgb),.16);color:var(--ig-accent)}
-    #skycord-panel .fc-social.ig .fc-sico{background:rgba(242,169,188,.16);color:var(--ig-pink)}
-    #skycord-panel .fc-stxt b{font-size:12px;color:var(--ig-bright)}
-    #skycord-panel .fc-stxt small{font-size:10.5px;color:var(--ig-secondary)}
-    #skycord-panel .fc-project{margin:8px 0 4px;padding:10px 12px;gap:12px;border-radius:var(--ig-r-p);border:1px solid var(--ig-child-border);background:#0d0d0d}
-    #skycord-panel .fc-project .fc-logo{width:30px;height:30px;border-radius:var(--ig-r);background:rgba(var(--ig-accent-rgb),.14);color:var(--ig-accent);box-shadow:none}
-    #skycord-panel .fc-project .fc-logo svg{width:16px;height:16px}
-    #skycord-panel .fc-project b{font-size:12.5px;color:var(--ig-bright)}
-    #skycord-panel .fc-project span{font-size:11px}
-    #skycord-panel .fc-facts{padding:0}
-    #skycord-panel .fc-fact{padding:8px 2px;border-bottom:1px solid var(--ig-child-border);font-size:12px}
-    #skycord-panel .fc-fact dt{color:var(--ig-secondary)}
-    #skycord-panel .fc-fact dd{color:var(--ig-bright);font-weight:600}
-    #skycord-panel .fc-fact dd span{font:10.5px var(--ig-font);color:var(--ig-subtle)}
-    #skycord-panel .fc-fact .fc-btn{height:24px!important}
-    #skycord-panel .fc-fine{font-size:10.5px;color:var(--ig-subtle);margin:14px 2px 0}
-
-    /* plugin categories */
-    #skycord-panel .fc-cats{display:flex;flex-wrap:wrap;gap:4px;margin-top:9px}
-    #skycord-panel .fc-cat{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:var(--ig-r);font:500 11.5px var(--ig-font);
-        color:var(--ig-feature2);border:1px solid transparent;transition:background .15s,color .15s}
-    #skycord-panel .fc-cat i{font-style:normal;font-size:10px;padding:0 5px;border-radius:var(--ig-r-s);background:var(--ig-input);color:var(--ig-subtle)}
-    #skycord-panel .fc-cat:hover{background:rgba(24,24,24,.7);border-color:rgba(38,38,38,.7);color:var(--ig-feature)}
-    #skycord-panel .fc-cat.on{background:rgba(var(--ig-accent-rgb),.14);color:var(--ig-accent)}
-    #skycord-panel .fc-cat.on i{background:rgba(var(--ig-accent-rgb),.12);color:var(--ig-accent)}
-    #skycord-panel .fc-group{display:flex;align-items:flex-end;justify-content:space-between;height:24px;padding:0 4px 4px 8px;margin-top:8px;
-        color:var(--ig-subtle);font-size:10.5px;font-weight:600;border-bottom:1px solid var(--ig-child-border)}
-    #skycord-panel .fc-group:first-child{margin-top:0}
-    #skycord-panel .fc-group em{font-style:normal;font-weight:500}
-
-    /* banners */
-    #skycord-panel .fc-banner{display:flex;align-items:center;gap:10px;margin:0 0 10px;padding:7px 8px 7px 12px;border-radius:var(--ig-r);
-        border:1px solid var(--ig-child-border);background:#0d0d0d;font-size:11.5px;color:var(--ig-feature)}
-    #skycord-panel .fc-banner b{flex:none;font-weight:700}
-    #skycord-panel .fc-banner span{flex:1;min-width:0;color:var(--ig-feature2)}
-    #skycord-panel .fc-banner .fc-btn{height:24px!important;padding:0 9px!important;font-size:11px!important;flex:none}
-    #skycord-panel .fc-banner.warn{box-shadow:inset 2px 0 0 var(--ig-caution)} #skycord-panel .fc-banner.warn b{color:var(--ig-caution)}
-    #skycord-panel .fc-banner.bad{box-shadow:inset 2px 0 0 var(--ig-danger)} #skycord-panel .fc-banner.bad b{color:var(--ig-danger)}
-    #skycord-panel .fc-banner.info{box-shadow:inset 2px 0 0 var(--ig-accent)} #skycord-panel .fc-banner.info b{color:var(--ig-accent)}
-
-    /* status tab */
-    #skycord-panel .st-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:8px;margin-bottom:8px}
-    #skycord-panel .st-card{border:1px solid var(--ig-child-border);border-radius:var(--ig-r-p);background:#0d0d0d;min-width:0}
-    #skycord-panel .st-card>header{height:28px;display:flex;align-items:center;padding:0 10px;font-weight:600;color:var(--ig-title);
-        background:rgba(250,250,250,.035);border-bottom:1px solid var(--ig-child-border);border-radius:var(--ig-r-p) var(--ig-r-p) 0 0}
-    #skycord-panel .st-body{padding:6px 10px 10px}
-    #skycord-panel .st-kv{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid var(--ig-child-border);font-size:11.5px}
-    #skycord-panel .st-kv span{color:var(--ig-secondary)}
-    #skycord-panel .st-kv b{font-weight:600;color:var(--ig-bright);text-align:right;word-break:break-all}
-    #skycord-panel .st-kv b.ok{color:var(--ig-success)} #skycord-panel .st-kv b.bad{color:var(--ig-danger)} #skycord-panel .st-kv b.warn{color:var(--ig-caution)}
-    #skycord-panel .st-list{display:flex;flex-direction:column;gap:3px;margin-top:6px}
-    #skycord-panel .st-plug{display:flex;align-items:center;gap:8px;font-size:11.5px;min-width:0}
-    #skycord-panel .st-plug span{flex:none;color:var(--ig-feature)}
-    #skycord-panel .st-plug em{flex:1;min-width:0;font-style:normal;color:var(--ig-subtle);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    #skycord-panel .st-none{margin-top:6px;font-size:11px;color:var(--ig-subtle)}
-    #skycord-panel .st-none.ok{color:var(--ig-success)} #skycord-panel .st-none.bad{color:var(--ig-danger)}
-    #skycord-panel .st-log{max-height:220px;overflow:auto;font-size:10.5px;line-height:1.5;margin-top:4px}
-    #skycord-panel .st-log div{display:flex;gap:10px;padding:2px 0;border-bottom:1px solid rgba(22,22,22,.7)}
-    #skycord-panel .st-log time{flex:none;color:var(--ig-subtle)}
-    #skycord-panel .st-log span{color:var(--ig-feature2);word-break:break-word}
-    #skycord-panel .st-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
-    #skycord-panel .st-sm{height:24px!important;padding:0 9px!important;font-size:11px!important}
+    #skycord-panel .ig-nav{display:flex;align-items:center;justify-content:center;gap:4px;min-width:0}
+    #skycord-panel .ig-tab{position:relative;display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 13px;border-radius:9px;
+        border:1px solid transparent;color:var(--ig-feature2);font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;user-select:none;
+        transition:color .15s,background .15s,border-color .15s,box-shadow .15s}
+    #skycord-panel .ig-tab svg{width:15px;height:15px;opacity:.78;flex:none;transition:opacity .15s,color .15s}
+    #skycord-panel .ig-tab:hover{color:var(--ig-bright);background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.07)}
+    #skycord-panel .ig-tab:hover svg{opacity:1}
+    #skycord-panel .ig-tab.on{color:#ffffff;background:rgba(var(--ig-accent-rgb),.15);border-color:rgba(var(--ig-accent-rgb),.58);
+        box-shadow:0 0 18px rgba(var(--ig-accent-rgb),.22),inset 0 1px 0 rgba(255,255,255,.08)}
+    #skycord-panel .ig-tab.on svg{opacity:1;color:#8bb0ff}
+    #skycord-panel .ig-tab.on::after{content:"";position:absolute;left:12px;right:12px;bottom:-1px;height:2px;border-radius:2px;
+        background:#5c86ff;box-shadow:0 0 10px rgba(92,134,255,.9)}
+    #skycord-panel .ig-tab .ig-count{font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:999px;
+        background:rgba(255,255,255,.07);color:var(--ig-feature2);line-height:1.35}
+    #skycord-panel .ig-tab.on .ig-count{background:rgba(var(--ig-accent-rgb),.32);color:#dce7ff}
     #skycord-panel .ig-tab .ig-count:empty{display:none}
 
-    /* toasts + confirm dialog in the same style */
-    .skycord-toast{font-family:var(--ig-font)!important;font-size:12px!important;font-weight:500!important;border-radius:var(--ig-r-p)!important;
-        border:1px solid var(--ig-border);box-shadow:0 2px 12px rgba(0,0,0,.4)!important;color:var(--ig-bright)!important}
+    #skycord-panel .ig-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-width:0}
+    #skycord-panel .ig-user{display:inline-flex;align-items:center;gap:9px;height:34px;padding:3px 5px 3px 11px;border-radius:10px;
+        background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);cursor:pointer;max-width:210px;
+        transition:background .15s,border-color .15s}
+    #skycord-panel .ig-user:hover{background:rgba(255,255,255,.075);border-color:rgba(var(--ig-accent-rgb),.45)}
+    #skycord-panel .ig-utxt{min-width:0;display:flex;flex-direction:column;align-items:flex-end;line-height:1.15}
+    #skycord-panel .ig-utxt b{color:var(--ig-bright);font-weight:600;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:120px}
+    #skycord-panel .ig-utxt small{font-size:10px;color:var(--ig-feature2)}
+    #skycord-panel .ig-utxt small em{font-style:normal;color:#6da0ff;font-weight:600}
+    #skycord-panel .ig-ava{position:relative;width:26px;height:26px;border-radius:7px;flex:none;display:flex;align-items:center;justify-content:center;overflow:hidden;
+        background:rgba(var(--ig-accent-rgb),.2);color:#dce7ff;font-weight:700;font-size:11.5px;border:1px solid rgba(255,255,255,.12)}
+    #skycord-panel .ig-ava img{width:100%;height:100%;object-fit:cover}
+    #skycord-panel .fc-close{position:static!important;width:32px!important;height:32px!important;border-radius:9px!important;flex:none;
+        border:1px solid rgba(255,255,255,.09)!important;background:rgba(255,255,255,.04)!important;color:var(--ig-feature2)!important;
+        transition:background .15s,border-color .15s,color .15s!important}
+    #skycord-panel .fc-close:hover{transform:none!important;border-color:rgba(242,95,102,.48)!important;color:#fff!important;background:rgba(242,95,102,.18)!important}
+    #skycord-panel .fc-close svg{width:15px;height:15px}
+    #skycord-panel svg{width:15px;height:15px}
+
+    /* main glass workspace container */
+    #skycord-panel .ig-content{position:relative;z-index:1;flex:1;min-height:0;overflow-y:auto;padding:14px 18px 14px;
+        scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.16) transparent;overscroll-behavior:contain;scrollbar-gutter:stable}
+    #skycord-panel .ig-content>.fc-wrap{max-width:1280px;margin:0 auto;padding:18px 20px 26px;min-height:100%;
+        background:linear-gradient(180deg,rgba(17,22,35,.92),rgba(13,17,27,.90));border:1px solid var(--ig-child-border);border-radius:var(--ig-r-card);
+        box-shadow:0 18px 50px rgba(0,0,0,.44),inset 0 1px 0 rgba(255,255,255,.06)}
+
+    /* subtle bottom status bar like OneClient */
+    #skycord-panel .ig-footer{position:relative;z-index:2;flex:none;height:32px;padding:0 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;
+        border-top:1px solid rgba(255,255,255,.06);background:rgba(8,10,17,.8);font-size:11px;color:var(--ig-secondary);user-select:none}
+    #skycord-panel .ig-f-left{display:flex;align-items:center;gap:8px;min-width:0}
+    #skycord-panel .ig-f-left img{width:14px;height:11px;object-fit:contain;opacity:.85}
+    #skycord-panel .ig-f-left b{color:var(--ig-feature);font-weight:700;letter-spacing:.12em;font-size:10.5px}
+    #skycord-panel .ig-ver{margin:0;display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:7px;cursor:pointer;
+        font:600 10.5px var(--ig-mono);color:var(--ig-feature2);background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.07);
+        transition:background .15s,color .15s,border-color .15s;user-select:none}
+    #skycord-panel .ig-ver:hover{background:rgba(var(--ig-accent-rgb),.14);color:var(--ig-bright);border-color:rgba(var(--ig-accent-rgb),.45)}
+    #skycord-panel .ig-ver i{width:6px;height:6px;border-radius:50%;flex:none;background:var(--ig-success);box-shadow:0 0 8px rgba(52,211,124,.75)}
+    #skycord-panel .ig-ver.dev i{background:var(--ig-caution);box-shadow:0 0 8px rgba(244,193,82,.7)}
+    #skycord-panel .ig-ver span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:.2px}
+
+    /* page header strip inside the main glass card */
+    #skycord-panel .fc-top{margin:-18px -20px 16px;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 14px;
+        background:linear-gradient(180deg,rgba(var(--ig-accent-rgb),.08),rgba(255,255,255,.015));
+        border-bottom:1px solid rgba(255,255,255,.07);border-radius:var(--ig-r-card) var(--ig-r-card) 0 0}
+    #skycord-panel .fc-top h1{font:700 18px var(--ig-font)!important;letter-spacing:-.015em!important;color:var(--ig-bright)!important;margin:0}
+    #skycord-panel .fc-top .fc-sub{margin:0!important;font-size:12px!important;color:var(--ig-feature2)!important}
+    #skycord-panel .fc-sub{font-size:12px;color:var(--ig-feature2)}
+
+    /* inputs & buttons */
+    #skycord-panel .fc-search,#skycord-panel .bt-input,#skycord-panel .fc-input,#skycord-panel .fc-select,#skycord-panel .fc-textarea{
+        height:36px;border-radius:var(--ig-r)!important;border:1px solid var(--ig-input-border)!important;background:var(--ig-input)!important;color:var(--ig-bright)!important;
+        font:500 13px var(--ig-font)!important;box-shadow:none!important;transition:border-color .15s,background .15s,box-shadow .15s}
+    #skycord-panel .fc-search{height:36px;padding-left:36px}
+    #skycord-panel .fc-searchwrap svg{left:12px;top:10px;width:15px;height:15px;color:var(--ig-secondary)}
+    #skycord-panel .fc-textarea{height:auto;min-height:110px;padding:10px 12px;font-family:var(--ig-mono)!important;font-size:12px!important}
+    #skycord-panel .fc-search:hover,#skycord-panel .bt-input:hover,#skycord-panel .fc-input:hover,#skycord-panel .fc-textarea:hover{background:var(--ig-input-hover)!important;border-color:rgba(255,255,255,.18)!important}
+    #skycord-panel .fc-search:focus,#skycord-panel .bt-input:focus,#skycord-panel .fc-input:focus,#skycord-panel .fc-textarea:focus{border-color:rgba(var(--ig-accent-rgb),.75)!important;box-shadow:0 0 0 3px rgba(var(--ig-accent-rgb),.18)!important}
+    #skycord-panel input[type=range]{accent-color:var(--ig-accent)}
+    #skycord-panel .fc-btn{height:36px!important;padding:0 15px!important;gap:8px!important;border-radius:var(--ig-r)!important;font:600 13px var(--ig-font)!important;
+        background:var(--ig-accent)!important;color:#ffffff!important;transform:none!important;filter:none!important;
+        box-shadow:0 4px 16px rgba(var(--ig-accent-rgb),.32);transition:box-shadow .15s,background .15s,transform .12s!important}
+    #skycord-panel .fc-btn:hover{background:var(--ig-accent-hover)!important;box-shadow:0 6px 22px rgba(var(--ig-accent-rgb),.46);transform:translateY(-1px)!important}
+    #skycord-panel .fc-btn:active{background:var(--ig-accent-active)!important;transform:scale(.97)!important}
+    #skycord-panel .fc-btn.sec{background:rgba(255,255,255,.05)!important;color:var(--ig-title)!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1)}
+    #skycord-panel .fc-btn.sec:hover{background:rgba(255,255,255,.095)!important;color:#fff!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18);transform:none!important}
+    #skycord-panel .fc-btn:disabled{opacity:.45;box-shadow:none}
+    #skycord-panel .fc-btn svg{width:14px;height:14px}
+    #skycord-panel .fc-btn.danger{background:var(--ig-danger)!important;color:#ffffff!important;box-shadow:0 4px 14px rgba(242,95,102,.32)}
+    #skycord-panel .fc-toolbar{gap:8px}
+    #skycord-panel .fc-path{margin:10px 0 14px;font:11px var(--ig-mono);color:var(--ig-secondary);opacity:.85}
+    #skycord-panel .fc-path svg{width:13px;height:13px}
+
+    /* modern OneClient-style pill toggle switch */
+    #skycord-panel .fc-switch{width:38px!important;height:22px!important;border-radius:999px!important;background:rgba(255,255,255,.11)!important;
+        box-shadow:inset 0 0 0 1px rgba(255,255,255,.12);transition:background .18s,box-shadow .18s}
+    #skycord-panel .fc-switch:hover{background:rgba(255,255,255,.16)!important}
+    #skycord-panel .fc-switch.on{background:var(--ig-accent)!important;box-shadow:0 0 14px rgba(var(--ig-accent-rgb),.48);animation:none}
+    #skycord-panel .fc-switch.on:hover{background:var(--ig-accent-hover)!important}
+    #skycord-panel .fc-knob{position:absolute;top:3px;left:3px;width:16px!important;height:16px!important;border:0!important;border-radius:50%!important;
+        background:#d7e0f2!important;box-shadow:0 1px 4px rgba(0,0,0,.45)!important;transform:none!important;transition:left .18s cubic-bezier(.3,1.2,.4,1),background .18s!important}
+    #skycord-panel .fc-switch.on .fc-knob{left:19px!important;background:#ffffff!important;transform:none!important}
+    #skycord-panel .fc-switch:active .fc-knob{width:18px!important}
+    #skycord-panel .fc-switch.on:active .fc-knob{left:17px!important}
+
+    /* plugin cards: modern responsive 2-column dark-glass grid */
+    #skycord-panel .fc-list{margin-top:8px;border:0!important;background:none!important;border-radius:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:10px;overflow:visible}
+    #skycord-panel .fc-item{padding:13px 14px 12px!important;border:1px solid rgba(255,255,255,.075)!important;border-radius:13px!important;
+        background:rgba(255,255,255,.028)!important;transition:background .16s,border-color .16s,box-shadow .16s;
+        content-visibility:auto;contain-intrinsic-size:auto 94px;contain:layout style}
+    #skycord-panel .fc-item.open{content-visibility:visible;grid-column:1 / -1;background:rgba(var(--ig-accent-rgb),.055)!important;
+        border-color:rgba(var(--ig-accent-rgb),.5)!important;box-shadow:0 8px 28px rgba(0,0,0,.28)}
+    #skycord-panel .fc-item:hover{background:rgba(255,255,255,.048)!important;border-color:rgba(var(--ig-accent-rgb),.4)!important;box-shadow:0 6px 22px rgba(0,0,0,.22)}
+    #skycord-panel .fc-head{align-items:center;gap:12px}
+    #skycord-panel .fc-tile{width:36px!important;height:36px!important;border-radius:10px!important;font-size:12px!important;font-weight:800!important;transform:none!important;
+        background:linear-gradient(145deg,hsl(var(--h,224) 72% 55% / .22),hsl(var(--h,224) 72% 45% / .08))!important;
+        color:hsl(var(--h,224) 90% 82%)!important;box-shadow:inset 0 0 0 1px hsl(var(--h,224) 80% 65% / .22)}
+    #skycord-panel .fc-tile.bad{background:rgba(242,95,102,.16)!important;color:var(--ig-danger)!important;box-shadow:inset 0 0 0 1px rgba(242,95,102,.35)}
+    #skycord-panel .fc-line{min-height:0;gap:3px 8px}
+    #skycord-panel .fc-name{font-size:14px!important;font-weight:700!important;color:var(--ig-bright)!important;letter-spacing:-.01em}
+    #skycord-panel .fc-ver{font-size:10.5px;font-family:var(--ig-mono);color:var(--ig-secondary);background:rgba(255,255,255,.05);padding:1px 6px;border-radius:6px}
+    #skycord-panel .fc-desc{font-size:12px!important;color:var(--ig-feature2)!important;margin-top:3px;line-height:1.4}
+    #skycord-panel .fc-status{font-size:10.5px;font-weight:700;color:var(--ig-subtle);padding:1px 7px;border-radius:999px;background:rgba(255,255,255,.04)}
+    #skycord-panel .fc-status i{width:6px;height:6px;border-radius:50%;background:var(--ig-subtle);animation:none!important;box-shadow:none!important}
+    #skycord-panel .fc-status.ok{color:var(--ig-success);background:rgba(52,211,124,.12)} #skycord-panel .fc-status.ok i{background:var(--ig-success);box-shadow:0 0 7px rgba(52,211,124,.75)!important}
+    #skycord-panel .fc-status.wait{color:var(--ig-caution);background:rgba(244,193,82,.12)} #skycord-panel .fc-status.wait i{background:var(--ig-caution)}
+    #skycord-panel .fc-status.bad{color:var(--ig-danger);background:rgba(242,95,102,.14)} #skycord-panel .fc-status.bad i{background:var(--ig-danger)}
+    #skycord-panel .fc-foot{margin:10px 0 0 48px;font-size:11px;color:var(--ig-secondary);gap:6px 12px}
+    #skycord-panel .fc-foot code{font:10.5px var(--ig-mono);background:rgba(255,255,255,.05);color:var(--ig-feature2);border-radius:6px;padding:2px 7px;border:1px solid rgba(255,255,255,.06)}
+    #skycord-panel .fc-morebtn{font-size:12px;font-weight:600;color:#98b6ff;border-radius:8px;padding:3px 9px;background:rgba(var(--ig-accent-rgb),.12);border:1px solid rgba(var(--ig-accent-rgb),.24);margin-left:auto}
+    #skycord-panel .fc-morebtn:hover{background:rgba(var(--ig-accent-rgb),.24);color:#ffffff}
+    #skycord-panel .fc-morebtn svg{width:15px;height:15px}
+    #skycord-panel .fc-optwrap{margin-left:0}
+    #skycord-panel .fc-opts{margin-top:12px;padding:6px 14px 12px;border-radius:11px;background:rgba(8,11,18,.78);border:1px solid rgba(255,255,255,.08)}
+    #skycord-panel .fc-row{padding:9px 0;gap:14px;border-bottom:1px solid rgba(255,255,255,.06);color:var(--ig-title);font-size:12.5px}
+    #skycord-panel .fc-note{font-size:12px;color:var(--ig-feature2)}
+    #skycord-panel .fc-chip{border-radius:8px;padding:4px 11px;font-size:12px;background:rgba(255,255,255,.045);border-color:rgba(255,255,255,.09);color:var(--ig-feature2)}
+    #skycord-panel .fc-chip.on{background:var(--ig-accent);border-color:var(--ig-accent);color:#fff;box-shadow:0 3px 12px rgba(var(--ig-accent-rgb),.35)}
+    #skycord-panel .fc-empty{color:var(--ig-feature2)}
+
+    /* OneClient filter chips bar (solid electric blue active chip like Screenshot 3) */
+    #skycord-panel .fc-cats{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+    #skycord-panel .fc-cat{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 12px;border-radius:9px;font:600 12px var(--ig-font);
+        color:var(--ig-feature2);background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);transition:background .15s,color .15s,border-color .15s,box-shadow .15s}
+    #skycord-panel .fc-cat i{font-style:normal;font-size:10.5px;padding:1px 6px;border-radius:999px;background:rgba(255,255,255,.07);color:var(--ig-feature2)}
+    #skycord-panel .fc-cat:hover{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.15);color:var(--ig-bright)}
+    #skycord-panel .fc-cat.on{background:var(--ig-accent);border-color:var(--ig-accent);color:#ffffff;box-shadow:0 4px 14px rgba(var(--ig-accent-rgb),.36)}
+    #skycord-panel .fc-cat.on i{background:rgba(255,255,255,.22);color:#ffffff}
+    #skycord-panel .fc-group{grid-column:1 / -1;display:flex;align-items:center;justify-content:space-between;height:28px;padding:0 4px;margin-top:10px;
+        color:var(--ig-secondary);font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;border-bottom:1px solid rgba(255,255,255,.07)}
+    #skycord-panel .fc-group:first-child{margin-top:0}
+    #skycord-panel .fc-group em{font-style:normal;font-weight:600;letter-spacing:.02em;text-transform:none;color:var(--ig-feature2)}
+
+    /* logs */
+    #skycord-panel .bl-cats{margin:4px 0 12px;gap:6px}
+    #skycord-panel .bl-cat-pill{height:30px;padding:0 12px;gap:7px;border-radius:9px;font-size:12px;font-weight:600;transform:none!important;animation:none!important;
+        background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);color:var(--ig-feature2)}
+    #skycord-panel .bl-cat-pill svg{width:14px;height:14px}
+    #skycord-panel .bl-cat-pill:hover{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.15);color:var(--ig-bright)}
+    #skycord-panel .bl-cat-pill.active{background:var(--ig-accent);border-color:var(--ig-accent);color:#ffffff;box-shadow:0 4px 14px rgba(var(--ig-accent-rgb),.36)}
+    #skycord-panel .bl-cat-count{padding:1px 6px;border-radius:999px;font-size:10.5px;background:rgba(255,255,255,.07);border:0;color:var(--ig-feature2)}
+    #skycord-panel .bl-cat-pill.active .bl-cat-count{background:rgba(255,255,255,.22);color:#ffffff}
+    #skycord-panel .bl-srv-dd{position:relative;margin-left:auto;flex:none}
+    #skycord-panel .bl-srv-btn{display:inline-flex;align-items:center;gap:7px;height:30px;max-width:240px;padding:0 11px;border-radius:9px;
+        font:600 12px var(--ig-font);color:var(--ig-title);background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.09);cursor:pointer;
+        transition:border-color .15s,background .15s,color .15s}
+    #skycord-panel .bl-srv-btn:hover,#skycord-panel .bl-srv-dd.open .bl-srv-btn{background:rgba(255,255,255,.085);border-color:rgba(255,255,255,.18);color:#fff}
+    #skycord-panel .bl-srv-dd.filtered .bl-srv-btn{border-color:rgba(var(--ig-accent-rgb),.6);background:rgba(var(--ig-accent-rgb),.18);color:#dce7ff}
+    #skycord-panel .bl-srv-btn svg.bl-srv-chev{width:14px;height:14px;margin-left:2px;transition:transform .18s ease}
+    #skycord-panel .bl-srv-dd.open .bl-srv-btn svg.bl-srv-chev{transform:rotate(180deg)}
+    #skycord-panel .bl-srv-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:30;min-width:240px;max-width:300px;max-height:270px;
+        overflow-y:auto;padding:6px;border-radius:12px;background:var(--ig-popup);border:1px solid rgba(255,255,255,.11);
+        box-shadow:0 16px 40px rgba(0,0,0,.65);display:none;flex-direction:column;gap:2px;scrollbar-width:thin}
+    #skycord-panel .bl-srv-dd.open .bl-srv-menu{display:flex}
+    #skycord-panel .bl-srv-opt{display:flex;align-items:center;gap:8px;width:100%;height:30px;padding:0 9px;border-radius:8px;
+        font:500 12px var(--ig-font);color:var(--ig-feature);cursor:pointer;text-align:left;transition:background .12s,color .12s}
+    #skycord-panel .bl-srv-opt:hover{background:rgba(255,255,255,.07);color:var(--ig-bright)}
+    #skycord-panel .bl-srv-opt.active{background:rgba(var(--ig-accent-rgb),.2);color:#dce7ff}
+    #skycord-panel .bl-srv-opt .bl-cat-count{margin-left:auto;flex:none}
+    #skycord-panel .bl-srv-opt.active .bl-cat-count{background:rgba(var(--ig-accent-rgb),.3);color:#fff}
+    #skycord-panel .bl-srv-ico{width:16px;height:16px;border-radius:5px;flex:none;object-fit:cover}
+    #skycord-panel .bl-srv-txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #skycord-panel .bl-where.click{cursor:pointer;transition:border-color .15s,color .15s}
+    #skycord-panel .bl-where.click:hover{border-color:rgba(var(--ig-accent-rgb),.55);color:var(--ig-bright)}
+    #skycord-panel .bl-list{margin-top:10px;gap:6px;border:0;background:none;border-radius:0;overflow:visible}
+    #skycord-panel .bl-item{padding:11px 48px 11px 14px;gap:12px;border:1px solid rgba(255,255,255,.075)!important;border-radius:12px;
+        background:rgba(255,255,255,.028);box-shadow:inset 3px 0 0 var(--ig-danger);content-visibility:auto;contain-intrinsic-size:auto 48px}
+    #skycord-panel .bl-item:hover{background:rgba(255,255,255,.05);transform:none}
+    #skycord-panel .bl-av{width:32px;height:32px;border-radius:9px;opacity:1}
+    #skycord-panel .bl-name{font-size:13px;font-weight:700;color:var(--ig-bright)}
+    #skycord-panel .bl-where,#skycord-panel .bl-cat-tag{font-size:10.5px;border-radius:6px;padding:1px 7px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);color:var(--ig-feature2)}
+    #skycord-panel .bl-tag{border-radius:6px;font-size:10px;background:rgba(242,95,102,.18);color:var(--ig-danger)}
+    #skycord-panel .bl-text{font-size:12.5px;color:var(--ig-title)}
+    #skycord-panel .bl-time,#skycord-panel .bl-note{font-size:11px;color:var(--ig-secondary);font-family:var(--ig-mono)}
+    #skycord-panel .bl-att a{color:#7da2ff}
+    #skycord-panel .bl-x{top:10px;right:10px;width:28px;height:28px;border-radius:8px}
+    #skycord-panel .bl-x:hover{background:rgba(242,95,102,.18);color:var(--ig-danger);transform:none}
+    #skycord-panel .fc-empty-wrap{margin-top:12px;padding:42px 20px;border-radius:14px;border:1px dashed rgba(255,255,255,.12);background:rgba(255,255,255,.02)}
+    #skycord-panel .fc-empty-title{font-size:14px;font-weight:700;color:var(--ig-bright)}
+    #skycord-panel .fc-empty-desc{font-size:12.5px;color:var(--ig-feature2)}
+
+    /* themes */
+    #skycord-panel .bt-add{margin-top:2px;gap:8px}
+    #skycord-panel .bt-input{height:36px}
+    #skycord-panel .bt-bar{gap:8px;margin-top:8px}
+    #skycord-panel .bt-list{gap:8px;margin-top:14px}
+    #skycord-panel .bt-item{padding:12px 14px;gap:12px;border-radius:12px;border:1px solid rgba(255,255,255,.075);background:rgba(255,255,255,.028)}
+    #skycord-panel .bt-item:hover{border-color:rgba(var(--ig-accent-rgb),.42);background:rgba(255,255,255,.048)}
+    #skycord-panel .bt-item.on{border-color:rgba(var(--ig-accent-rgb),.65);background:rgba(var(--ig-accent-rgb),.1);box-shadow:0 4px 20px rgba(var(--ig-accent-rgb),.16)}
+    #skycord-panel .bt-name{font-size:14px;font-weight:700;color:var(--ig-bright)}
+    #skycord-panel .bt-tag{font-size:10px;border-radius:6px;background:rgba(255,255,255,.06);color:var(--ig-feature2)}
+    #skycord-panel .bt-desc{font-size:12px;color:var(--ig-feature2)}
+    #skycord-panel .bt-sub{font-size:11px;color:var(--ig-secondary);font-family:var(--ig-mono)}
+    #skycord-panel .bt-sm{height:28px!important;padding:0 11px!important;font-size:11.5px!important}
+    #skycord-panel .bt-del.armed{background:rgba(242,95,102,.2)!important;color:#fff!important;box-shadow:inset 0 0 0 1px rgba(242,95,102,.6)!important}
+    #skycord-panel .bt-status{font-size:12px}
+    #skycord-panel .bt-status.ok{color:var(--ig-success)} #skycord-panel .bt-status.err{color:var(--ig-danger)}
+    #skycord-panel .bt-empty{border-radius:13px;border-color:rgba(255,255,255,.12);background:rgba(255,255,255,.02);font-size:12.5px}
+
+    /* credits */
+    #skycord-panel .fc-hero{margin-top:2px;padding:34px 24px 30px!important;border-radius:16px!important;border:1px solid rgba(255,255,255,.09)!important;
+        background:radial-gradient(380px circle at var(--mx) var(--my),rgba(var(--ig-accent-rgb),.16),transparent 60%),
+            radial-gradient(70% 100% at 10% 0%,rgba(var(--ig-accent-rgb),.22),transparent 62%),
+            radial-gradient(60% 100% at 90% 100%,rgba(99,102,241,.18),transparent 62%),rgba(12,16,26,.9)!important}
+    #skycord-panel .fc-parts{display:none}
+    #skycord-panel .fc-avatar{--s:88px!important;animation:none!important}
+    #skycord-panel .fc-avatar::before{inset:-3px;border-radius:18px;background:conic-gradient(#3b6bff,#7aa2ff,#6366f1,#3b6bff)}
+    #skycord-panel .fc-avatar::after{display:none}
+    #skycord-panel .fc-avatar img{border-radius:15px;border:3px solid #0e1320}
+    #skycord-panel .fc-eyebrow{margin:16px 0 4px;font-size:10.5px;letter-spacing:.2em;color:#7da2ff}
+    #skycord-panel .fc-pname{font:800 28px var(--ig-font)!important;letter-spacing:-.01em!important;filter:none!important;
+        background:linear-gradient(90deg,#ffffff 0,#80a8ff 120px,#c4d6ff 220px,#ffffff 320px)!important;background-size:320px 100%!important;
+        -webkit-background-clip:text!important;background-clip:text!important}
+    #skycord-panel .fc-role{font-size:12.5px;color:var(--ig-feature2);margin-top:4px}
+    #skycord-panel .fc-socials{gap:10px;margin-top:20px}
+    #skycord-panel .fc-social{min-width:210px;padding:8px 12px 8px 8px;gap:10px;border-radius:12px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.09);translate:none!important}
+    #skycord-panel .fc-social:hover{border-color:rgba(var(--ig-accent-rgb),.55)!important;background:rgba(var(--ig-accent-rgb),.12);box-shadow:0 8px 24px rgba(var(--ig-accent-rgb),.18)!important}
+    #skycord-panel .fc-sico{width:32px;height:32px;border-radius:9px}
+    #skycord-panel .fc-sico svg{width:16px;height:16px}
+    #skycord-panel .fc-social.dc .fc-sico{background:rgba(var(--ig-accent-rgb),.22);color:#93b4ff}
+    #skycord-panel .fc-social.ig .fc-sico{background:rgba(244,114,182,.18);color:#f9a8d4}
+    #skycord-panel .fc-stxt b{font-size:13px;color:var(--ig-bright)}
+    #skycord-panel .fc-stxt small{font-size:11px;color:var(--ig-feature2)}
+    #skycord-panel .fc-project{margin:12px 0 6px;padding:12px 14px;gap:12px;border-radius:13px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.028)}
+    #skycord-panel .fc-project .fc-logo{width:36px;height:36px;border-radius:10px;background:rgba(var(--ig-accent-rgb),.2);color:#8bb0ff;box-shadow:none}
+    #skycord-panel .fc-project .fc-logo svg{width:18px;height:18px}
+    #skycord-panel .fc-project b{font-size:13.5px;color:var(--ig-bright)}
+    #skycord-panel .fc-project span{font-size:12px}
+    #skycord-panel .fc-facts{padding:0}
+    #skycord-panel .fc-fact{padding:10px 4px;border-bottom:1px solid rgba(255,255,255,.06);font-size:12.5px}
+    #skycord-panel .fc-fact dt{color:var(--ig-feature2)}
+    #skycord-panel .fc-fact dd{color:var(--ig-bright);font-weight:600}
+    #skycord-panel .fc-fact dd span{font:11px var(--ig-mono);color:var(--ig-secondary)}
+    #skycord-panel .fc-fact .fc-btn{height:28px!important}
+    #skycord-panel .fc-fine{font-size:11px;color:var(--ig-secondary);margin:14px 4px 0}
+
+    /* banners */
+    #skycord-panel .fc-banner{display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:10px 12px 10px 14px;border-radius:12px;
+        border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03);font-size:12.5px;color:var(--ig-title)}
+    #skycord-panel .fc-banner b{flex:none;font-weight:700}
+    #skycord-panel .fc-banner span{flex:1;min-width:0;color:var(--ig-feature2)}
+    #skycord-panel .fc-banner .fc-btn{height:28px!important;padding:0 11px!important;font-size:12px!important;flex:none}
+    #skycord-panel .fc-banner.warn{box-shadow:inset 3px 0 0 var(--ig-caution)} #skycord-panel .fc-banner.warn b{color:var(--ig-caution)}
+    #skycord-panel .fc-banner.bad{box-shadow:inset 3px 0 0 var(--ig-danger)} #skycord-panel .fc-banner.bad b{color:var(--ig-danger)}
+    #skycord-panel .fc-banner.info{box-shadow:inset 3px 0 0 var(--ig-accent)} #skycord-panel .fc-banner.info b{color:#8bb0ff}
+
+    /* status tab */
+    #skycord-panel .st-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px;margin-bottom:10px}
+    #skycord-panel .st-card{border:1px solid rgba(255,255,255,.08);border-radius:13px;background:rgba(255,255,255,.028);min-width:0}
+    #skycord-panel .st-card>header{height:36px;display:flex;align-items:center;padding:0 14px;font-weight:700;font-size:12.5px;color:var(--ig-bright);
+        background:rgba(255,255,255,.03);border-bottom:1px solid rgba(255,255,255,.07);border-radius:13px 13px 0 0}
+    #skycord-panel .st-body{padding:8px 14px 12px}
+    #skycord-panel .st-kv{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:12px}
+    #skycord-panel .st-kv span{color:var(--ig-feature2)}
+    #skycord-panel .st-kv b{font-weight:600;color:var(--ig-bright);text-align:right;word-break:break-all;font-family:var(--ig-mono);font-size:11.5px}
+    #skycord-panel .st-kv b.ok{color:var(--ig-success)} #skycord-panel .st-kv b.bad{color:var(--ig-danger)} #skycord-panel .st-kv b.warn{color:var(--ig-caution)}
+    #skycord-panel .st-list{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+    #skycord-panel .st-plug{display:flex;align-items:center;gap:8px;font-size:12px;min-width:0}
+    #skycord-panel .st-plug span{flex:none;color:var(--ig-title);font-weight:600}
+    #skycord-panel .st-plug em{flex:1;min-width:0;font-style:normal;color:var(--ig-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #skycord-panel .st-none{margin-top:8px;font-size:12px;color:var(--ig-secondary)}
+    #skycord-panel .st-none.ok{color:var(--ig-success)} #skycord-panel .st-none.bad{color:var(--ig-danger)}
+    #skycord-panel .st-log{max-height:240px;overflow:auto;font:11px/1.55 var(--ig-mono);margin-top:6px}
+    #skycord-panel .st-log div{display:flex;gap:10px;padding:3px 0;border-bottom:1px solid rgba(255,255,255,.05)}
+    #skycord-panel .st-log time{flex:none;color:var(--ig-secondary)}
+    #skycord-panel .st-log span{color:var(--ig-feature);word-break:break-word}
+    #skycord-panel .st-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+    #skycord-panel .st-sm{height:28px!important;padding:0 11px!important;font-size:12px!important}
+
+    /* responsive topbar when opened inside narrower Discord Settings column */
+    @media (max-width: 1020px){
+        #skycord-panel .ig-topbar{grid-template-columns:auto 1fr auto;padding:0 12px;gap:8px}
+        #skycord-panel .ig-brand span{display:none}
+        #skycord-panel .ig-tab{padding:0 9px;font-size:12px;gap:5px}
+        #skycord-panel .ig-tab svg{display:none}
+        #skycord-panel .ig-utxt{display:none}
+        #skycord-panel .ig-user{padding:3px;border-radius:9px}
+    }
+
+    /* OneClient-style dark-glass toast notification */
+    .skycord-toast{font-family:var(--ig-font)!important;font-size:12.5px!important;font-weight:600!important;border-radius:12px!important;
+        border:1px solid rgba(255,255,255,.11)!important;box-shadow:0 14px 36px rgba(0,0,0,.55)!important;color:#f4f7ff!important;backdrop-filter:blur(16px)}
     `;
 
-    // ---------- festive Christmas ImGui overlay: winter palette, lights, snow, reindeer across all views ----------
+    // ---------- festive winter accent layer (compatible with the OneClient dark-glass shell) ----------
     const XMAS_CSS = `
-    :root[data-bc-xmas="on"]{
-        --ig-bg:#080c12;--ig-panel:#0c121b;--ig-child:#0b1018;--ig-child-border:#172230;--ig-popup:#101722;--ig-border:#1e2a3b;--ig-hover-border:#3b4f6b;
-        --ig-input:#131b27;--ig-input-hover:#192434;--ig-input-border:#253447;
-        --ig-bright:#f1f6ff;--ig-title:#dce7f7;--ig-feature:#b6c5d9;--ig-feature2:#8596ad;--ig-secondary:#687a92;--ig-subtle:#4b5c73;
-        --ig-accent:#e86472;--ig-accent-rgb:232,100,114;--ig-accent-hover:#f27e8a;--ig-accent-active:#cf5260;
-        --ig-pink:#f4a4be;--ig-danger:#f0757c;--ig-success:#67d691;--ig-caution:#f4ca6c;--ig-frost:#9bd0ff
-    }
-    [data-bc-xmas="on"] #skycord-panel{--bc-inset:#080c12}
+    :root[data-bc-xmas="on"]{--ig-frost:#9bd0ff}
     [data-bc-xmas="on"] #skycord-panel .ig-window{
-        background:radial-gradient(65% 45% at 12% 0%,rgba(232,100,114,.10),transparent 62%),
-            radial-gradient(55% 45% at 92% 95%,rgba(103,214,145,.08),transparent 62%),
-            radial-gradient(48% 36% at 55% 18%,rgba(155,208,255,.06),transparent 68%),var(--ig-bg);
-        border-left-color:var(--ig-border)
+        background:
+            radial-gradient(60% 46% at 14% 0%,rgba(59,107,255,.20),transparent 62%),
+            radial-gradient(52% 48% at 88% 96%,rgba(56,189,248,.14),transparent 64%),
+            radial-gradient(42% 36% at 54% 18%,rgba(155,208,255,.08),transparent 68%),
+            var(--ig-bg)
     }
     [data-bc-xmas="on"] #skycord-panel .ig-snow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
-    [data-bc-xmas="on"] #skycord-panel .ig-side{padding:26px 8px 8px;border-right-color:rgba(155,208,255,.11);background:linear-gradient(180deg,rgba(155,208,255,.025),transparent 28%)}
-    [data-bc-xmas="on"] #skycord-panel .ig-content{padding:24px 8px 8px 8px;scrollbar-color:#253447 transparent}
-    [data-bc-xmas="on"] #skycord-panel .ig-content>.fc-wrap{background:rgba(11,16,24,.88);border-color:rgba(155,208,255,.11);box-shadow:inset 0 1px 0 rgba(225,240,255,.05)}
-    [data-bc-xmas="on"] #skycord-panel .fc-close{top:29px!important;right:14px!important;z-index:4;background:rgba(19,27,39,.92);border-color:var(--ig-input-border)!important}
-    [data-bc-xmas="on"] #skycord-panel .fc-top{
-        background:linear-gradient(90deg,rgba(232,100,114,.10),rgba(103,214,145,.06) 52%,rgba(244,202,108,.09)),rgba(240,248,255,.025);
-        border-bottom-color:rgba(155,208,255,.12)
-    }
-    [data-bc-xmas="on"] #skycord-panel .ig-brand{position:relative;margin-bottom:14px}
-    [data-bc-xmas="on"] #skycord-panel .ig-brand i{background:var(--ig-accent);box-shadow:0 0 10px rgba(var(--ig-accent-rgb),.85),0 0 4px #f4ca6c}
     [data-bc-xmas="on"] #skycord-panel .ig-xmas-hat{width:17px;height:14px;flex:none;margin:-5px -4px 0 -2px;filter:drop-shadow(0 1px 3px rgba(0,0,0,.45))}
-    [data-bc-xmas="on"] #skycord-panel .ig-tab:hover{background:rgba(19,27,39,.72);box-shadow:inset 0 0 0 1px rgba(155,208,255,.12)}
-    [data-bc-xmas="on"] #skycord-panel .ig-tab.on{background:rgba(var(--ig-accent-rgb),.15);box-shadow:inset 2px 0 0 var(--ig-accent),0 0 14px rgba(var(--ig-accent-rgb),.10)}
-    [data-bc-xmas="on"] #skycord-panel .ig-group{color:var(--ig-feature2)}
-    [data-bc-xmas="on"] #skycord-panel .fc-group{border-bottom-color:rgba(155,208,255,.12)}
-    [data-bc-xmas="on"] #skycord-panel .fc-group>span::before{content:"❄ ";color:var(--ig-frost);opacity:.65;font-size:10px}
-    [data-bc-xmas="on"] #skycord-panel .fc-item:hover{background:rgba(19,27,39,.65)!important;border-color:rgba(155,208,255,.16)!important}
-    [data-bc-xmas="on"] #skycord-panel .fc-item.open{background:rgba(232,100,114,.045)!important;border-color:rgba(var(--ig-accent-rgb),.28)!important}
-    [data-bc-xmas="on"] #skycord-panel .fc-opts{background:rgba(8,12,18,.92);border-color:rgba(155,208,255,.13)}
-    [data-bc-xmas="on"] #skycord-panel .fc-row{border-bottom-color:rgba(155,208,255,.09)}
-    [data-bc-xmas="on"] #skycord-panel .fc-input,[data-bc-xmas="on"] #skycord-panel .fc-select,[data-bc-xmas="on"] #skycord-panel .fc-textarea{background:var(--ig-input)!important;border-color:var(--ig-input-border)!important;color:var(--ig-bright)!important}
-    [data-bc-xmas="on"] #skycord-panel .fc-cat:hover,[data-bc-xmas="on"] #skycord-panel .bl-cat-pill:hover{background:rgba(19,27,39,.75);border-color:rgba(155,208,255,.16)}
-    [data-bc-xmas="on"] #skycord-panel .fc-cat.on,[data-bc-xmas="on"] #skycord-panel .bl-cat-pill.active{background:rgba(var(--ig-accent-rgb),.16);color:var(--ig-accent)}
-    [data-bc-xmas="on"] #skycord-panel .bl-srv-menu{background:rgba(12,18,27,.98);border-color:rgba(155,208,255,.16)}
-    [data-bc-xmas="on"] #skycord-panel .bl-srv-opt:hover{background:rgba(155,208,255,.08)}
-    [data-bc-xmas="on"] #skycord-panel .bl-item{background:rgba(13,18,27,.9);border-color:rgba(155,208,255,.1)!important;box-shadow:inset 2px 0 0 var(--ig-danger)}
-    [data-bc-xmas="on"] #skycord-panel .bl-item:hover{background:rgba(19,27,39,.95)}
-    [data-bc-xmas="on"] #skycord-panel .bt-item{background:rgba(13,18,27,.9);border-color:rgba(155,208,255,.11)}
-    [data-bc-xmas="on"] #skycord-panel .bt-item.on{background:rgba(var(--ig-accent-rgb),.07);border-color:rgba(var(--ig-accent-rgb),.36)}
-    [data-bc-xmas="on"] #skycord-panel .st-card,[data-bc-xmas="on"] #skycord-panel .fc-empty-wrap,[data-bc-xmas="on"] #skycord-panel .bt-empty,[data-bc-xmas="on"] #skycord-panel .fc-banner{
-        background:rgba(13,18,27,.88);border-color:rgba(155,208,255,.11);box-shadow:inset 0 1px 0 rgba(225,240,255,.04)
-    }
-    [data-bc-xmas="on"] #skycord-panel .st-card>header{
-        background:linear-gradient(90deg,rgba(232,100,114,.08),rgba(103,214,145,.05) 55%,rgba(244,202,108,.07)),rgba(255,255,255,.02);
-        border-bottom-color:rgba(155,208,255,.11)
-    }
-    [data-bc-xmas="on"] #skycord-panel .st-kv{border-bottom-color:rgba(155,208,255,.08)}
-    [data-bc-xmas="on"] #skycord-panel .fc-hero{
-        background:radial-gradient(380px circle at var(--mx) var(--my),rgba(244,202,108,.09),transparent 60%),
-            radial-gradient(70% 100% at 10% 0%,rgba(232,100,114,.14),transparent 62%),
-            radial-gradient(70% 100% at 90% 100%,rgba(103,214,145,.11),transparent 62%),#0c111a!important;
-        border-color:rgba(155,208,255,.14)!important
-    }
+    [data-bc-xmas="on"] #skycord-panel .fc-group>span::before{content:"❄ ";color:var(--ig-frost);opacity:.7;font-size:10.5px}
     [data-bc-xmas="on"] #skycord-panel .fc-parts{display:block!important}
-    [data-bc-xmas="on"] #skycord-panel .fc-parts i{background:radial-gradient(circle,#fff,rgba(244,202,108,.55) 70%,transparent);box-shadow:0 0 6px rgba(244,202,108,.4)}
-    [data-bc-xmas="on"] #skycord-panel .fc-avatar::before{background:conic-gradient(#e86472,#f4ca6c,#67d691,#9bd0ff,#e86472)}
-    [data-bc-xmas="on"] #skycord-panel .fc-avatar img{border-color:#0c111a}
-    [data-bc-xmas="on"] #skycord-panel .fc-pname{
-        background:linear-gradient(90deg,var(--ig-bright) 0,#e86472 95px,#f4ca6c 180px,#67d691 245px,var(--ig-bright) 300px)!important;
-        background-size:300px 100%!important;-webkit-background-clip:text!important;background-clip:text!important
-    }
-    [data-bc-xmas="on"] #skycord-panel .fc-project{background:rgba(13,18,27,.88);border-color:rgba(155,208,255,.11)}
-    [data-bc-xmas="on"] #skycord-panel .fc-fact{border-bottom-color:rgba(155,208,255,.09)}
-    [data-bc-xmas="on"] #skycord-panel .fc-btn{color:#160a0c!important}
-    [data-bc-xmas="on"] #skycord-panel .fc-switch.on .fc-knob{border-color:#160a0c}
-    [data-bc-xmas="on"] #skycord-panel .ig-user{margin-top:0;border-color:rgba(155,208,255,.14);border-top-color:rgba(225,242,255,.28);background:rgba(13,18,27,.92);box-shadow:inset 0 1px 0 rgba(235,246,255,.12)}
+    [data-bc-xmas="on"] #skycord-panel .fc-parts i{background:radial-gradient(circle,#fff,rgba(155,208,255,.6) 70%,transparent);box-shadow:0 0 6px rgba(155,208,255,.45)}
 
     /* Christmas string lights along top edge (both inside the panel and across Discord's top frame) */
     #skycord-panel .ig-xmas-lights,#bc-global-lights{position:absolute;top:0;left:0;right:0;height:24px;pointer-events:none;z-index:3;overflow:hidden}
@@ -1833,6 +1832,7 @@
 
     let sidebarTabEls = new Map();
     let sidebarUserCountEl = null;
+    let footerCountEl = null;
 
     function updateSidebarCounts() {
         if (!panel || !panel.isConnected) return;
@@ -1846,42 +1846,57 @@
                 cntEl.textContent = n !== "" ? String(n) : "";
             }
         }
+        const running = [...plugins.values()].filter(p => p.status === "ok").length;
         if (sidebarUserCountEl) {
-            const running = [...plugins.values()].filter(p => p.status === "ok").length;
             sidebarUserCountEl.lastChild.nodeValue = " · " + running + "/" + plugins.size + " on";
+        }
+        if (footerCountEl) {
+            footerCountEl.textContent = "· " + running + "/" + plugins.size + " plugins active";
         }
     }
 
-    function igWindow(content) {
+    function igWindow(content, closeEl) {
         const xmas = isXmasOn();
-        const brand = xmas
-            ? h("div", { class: "ig-brand" }, buildSantaHat(), h("img", { class: "ig-logo", src: HOME_CLOUD_PNG, alt: "" }), h("span", null, "Sky", h("b", null, "cord")))
-            : h("div", { class: "ig-brand" }, h("img", { class: "ig-logo", src: HOME_CLOUD_PNG, alt: "" }), h("span", null, "Sky", h("b", null, "cord")));
-        const side = h("div", { class: "ig-side" }, brand);
+        const brand = h("div", { class: "ig-brand" },
+            xmas ? buildSantaHat() : null,
+            h("img", { class: "ig-logo", src: HOME_CLOUD_PNG, alt: "" }),
+            h("span", null, "SKY", h("em", null, "CORD")));
+
+        const nav = h("div", { class: "ig-nav", role: "tablist" });
         sidebarTabEls = new Map();
-        let sec = null;
-        for (const [section, view, label, icon, count] of IG_TABS) {
-            if (section !== sec) { if (sec) side.append(h("div", { class: "ig-gap" })); side.append(h("div", { class: "ig-sec" }, section)); sec = section; }
+        for (const [, view, label, icon, count] of IG_TABS) {
             let n = ""; try { n = count(); } catch { }
-            const tab = h("div", { class: "ig-tab" + (panelView === view ? " on" : ""), role: "button", tabindex: "0" },
+            const tab = h("div", { class: "ig-tab" + (panelView === view ? " on" : ""), role: "tab", tabindex: "0", "aria-selected": String(panelView === view) },
                 svgIcon(icon()), h("span", null, label), h("span", { class: "ig-count" }, n !== "" ? String(n) : ""));
             tab.addEventListener("click", () => { if (panelView !== view) { animateNext = false; openPanel(panelLeft, view); } });
             tab.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tab.click(); } });
             sidebarTabEls.set(view, tab);
-            side.append(tab);
+            nav.append(tab);
         }
+
         const running = [...plugins.values()].filter(p => p.status === "ok").length;
         const ava = h("div", { class: "ig-ava" });
         try { const img = document.querySelector('[class*="panels"] [class*="avatar"] img, section[aria-label] [class*="avatar"] img'); if (img && img.src) ava.append(h("img", { src: img.src, alt: "" })); } catch { }
-        if (!ava.firstChild) ava.textContent = "B";
+        if (!ava.firstChild) ava.textContent = "S";
         let uname = "Skycord";
         try { const n = document.querySelector('[class*="panels"] [class*="nameTag"] [class*="title"], [class*="panelTitleContainer"]'); if (n && n.textContent.trim()) uname = n.textContent.trim(); } catch { }
-        if (xmas) side.append(buildReindeer());
-        sidebarUserCountEl = h("small", null, h("em", null, "user"), " · " + running + "/" + plugins.size + " on");
-        side.append(h("div", { class: "ig-user" }, ava, h("div", { class: "ig-utxt" }, h("b", null, uname), sidebarUserCountEl)));
-        side.append(buildVersionBadge());
+        sidebarUserCountEl = h("small", null, h("em", null, "online"), " · " + running + "/" + plugins.size + " on");
+        const userChip = h("div", { class: "ig-user", role: "button", tabindex: "0", title: "Open Custom Profile" },
+            h("div", { class: "ig-utxt" }, h("b", null, uname), sidebarUserCountEl),
+            ava);
+        userChip.addEventListener("click", () => { if (panelView !== "profile") { animateNext = false; openPanel(panelLeft, "profile"); } });
+        userChip.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); userChip.click(); } });
+
+        const actions = h("div", { class: "ig-actions" }, userChip, closeEl || null);
+        const topbar = h("div", { class: "ig-topbar" }, brand, nav, actions);
+
+        footerCountEl = h("span", null, "· " + running + "/" + plugins.size + " plugins active");
+        const footer = h("div", { class: "ig-footer" },
+            h("div", { class: "ig-f-left" }, h("img", { src: HOME_CLOUD_PNG, alt: "" }), h("b", null, "SKYCORD"), footerCountEl),
+            buildVersionBadge());
+
         const stars = h("canvas", { class: "ig-stars" });
-        const kids = [stars, side, h("div", { class: "ig-content" }, content)];
+        const kids = [stars, topbar, h("div", { class: "ig-content" }, content), footer];
         let snowCanvas = null;
         if (xmas) {
             snowCanvas = h("canvas", { class: "ig-snow" });
@@ -2607,7 +2622,7 @@
                     h("div", { style: "display:flex;align-items:center;gap:10px;flex-wrap:wrap" },
                         h("h1", null, "Custom Profile"), pill),
                     h("p", { class: "fc-sub" }, "Built-in Skycord feature — always enabled. Claim a unique @handle, equip Discord badges, avatar decorations, nameplates, profile effects & themes.")),
-                h("div", { style: "margin-top:14px;padding:12px 14px;border-radius:var(--ig-r,6px);background:var(--ig-child,#0f0f0f);border:1px solid var(--ig-child-border,#161616);display:flex;flex-direction:column;gap:10px" }, ...bodyNodes)));
+                h("div", { style: "margin-top:6px;display:flex;flex-direction:column;gap:12px" }, ...bodyNodes)));
     }
 
     function buildPanel() {
@@ -3752,11 +3767,10 @@
         }
         closePanel(true);
         panel = built;
-        // wrap the page in the imgui window (sidebar + starfield); the close button stays on the panel
+        // wrap the page in the OneClient-style shell (top navbar + glass workspace + footer)
         if (page) {
-            const win = igWindow(page);
             const close = panel.querySelector(":scope > .fc-close");
-            if (close) win.append(close);
+            const win = igWindow(page, close);
             panel.append(win);
         }
         if (animateNext) {
@@ -4083,10 +4097,12 @@
     function toast(msg, color, ms) {
         if (!document.body) return;
         ensureStyle();
+        const bar = color === "#4e5058" ? "#6e7891" : (color || "#3b6bff");
         const t = h("div", { class: "skycord-toast" }, msg);
-        t.style.cssText = "position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:100000;padding:8px 16px;" +
-            "border-radius:8px;background:var(--ig-panel,#111);border-left:3px solid " + (color === "#4e5058" ? "var(--ig-secondary,#646b78)" : (color || "var(--ig-success,#80d09c)")) + ";color:var(--ig-bright,#e8ecf2);" +
-            "font:500 12px var(--ig-font,monospace);box-shadow:0 2px 12px rgba(0,0,0,.4);pointer-events:none";
+        t.style.cssText = "position:fixed;right:20px;bottom:20px;z-index:100000;padding:11px 16px 13px;max-width:min(400px,90vw);" +
+            "border-radius:12px;background:rgba(14,18,30,.95);border:1px solid rgba(255,255,255,.11);" +
+            "box-shadow:0 14px 36px rgba(0,0,0,.55),inset 0 -3px 0 " + bar + ";color:#f4f7ff;" +
+            "font:600 12.5px var(--ig-font,sans-serif);pointer-events:none;backdrop-filter:blur(16px)";
         document.querySelectorAll(".skycord-toast").forEach(o => o.remove());
         document.body.append(t);
         setTimeout(() => t.remove(), ms || (color ? 2500 : 6000));
