@@ -11,7 +11,7 @@ window.Skycord.definePlugin({
     name: "Custom Profile",
     description: "Claim a 1+ char unique client-sided Skycord username, unlock ALL Discord avatar decorations, profile effects, nameplates & profile frames free + all 23 Discord badges, synced for all Skycord users.",
     author: "Skycord",
-    version: "1.4.0",
+    version: "1.4.1",
     category: "Look",
     enabledByDefault: true,
     required: true,
@@ -26,8 +26,10 @@ window.Skycord.definePlugin({
         const HANDLE_RE = /^[a-zA-Z0-9_.]{1,24}$/;
         const SELF_CACHE_KEY = "skycord_custom_profile_self";
         const DECO_CACHE_KEY = "skycord_discord_decorations_v1";
-        const CAT_CACHE_KEY = "skycord_discord_collectibles_v3";
-        const CAT_CACHE_PREV_KEY = "skycord_discord_collectibles_v2";
+        const CAT_CACHE_KEY = "skycord_discord_collectibles_v4";
+        const effectConfigMap = new Map();
+        const frameConfigMap = new Map();
+        let cosmeticStoresPatched = false;
         const decoUrl = (asset, animate = true) =>
             `https://cdn.discordapp.com/avatar-decoration-presets/${encodeURIComponent(asset)}.png?size=96&passthrough=${animate ? "true" : "false"}`;
         const npBase = asset => {
@@ -825,6 +827,19 @@ window.Skycord.definePlugin({
 
         let cachedCatalog = null;
         const emptyCat = () => ({ at: 0, decorations: [], effects: [], nameplates: [], frames: [] });
+        const DECO_ASSET_RE = /^(?:a_)?[a-zA-Z0-9_-]{8,96}$/;
+        const NP_ASSET_RE = /^[a-zA-Z0-9_./-]{4,128}$/;
+        const SNOW_ID_RE = /^\d{15,22}$/;
+        const isQuestAsset = s => /^quests\//i.test(String(s || "").trim());
+        const isValidDecoItem = it => !!(it && typeof it.asset === "string" && DECO_ASSET_RE.test(it.asset));
+        const isValidEffectItem = it => !!(it && SNOW_ID_RE.test(String(it.skuId || "")) && typeof it.thumbnail === "string" && /^https?:\/\//i.test(it.thumbnail));
+        const isValidNpItem = it => !!(it && typeof it.asset === "string" && NP_ASSET_RE.test(it.asset) && it.asset.includes("/") && !it.asset.includes("..") && !isQuestAsset(it.asset));
+        const isValidFrameItem = it => !!(it && SNOW_ID_RE.test(String(it.skuId || "")) && !isQuestAsset(it.asset) && ((Array.isArray(it.layerUrls) && it.layerUrls.length > 0) || (typeof it.thumbnail === "string" && /^https?:\/\//i.test(it.thumbnail)) || (typeof it.staticSrc === "string" && /^https?:\/\//i.test(it.staticSrc))));
+        const prettyAssetName = asset => {
+            const parts = String(asset || "").split("/").filter(Boolean);
+            const last = parts[parts.length - 1] || "";
+            return last.replace(/\.[a-z0-9]+$/i, "").replace(/[_-]+/g, " ").replace(/\b\w/g, c => c.toUpperCase()).trim() || String(asset || "");
+        };
         const loadCachedCatalog = () => {
             if (cachedCatalog) return cachedCatalog;
             try {
@@ -833,95 +848,72 @@ window.Skycord.definePlugin({
                 if (d && Array.isArray(d.decorations)) {
                     cachedCatalog = {
                         at: Number(d.at || 0),
-                        decorations: d.decorations || [],
-                        effects: Array.isArray(d.effects) ? d.effects : [],
-                        nameplates: Array.isArray(d.nameplates) ? d.nameplates : [],
-                        frames: Array.isArray(d.frames) ? d.frames : []
+                        decorations: (d.decorations || []).filter(isValidDecoItem),
+                        effects: (Array.isArray(d.effects) ? d.effects : []).filter(isValidEffectItem),
+                        nameplates: (Array.isArray(d.nameplates) ? d.nameplates : []).filter(isValidNpItem),
+                        frames: (Array.isArray(d.frames) ? d.frames : []).filter(isValidFrameItem)
                     };
                     return cachedCatalog;
                 }
             } catch { }
-            const cat = emptyCat();
-            // Migrate v2 / v1 caches if present
-            try {
-                const prevRaw = localStorage.getItem(CAT_CACHE_PREV_KEY);
-                const prev = prevRaw ? JSON.parse(prevRaw) : null;
-                if (prev && Array.isArray(prev.decorations)) {
-                    cat.decorations = prev.decorations || [];
-                    cat.effects = Array.isArray(prev.effects) ? prev.effects : [];
-                    cat.nameplates = Array.isArray(prev.nameplates) ? prev.nameplates : [];
-                    cat.frames = Array.isArray(prev.frames) ? prev.frames : [];
-                }
-            } catch { }
-            if (!cat.decorations.length) {
-                try {
-                    const oldRaw = localStorage.getItem(DECO_CACHE_KEY);
-                    const old = oldRaw ? JSON.parse(oldRaw) : null;
-                    if (old && Array.isArray(old.items)) cat.decorations = old.items;
-                } catch { }
-            }
-            cachedCatalog = cat;
+            cachedCatalog = emptyCat();
             return cachedCatalog;
         };
         const saveCachedCatalog = cat => {
             cachedCatalog = {
                 at: Date.now(),
-                decorations: cat.decorations || [],
-                effects: cat.effects || [],
-                nameplates: cat.nameplates || [],
-                frames: cat.frames || []
+                decorations: (cat.decorations || []).filter(isValidDecoItem),
+                effects: (cat.effects || []).filter(isValidEffectItem),
+                nameplates: (cat.nameplates || []).filter(isValidNpItem),
+                frames: (cat.frames || []).filter(isValidFrameItem)
             };
             try { localStorage.setItem(CAT_CACHE_KEY, JSON.stringify(cachedCatalog)); } catch { }
         };
 
-        const DECO_ASSET_RE = /^[a-zA-Z0-9_.-]{6,96}$/;
-        const NP_ASSET_RE = /^[a-zA-Z0-9_./-]{4,128}$/;
-        const frameLayerUrl = (layers, skuId) => {
-            if (!Array.isArray(layers)) return "";
+        const collectFrameLayerUrls = (layers, skuId) => {
+            const statics = [];
+            const anims = [];
+            if (!Array.isArray(layers)) return { statics, anims };
             for (const l of layers) {
                 if (!l) continue;
                 if (typeof l === "object") {
-                    const u = l.static_image_url || l.staticImageUrl || l.animated_image_url || l.animatedImageUrl || l.src || l.url || "";
-                    if (typeof u === "string" && u) return absUrl(u);
+                    const su = l.static_image_url || l.staticImageUrl || l.src || l.url || "";
+                    const au = l.animated_image_url || l.animatedImageUrl || "";
                     const lid = l.id || l.asset_id || l.assetId;
-                    if (lid && skuId && /^\d+$/.test(String(skuId))) {
-                        return `https://cdn.discordapp.com/media/v1/collectibles-shop/${skuId}/${lid}/static`;
+                    if (typeof su === "string" && su) statics.push(absUrl(su));
+                    else if (lid && skuId && SNOW_ID_RE.test(String(skuId))) {
+                        statics.push(`https://cdn.discordapp.com/media/v1/collectibles-shop/${skuId}/${lid}/static`);
                     }
-                } else if ((typeof l === "string" || typeof l === "number") && skuId && /^\d+$/.test(String(skuId))) {
-                    return `https://cdn.discordapp.com/media/v1/collectibles-shop/${skuId}/${l}/static`;
+                    if (typeof au === "string" && au) anims.push(absUrl(au));
+                    else if (lid && skuId && SNOW_ID_RE.test(String(skuId))) {
+                        anims.push(`https://cdn.discordapp.com/media/v1/collectibles-shop/${skuId}/${lid}/animated`);
+                    }
+                } else if ((typeof l === "string" || typeof l === "number") && skuId && SNOW_ID_RE.test(String(skuId))) {
+                    statics.push(`https://cdn.discordapp.com/media/v1/collectibles-shop/${skuId}/${l}/static`);
+                    anims.push(`https://cdn.discordapp.com/media/v1/collectibles-shop/${skuId}/${l}/animated`);
                 }
             }
-            return "";
-        };
-        const frameLayerAnimUrl = (layers, skuId) => {
-            if (!Array.isArray(layers)) return "";
-            for (const l of layers) {
-                if (!l) continue;
-                if (typeof l === "object") {
-                    const u = l.animated_image_url || l.animatedImageUrl || l.src || "";
-                    if (typeof u === "string" && u) return absUrl(u);
-                    const lid = l.id || l.asset_id || l.assetId;
-                    if (lid && skuId && /^\d+$/.test(String(skuId))) {
-                        return `https://cdn.discordapp.com/media/v1/collectibles-shop/${skuId}/${lid}/animated`;
-                    }
-                }
-            }
-            return "";
+            return { statics: [...new Set(statics)].slice(0, 6), anims: [...new Set(anims)].slice(0, 6) };
         };
         const frameAssetThumb = asset => {
-            if (!asset || typeof asset !== "string") return "";
+            if (!asset || typeof asset !== "string" || isQuestAsset(asset)) return "";
             if (/^https?:\/\//i.test(asset)) return asset;
             if (/\.(png|webp|gif|apng|jpg|jpeg)(\?|$)/i.test(asset)) return absUrl(asset);
-            return `https://cdn.discordapp.com/assets/collectibles/${npBase(asset)}static.png`;
+            if (/profile[_-]?frame/i.test(asset)) return `https://cdn.discordapp.com/assets/collectibles/${npBase(asset)}static.png`;
+            return "";
         };
         const hasOrbPricing = node => {
             if (!node || typeof node !== "object") return false;
+            if (Array.isArray(node.products) || Array.isArray(node.collections) || Array.isArray(node.categories)) return false;
             if (node.is_orb_exclusive || node.isOrbExclusive || node.orb_exclusive || node.virtual_currency_only) return true;
+            if (node.orbs_price != null && Number(node.orbs_price) > 0) return true;
             try {
-                const prices = node.prices || node.price || node.orbs_price;
-                if (prices && typeof prices === "object") {
+                const prices = node.prices || node.price;
+                if (prices && typeof prices === "object" && !Array.isArray(prices)) {
+                    const keys = Object.keys(prices);
+                    if (keys.some(k => /orb|virtual_currency/i.test(k))) return true;
                     const s = JSON.stringify(prices);
-                    if (/discord_orb|virtual_currency|orbs/i.test(s)) return true;
+                    if (s.length < 1500 && /discord_orb|virtual_currency/i.test(s)) return true;
                 }
             } catch { }
             return false;
@@ -942,21 +934,25 @@ window.Skycord.definePlugin({
                     return;
                 }
 
+                // Skip pure pricing/currency objects (they often have numeric `type: 2` which is NOT a nameplate!)
+                if (node.currency !== undefined && node.amount !== undefined && !node.sku_id && !node.skuId && !node.asset) return;
+
                 // Unpack published-listings wrapper
                 if (node.sku && typeof node.sku === "object") {
                     walk(node.sku, catName, node.name || prodName, node.sku_id || skuHint, isOrbHint || hasOrbPricing(node), depth + 1);
                 }
 
+                const isContainer = Array.isArray(node.products) || Array.isArray(node.items) || Array.isArray(node.bundled_products) || Array.isArray(node.categories) || Array.isArray(node.collections);
                 const isOrb = isOrbHint || hasOrbPricing(node) || /\borb(s)?\b/i.test(String(catName || ""));
                 const nextCat = (typeof node.category_name === "string" && node.category_name)
-                    || (node.products || node.items || node.store_listing_id || Array.isArray(node.collections)
-                        ? (typeof node.name === "string" && !node.sku_id && !node.skuId ? node.name : null) : null)
-                    || (Array.isArray(node.products) && typeof node.name === "string" ? node.name : null)
+                    || ((Array.isArray(node.products) || Array.isArray(node.collections) || node.store_listing_id) && typeof node.name === "string" && !node.sku_id && !node.skuId ? node.name : null)
                     || catName;
-                const nextProd = (node.sku_id || node.skuId) && typeof (node.name || node.title || node.label) === "string"
-                    ? (node.name || node.title || node.label) : prodName;
-                const rawSku = node.sku_id || node.skuId || skuHint || node.id || "";
-                const nextSku = String(rawSku);
+                const ownProdName = (node.sku_id || node.skuId) && typeof (node.name || node.title) === "string"
+                    ? (node.name || node.title) : "";
+                const nextProd = ownProdName || prodName;
+                const ownSku = (node.sku_id && SNOW_ID_RE.test(String(node.sku_id))) ? String(node.sku_id)
+                    : ((node.skuId && SNOW_ID_RE.test(String(node.skuId))) ? String(node.skuId) : "");
+                const nextSku = ownSku || skuHint || "";
 
                 // Extract Discord storefront tenant_metadata.collectibles (.item) if present
                 const tmCol = node.tenant_metadata && node.tenant_metadata.collectibles && typeof node.tenant_metadata.collectibles === "object"
@@ -979,66 +975,82 @@ window.Skycord.definePlugin({
                 // Direct user collectibles.nameplate
                 if (node.collectibles && node.collectibles.nameplate && typeof node.collectibles.nameplate === "object") {
                     const np = node.collectibles.nameplate;
-                    if (typeof np.asset === "string" && NP_ASSET_RE.test(np.asset) && !maps.nameplates.has(np.asset)) {
+                    if (typeof np.asset === "string" && NP_ASSET_RE.test(np.asset) && np.asset.includes("/") && !np.asset.includes("..") && !isQuestAsset(np.asset) && !maps.nameplates.has(np.asset)) {
                         maps.nameplates.set(np.asset, {
                             asset: np.asset,
                             skuId: String(np.skuId || np.sku_id || "0"),
                             palette: String(np.palette || "none"),
-                            name: String(np.label || (node.globalName || node.username ? `${node.globalName || node.username}'s Nameplate` : np.asset)),
+                            name: String(np.label || prettyAssetName(np.asset)).slice(0, 64),
+                            staticUrl: npStaticUrl(np.asset),
+                            videoUrl: npWebmUrl(np.asset),
                             category: "In Discord",
                             isOrb: false
                         });
                     }
                 }
-                // Direct user/profile profileFrame
+                // Direct user/profile profileFrame (only if it has real previewable layers/images)
                 const directPf = (node.profileFrame && typeof node.profileFrame === "object" && node.profileFrame)
                     || (node.profile_frame && typeof node.profile_frame === "object" && node.profile_frame)
                     || (node.collectibles && node.collectibles.profileFrame && typeof node.collectibles.profileFrame === "object" && node.collectibles.profileFrame);
                 if (directPf) {
                     const pfSku = String(directPf.skuId || directPf.sku_id || directPf.id || "");
-                    const pfAsset = typeof directPf.asset === "string" && NP_ASSET_RE.test(directPf.asset) && !directPf.asset.includes("..") ? directPf.asset : "";
-                    const pfKey = (/^\d+$/.test(pfSku) && pfSku !== "0") ? pfSku : pfAsset;
-                    if (pfKey && !maps.frames.has(pfKey)) {
-                        const staticUrl = absUrl(directPf.static_image_url || directPf.staticImageUrl || directPf.reducedMotionSrc || directPf.thumbnailPreviewSrc || frameLayerUrl(directPf.layers, pfSku) || frameAssetThumb(pfAsset));
-                        const animUrl = absUrl(directPf.animated_image_url || directPf.animatedImageUrl || directPf.thumbnailPreviewSrc || frameLayerAnimUrl(directPf.layers, pfSku) || staticUrl);
-                        maps.frames.set(pfKey, {
-                            key: pfKey,
-                            asset: pfAsset,
-                            skuId: /^\d+$/.test(pfSku) ? pfSku : "0",
-                            name: String(directPf.label || directPf.name || directPf.title || (node.globalName || node.username ? `${node.globalName || node.username}'s Frame` : `Frame ${pfKey}`)).slice(0, 64),
-                            thumbnail: animUrl || staticUrl,
-                            staticSrc: staticUrl || animUrl,
-                            category: "In Discord",
-                            isOrb: false
-                        });
+                    const pfAsset = typeof directPf.asset === "string" && NP_ASSET_RE.test(directPf.asset) && !directPf.asset.includes("..") && !isQuestAsset(directPf.asset) ? directPf.asset : "";
+                    if (SNOW_ID_RE.test(pfSku)) {
+                        const lUrls = collectFrameLayerUrls(directPf.layers, pfSku);
+                        const staticUrl = absUrl(directPf.static_image_url || directPf.staticImageUrl || directPf.reducedMotionSrc || directPf.thumbnailPreviewSrc || lUrls.statics[0] || frameAssetThumb(pfAsset));
+                        const animUrl = absUrl(directPf.animated_image_url || directPf.animatedImageUrl || directPf.thumbnailPreviewSrc || lUrls.anims[0] || staticUrl);
+                        if ((lUrls.statics.length || /^https?:\/\//i.test(staticUrl) || /^https?:\/\//i.test(animUrl)) && !maps.frames.has(pfSku)) {
+                            if (Array.isArray(directPf.layers) && directPf.layers.length) {
+                                frameConfigMap.set(pfSku, Object.assign({ skuId: pfSku, sku_id: pfSku }, directPf));
+                            }
+                            maps.frames.set(pfSku, {
+                                key: pfSku,
+                                asset: pfAsset,
+                                skuId: pfSku,
+                                name: String(directPf.label || directPf.name || directPf.title || (node.globalName || node.username ? `${node.globalName || node.username}'s Frame` : `Frame ${pfSku}`)).slice(0, 64),
+                                thumbnail: animUrl || staticUrl,
+                                staticSrc: staticUrl || animUrl,
+                                layerUrls: lUrls.statics,
+                                animLayerUrls: lUrls.anims,
+                                category: "In Discord",
+                                isOrb: false
+                            });
+                        }
                     }
                 }
 
-                const cType = (tmCol && tmCol.type !== undefined) ? tmCol.type
-                    : (tmItem && tmItem.type !== undefined) ? tmItem.type
-                    : (node.type !== undefined ? node.type : (node.collectible_type !== undefined ? node.collectible_type : node.collectibleType));
+                // Only parse leaf collectible nodes (skip product/category/bundle containers to avoid broken duplicates!)
+                const hasTmCol = !!(tmCol && (tmCol.type !== undefined || (tmItem && tmItem.type !== undefined)));
+                if (!isContainer || hasTmCol) {
+                    const cType = (tmCol && tmCol.type !== undefined) ? tmCol.type
+                        : (tmItem && tmItem.type !== undefined) ? tmItem.type
+                        : (!isContainer ? (node.type !== undefined ? node.type : (node.collectible_type !== undefined ? node.collectible_type : node.collectibleType)) : undefined);
 
-                const srcObj = tmItem || tmCol || node;
-                const cfgObj = (srcObj.config && typeof srcObj.config === "object") ? srcObj.config : ((node.config && typeof node.config === "object") ? node.config : null);
-                const resolvedSku = /^\d+$/.test(nextSku) ? nextSku : (srcObj.sku_id && /^\d+$/.test(String(srcObj.sku_id)) ? String(srcObj.sku_id) : (node.id && /^\d+$/.test(String(node.id)) ? String(node.id) : ""));
-                if (resolvedSkus && resolvedSku && cType !== undefined) resolvedSkus.add(resolvedSku);
+                    const srcObj = tmItem || tmCol || node;
+                    const cfgObj = (srcObj.config && typeof srcObj.config === "object") ? srcObj.config : ((node.config && typeof node.config === "object") ? node.config : null);
+                    const resolvedSku = SNOW_ID_RE.test(nextSku) ? nextSku
+                        : (srcObj.sku_id && SNOW_ID_RE.test(String(srcObj.sku_id)) ? String(srcObj.sku_id)
+                            : (srcObj.skuId && SNOW_ID_RE.test(String(srcObj.skuId)) ? String(srcObj.skuId)
+                                : (node.id && SNOW_ID_RE.test(String(node.id)) ? String(node.id) : "")));
+                    if (resolvedSkus && resolvedSku && cType !== undefined) resolvedSkus.add(resolvedSku);
 
-                // Type 3: Profile Frame (collectibles type 3, or Discord Profile Frame config with layers + overflow/inner_width, or profile_frame asset)
-                const layersArr = srcObj.layers || node.layers || (cfgObj && cfgObj.layers) || null;
-                const hasFrameLayout = Array.isArray(layersArr) && (
-                    srcObj.overflow_top !== undefined || srcObj.overflowTop !== undefined || srcObj.inner_width !== undefined || srcObj.innerWidth !== undefined
-                    || node.overflow_top !== undefined || node.overflowTop !== undefined || node.inner_width !== undefined || node.innerWidth !== undefined
-                    || (cfgObj && (cfgObj.overflow_top !== undefined || cfgObj.overflowTop !== undefined || cfgObj.inner_width !== undefined || cfgObj.innerWidth !== undefined))
-                );
-                const rawAsset = (typeof srcObj.asset === "string" && srcObj.asset) || (typeof node.asset === "string" && node.asset) || "";
-                const isFrameAsset = !!rawAsset && /profile[_-]?frame/i.test(rawAsset) && NP_ASSET_RE.test(rawAsset) && !rawAsset.includes("..");
-                const isExplicitFrame = cType === 3 && !Array.isArray(node.products);
-                if ((isExplicitFrame || hasFrameLayout || isFrameAsset) && !Array.isArray(node.products)) {
-                    const pfSku = resolvedSku || "0";
-                    const pfAsset = rawAsset && NP_ASSET_RE.test(rawAsset) && !rawAsset.includes("..") ? rawAsset : "";
-                    const pfKey = (pfSku && pfSku !== "0") ? pfSku : pfAsset;
-                    if (pfKey) {
-                        const staticUrl = absUrl(
+                    const rawAsset = (typeof srcObj.asset === "string" && srcObj.asset) || (typeof node.asset === "string" && node.asset) || "";
+                    const layersArr = srcObj.layers || node.layers || (cfgObj && cfgObj.layers) || null;
+                    const hasFrameLayout = Array.isArray(layersArr) && layersArr.length > 0 && (
+                        srcObj.overflow_top !== undefined || srcObj.overflowTop !== undefined || srcObj.inner_width !== undefined || srcObj.innerWidth !== undefined
+                        || node.overflow_top !== undefined || node.overflowTop !== undefined || node.inner_width !== undefined || node.innerWidth !== undefined
+                        || (cfgObj && (cfgObj.overflow_top !== undefined || cfgObj.overflowTop !== undefined || cfgObj.inner_width !== undefined || cfgObj.innerWidth !== undefined))
+                        || cType === 3
+                    );
+                    const isFrameAsset = !!rawAsset && !isQuestAsset(rawAsset) && /profile[_-]?frame/i.test(rawAsset) && NP_ASSET_RE.test(rawAsset) && !rawAsset.includes("..");
+                    const isExplicitFrame = cType === 3 && !isQuestAsset(rawAsset) && (hasTmCol || hasFrameLayout || isFrameAsset || !!(srcObj.static_image_url || srcObj.animated_image_url || node.static_image_url || node.animated_image_url || srcObj.thumbnailPreviewSrc || node.thumbnailPreviewSrc));
+
+                    // Type 3: Profile Frame (must have real snowflake skuId + at least one real preview URL)
+                    if ((isExplicitFrame || hasFrameLayout || isFrameAsset) && SNOW_ID_RE.test(resolvedSku)) {
+                        const pfSku = resolvedSku;
+                        const pfAsset = rawAsset && NP_ASSET_RE.test(rawAsset) && !rawAsset.includes("..") && !isQuestAsset(rawAsset) ? rawAsset : "";
+                        const lUrls = collectFrameLayerUrls(layersArr, pfSku);
+                        const explicitStatic = absUrl(
                             srcObj.static_image_url || srcObj.staticImageUrl || node.static_image_url || node.staticImageUrl
                             || (cfgObj && (cfgObj.static_image_url || cfgObj.staticImageUrl))
                             || srcObj.reducedMotionSrc || srcObj.reduced_motion_src || srcObj.staticFrameSrc || srcObj.static_frame_src
@@ -1046,109 +1058,132 @@ window.Skycord.definePlugin({
                             || srcObj.thumbnailPreviewSrc || srcObj.thumbnail_preview_src || node.thumbnailPreviewSrc || node.thumbnail_preview_src
                             || srcObj.popout_asset || node.popout_asset || srcObj.asset_url || node.asset_url
                             || (cfgObj && (cfgObj.thumbnailPreviewSrc || cfgObj.thumbnail_preview_src))
-                            || frameLayerUrl(layersArr, pfSku)
                             || frameAssetThumb(pfAsset)
                         );
-                        const animUrl = absUrl(
+                        const explicitAnim = absUrl(
                             srcObj.animated_image_url || srcObj.animatedImageUrl || node.animated_image_url || node.animatedImageUrl
                             || (cfgObj && (cfgObj.animated_image_url || cfgObj.animatedImageUrl))
                             || srcObj.thumbnailPreviewSrc || srcObj.thumbnail_preview_src || node.thumbnailPreviewSrc || node.thumbnail_preview_src
-                            || frameLayerAnimUrl(layersArr, pfSku)
-                            || staticUrl
+                            || ""
                         );
-                        const prev = maps.frames.get(pfKey);
-                        const nm = String(node.name || node.title || srcObj.label || srcObj.title || nextProd || (cfgObj && (cfgObj.label || cfgObj.title)) || (prev && prev.name) || (pfAsset || `Frame ${pfKey}`)).slice(0, 64);
-                        const catLbl = String(nextCat || defaultCat || "Shop").slice(0, 40);
+                        const staticUrl = explicitStatic || lUrls.statics[0] || "";
+                        const animUrl = explicitAnim || lUrls.anims[0] || staticUrl;
+                        const prev = maps.frames.get(pfSku);
+                        const bestLayers = lUrls.statics.length ? lUrls.statics : ((prev && prev.layerUrls) || []);
+                        const bestAnimLayers = lUrls.anims.length ? lUrls.anims : ((prev && prev.animLayerUrls) || []);
                         const bestThumb = animUrl || staticUrl || (prev && prev.thumbnail) || "";
                         const bestStatic = staticUrl || animUrl || (prev && prev.staticSrc) || bestThumb;
-                        const bestAsset = pfAsset || (prev && prev.asset) || "";
-                        const bestSku = (pfSku && pfSku !== "0") ? pfSku : ((prev && prev.skuId) || "0");
-                        const bestCat = (!prev || /^(In Discord|Profile Frames|Shop|Exclusive \/ Unlisted)$/.test(prev.category)) ? catLbl : prev.category;
-                        maps.frames.set(pfKey, {
-                            key: pfKey,
-                            asset: bestAsset,
-                            skuId: bestSku,
-                            name: nm,
-                            thumbnail: bestThumb,
-                            staticSrc: bestStatic,
-                            category: bestCat,
-                            isOrb: !!(isOrb || (prev && prev.isOrb))
-                        });
-                    }
-                }
-
-                // Type 1: Profile Effect (from collectibles-categories, /storefront, /shop/search, /user-profile-effects, or ProfileEffectStore)
-                const effArr = srcObj.effects || node.effects || (cfgObj && cfgObj.effects) || null;
-                if (!isExplicitFrame && !hasFrameLayout && !isFrameAsset
-                    && (cType === 1 || Array.isArray(effArr) || typeof srcObj.thumbnailPreviewSrc === "string" || typeof srcObj.thumbnail_preview_src === "string" || typeof node.thumbnailPreviewSrc === "string" || typeof node.thumbnail_preview_src === "string")
-                    && !Array.isArray(node.products)) {
-                    const thumb = absUrl(
-                        srcObj.thumbnailPreviewSrc || srcObj.thumbnail_preview_src || node.thumbnailPreviewSrc || node.thumbnail_preview_src
-                        || srcObj.reducedMotionSrc || srcObj.reduced_motion_src || node.reducedMotionSrc || node.reduced_motion_src
-                        || srcObj.staticFrameSrc || srcObj.static_frame_src || node.staticFrameSrc || node.static_frame_src
-                        || (Array.isArray(effArr) && effArr[0] && effArr[0].src) || ""
-                    );
-                    const effSku = resolvedSku || String(node.id || "");
-                    if (/^\d+$/.test(effSku) && (thumb || cType === 1)) {
-                        const prev = maps.effects.get(effSku);
-                        const nm = String(node.name || node.title || srcObj.title || srcObj.label || nextProd || srcObj.description || (prev && prev.name) || `Effect ${effSku}`).slice(0, 64);
-                        const catLbl = String(nextCat || defaultCat || "Shop").slice(0, 40);
-                        const bestThumb = thumb || (prev && prev.thumbnail) || "";
-                        const bestStatic = absUrl(srcObj.staticFrameSrc || srcObj.static_frame_src || node.staticFrameSrc || node.static_frame_src || srcObj.reducedMotionSrc || srcObj.reduced_motion_src || node.reducedMotionSrc || node.reduced_motion_src || "") || (prev && prev.staticSrc) || bestThumb;
-                        const bestCat = (!prev || /^(Profile Effects|Shop|Exclusive \/ Unlisted)$/.test(prev.category)) ? catLbl : prev.category;
-                        if (bestThumb) {
-                            maps.effects.set(effSku, {
-                                skuId: effSku,
-                                id: String(srcObj.id || node.id || (prev && prev.id) || effSku),
+                        if (bestLayers.length || /^https?:\/\//i.test(bestThumb) || /^https?:\/\//i.test(bestStatic)) {
+                            if (Array.isArray(layersArr) && layersArr.length) {
+                                frameConfigMap.set(pfSku, Object.assign({ skuId: pfSku, sku_id: pfSku }, cfgObj || srcObj, { layers: layersArr }));
+                            }
+                            const niceProd = prodName || ownProdName || node.title || srcObj.title || "";
+                            const fallbackLbl = srcObj.label || (cfgObj && cfgObj.label) || "";
+                            const nm = String(niceProd || (prev && prev.name) || fallbackLbl || `Frame ${pfSku}`).slice(0, 64);
+                            const catLbl = String(nextCat || defaultCat || "Shop").slice(0, 40);
+                            const bestCat = (!prev || /^(In Discord|Profile Frames|Shop|Exclusive \/ Unlisted)$/.test(prev.category)) ? catLbl : prev.category;
+                            maps.frames.set(pfSku, {
+                                key: pfSku,
+                                asset: pfAsset || (prev && prev.asset) || "",
+                                skuId: pfSku,
                                 name: nm,
                                 thumbnail: bestThumb,
                                 staticSrc: bestStatic,
+                                layerUrls: bestLayers,
+                                animLayerUrls: bestAnimLayers,
                                 category: bestCat,
                                 isOrb: !!(isOrb || (prev && prev.isOrb))
                             });
                         }
                     }
-                }
 
-                // Type 2: Nameplate
-                if ((cType === 2 || (rawAsset && /nameplate/i.test(rawAsset))) && !Array.isArray(node.products)) {
-                    const npAsset = (rawAsset && NP_ASSET_RE.test(rawAsset) && !rawAsset.includes("..")) ? rawAsset : "";
-                    const npKey = npAsset || (resolvedSku && resolvedSku !== "0" ? ("sku:" + resolvedSku) : "");
-                    if (npKey) {
-                        const prev = maps.nameplates.get(npKey);
-                        const nm = String(node.name || node.title || srcObj.label || nextProd || nextCat || (prev && prev.name) || npKey).slice(0, 64);
+                    // Type 1: Profile Effect (must have real snowflake skuId + real https preview URL)
+                    const effArr = srcObj.effects || node.effects || (cfgObj && cfgObj.effects) || null;
+                    if (!isExplicitFrame && !hasFrameLayout && !isFrameAsset
+                        && (cType === 1 || Array.isArray(effArr) || typeof srcObj.thumbnailPreviewSrc === "string" || typeof srcObj.thumbnail_preview_src === "string" || typeof node.thumbnailPreviewSrc === "string" || typeof node.thumbnail_preview_src === "string")) {
+                        const thumb = absUrl(
+                            srcObj.thumbnailPreviewSrc || srcObj.thumbnail_preview_src || node.thumbnailPreviewSrc || node.thumbnail_preview_src
+                            || srcObj.reducedMotionSrc || srcObj.reduced_motion_src || node.reducedMotionSrc || node.reduced_motion_src
+                            || srcObj.staticFrameSrc || srcObj.static_frame_src || node.staticFrameSrc || node.static_frame_src
+                            || (Array.isArray(effArr) && effArr[0] && effArr[0].src) || ""
+                        );
+                        const effSku = resolvedSku;
+                        if (SNOW_ID_RE.test(effSku) && (/^https?:\/\//i.test(thumb) || (maps.effects.has(effSku)))) {
+                            const prev = maps.effects.get(effSku);
+                            const niceProd = node.title || srcObj.title || prodName || ownProdName || srcObj.label || "";
+                            const nm = String(niceProd || (prev && prev.name) || srcObj.description || `Effect ${effSku}`).slice(0, 64);
+                            const catLbl = String(nextCat || defaultCat || "Shop").slice(0, 40);
+                            const bestThumb = (/^https?:\/\//i.test(thumb) ? thumb : "") || (prev && prev.thumbnail) || "";
+                            const bestStatic = absUrl(srcObj.staticFrameSrc || srcObj.static_frame_src || node.staticFrameSrc || node.static_frame_src || srcObj.reducedMotionSrc || srcObj.reduced_motion_src || node.reducedMotionSrc || node.reduced_motion_src || "") || (prev && prev.staticSrc) || bestThumb;
+                            const bestCat = (!prev || /^(Profile Effects|Shop|Exclusive \/ Unlisted)$/.test(prev.category)) ? catLbl : prev.category;
+                            if (/^https?:\/\//i.test(bestThumb)) {
+                                if (Array.isArray(effArr) && effArr.length) {
+                                    effectConfigMap.set(effSku, {
+                                        id: String(srcObj.id || node.id || effSku),
+                                        skuId: effSku,
+                                        sku_id: effSku,
+                                        type: 1,
+                                        title: nm,
+                                        description: String(srcObj.description || node.description || ""),
+                                        accessibilityLabel: String(srcObj.accessibilityLabel || srcObj.label || nm),
+                                        animationType: srcObj.animationType || node.animationType || 2,
+                                        staticFrameSrc: bestStatic,
+                                        thumbnailPreviewSrc: bestThumb,
+                                        reducedMotionSrc: bestStatic,
+                                        effects: effArr
+                                    });
+                                }
+                                maps.effects.set(effSku, {
+                                    skuId: effSku,
+                                    id: String(srcObj.id || node.id || (prev && prev.id) || effSku),
+                                    name: nm,
+                                    thumbnail: bestThumb,
+                                    staticSrc: bestStatic,
+                                    category: bestCat,
+                                    isOrb: !!(isOrb || (prev && prev.isOrb))
+                                });
+                            }
+                        }
+                    }
+
+                    // Type 2: Nameplate (MUST have a real Discord asset path with `/` — never fake `type: 2` price/bundle objects!)
+                    const validNpAsset = !!rawAsset && NP_ASSET_RE.test(rawAsset) && rawAsset.includes("/") && !rawAsset.includes("..") && !isQuestAsset(rawAsset)
+                        && (/nameplate/i.test(rawAsset) || (cType === 2 && (hasTmCol || srcObj.palette !== undefined || srcObj.label !== undefined || node.palette !== undefined)));
+                    if (validNpAsset) {
+                        const prev = maps.nameplates.get(rawAsset);
+                        const niceName = prodName || ownProdName || node.title || srcObj.name || srcObj.label || prettyAssetName(rawAsset);
+                        const nm = String((niceName && !/^Exclusive \/ Unlisted$/i.test(niceName)) ? niceName : prettyAssetName(rawAsset)).slice(0, 64);
                         const catLbl = String(nextCat || defaultCat || "Shop").slice(0, 40);
                         const bestCat = (!prev || /^(In Discord|Shop|Exclusive \/ Unlisted)$/.test(prev.category)) ? catLbl : prev.category;
-                        const staticFallback = (resolvedSku && /^\d+$/.test(resolvedSku)) ? `https://cdn.discordapp.com/media/v1/collectibles-shop/${resolvedSku}/static` : "";
-                        const videoFallback = (resolvedSku && /^\d+$/.test(resolvedSku)) ? `https://cdn.discordapp.com/media/v1/collectibles-shop/${resolvedSku}/video` : "";
-                        maps.nameplates.set(npKey, {
-                            asset: npAsset || (prev && prev.asset) || "",
+                        maps.nameplates.set(rawAsset, {
+                            asset: rawAsset,
                             skuId: resolvedSku || (prev ? prev.skuId : "0"),
                             palette: String(srcObj.palette || node.palette || (prev && prev.palette) || "none"),
-                            name: nm,
-                            staticUrl: npAsset ? npStaticUrl(npAsset) : (srcObj.asset_url || node.asset_url || (prev && prev.staticUrl) || staticFallback),
-                            videoUrl: npAsset ? npWebmUrl(npAsset) : ((prev && prev.videoUrl) || videoFallback),
+                            name: (prev && prev.name && prev.name !== prettyAssetName(rawAsset) && nm === prettyAssetName(rawAsset)) ? prev.name : nm,
+                            staticUrl: npStaticUrl(rawAsset),
+                            videoUrl: npWebmUrl(rawAsset),
                             category: bestCat,
                             isOrb: !!(isOrb || (prev && prev.isOrb))
                         });
                     }
-                }
 
-                // Type 0: Avatar Decoration
-                const isExplicitDeco = cType === 0;
-                const isImplicitDeco = cType === undefined && !isFrameAsset && !hasFrameLayout && !!rawAsset && typeof (srcObj.label || node.label) === "string" && !effArr && !(srcObj.palette || node.palette) && !/nameplate|profile[_-]?frame/i.test(rawAsset);
-                if ((isExplicitDeco || isImplicitDeco) && rawAsset && DECO_ASSET_RE.test(rawAsset)) {
-                    const name = String(node.name || node.title || srcObj.label || nextProd || nextCat || rawAsset).slice(0, 64);
-                    const prev = maps.decorations.get(rawAsset);
-                    const catLbl = String(nextCat || defaultCat || "Shop").slice(0, 40);
-                    const bestCat = (!prev || /^(In Discord|Shop|Exclusive \/ Unlisted)$/.test(prev.category)) ? catLbl : prev.category;
-                    maps.decorations.set(rawAsset, {
-                        asset: rawAsset,
-                        skuId: resolvedSku || (prev ? prev.skuId : "0"),
-                        name: (prev && prev.name && prev.name !== rawAsset && name === rawAsset) ? prev.name : name,
-                        category: bestCat,
-                        isOrb: !!(isOrb || (prev && prev.isOrb))
-                    });
+                    // Type 0: Avatar Decoration (must have real single-segment asset hash matching DECO_ASSET_RE)
+                    const isExplicitDeco = cType === 0;
+                    const isImplicitDeco = cType === undefined && !isFrameAsset && !hasFrameLayout && !!rawAsset && typeof (srcObj.label || node.label) === "string" && !effArr && !(srcObj.palette || node.palette) && !rawAsset.includes("/");
+                    if ((isExplicitDeco || isImplicitDeco) && rawAsset && DECO_ASSET_RE.test(rawAsset)) {
+                        const niceName = prodName || ownProdName || node.title || srcObj.name || srcObj.label || rawAsset;
+                        const name = String((niceName && !/^Exclusive \/ Unlisted$/i.test(niceName)) ? niceName : (srcObj.label || rawAsset)).slice(0, 64);
+                        const prev = maps.decorations.get(rawAsset);
+                        const catLbl = String(nextCat || defaultCat || "Shop").slice(0, 40);
+                        const bestCat = (!prev || /^(In Discord|Shop|Exclusive \/ Unlisted)$/.test(prev.category)) ? catLbl : prev.category;
+                        maps.decorations.set(rawAsset, {
+                            asset: rawAsset,
+                            skuId: resolvedSku || (prev ? prev.skuId : "0"),
+                            name: (prev && prev.name && prev.name !== rawAsset && name === rawAsset) ? prev.name : name,
+                            category: bestCat,
+                            isOrb: !!(isOrb || (prev && prev.isOrb))
+                        });
+                    }
                 }
 
                 for (const k of Object.keys(node)) {
@@ -1201,15 +1236,13 @@ window.Skycord.definePlugin({
             const cached = loadCachedCatalog();
             const maps = { decorations: new Map(), effects: new Map(), nameplates: new Map(), frames: new Map() };
             const resolvedSkus = new Set();
-            for (const it of cached.decorations) if (it && it.asset && DECO_ASSET_RE.test(it.asset)) { maps.decorations.set(it.asset, it); if (it.skuId && it.skuId !== "0") resolvedSkus.add(String(it.skuId)); }
-            for (const it of cached.effects) if (it && it.skuId) { maps.effects.set(it.skuId, it); resolvedSkus.add(String(it.skuId)); }
+            for (const it of cached.decorations) if (isValidDecoItem(it)) { maps.decorations.set(it.asset, it); if (it.skuId && it.skuId !== "0") resolvedSkus.add(String(it.skuId)); }
+            for (const it of cached.effects) if (isValidEffectItem(it)) { maps.effects.set(it.skuId, it); resolvedSkus.add(String(it.skuId)); }
             for (const it of cached.nameplates) {
-                const k = (it && it.asset) || (it && it.skuId && it.skuId !== "0" ? ("sku:" + it.skuId) : "");
-                if (k) { maps.nameplates.set(k, it); if (it.skuId && it.skuId !== "0") resolvedSkus.add(String(it.skuId)); }
+                if (isValidNpItem(it)) { maps.nameplates.set(it.asset, it); if (it.skuId && it.skuId !== "0") resolvedSkus.add(String(it.skuId)); }
             }
             for (const it of cached.frames) {
-                const k = (it && it.key) || (it && it.skuId && it.skuId !== "0" ? it.skuId : (it && it.asset));
-                if (k) { maps.frames.set(k, Object.assign({ key: k }, it)); if (it.skuId && it.skuId !== "0") resolvedSkus.add(String(it.skuId)); }
+                if (isValidFrameItem(it)) { maps.frames.set(it.skuId, Object.assign({ key: it.skuId }, it)); resolvedSkus.add(String(it.skuId)); }
             }
             harvestLocalCollectibles(maps, resolvedSkus);
 
@@ -1563,6 +1596,38 @@ window.Skycord.definePlugin({
             const enabled = restoreOnly ? null : (api.settings.get("unlockDecorations", true) !== false);
             const profiles = restoreOnly ? {} : getAllProfiles();
 
+            // Patch ProfileEffectStore / ProfileFrameStore fallback so retired/exclusive effects & frames still render
+            if (!cosmeticStoresPatched && !restoreOnly) {
+                try {
+                    for (const sn of api.stores.names()) {
+                        if (!/ProfileEffect|ProfileFrame|Collectible/i.test(sn)) continue;
+                        const st = api.stores.get(sn);
+                        if (!st) continue;
+                        for (const fnName of ["getProfileEffectById", "getProfileEffect", "getEffect"]) {
+                            if (typeof st[fnName] === "function") {
+                                api.patch(st, fnName, orig => function (id, ...rest) {
+                                    const res = orig.call(this, id, ...rest);
+                                    if (res) return res;
+                                    const k = id != null ? String(id) : "";
+                                    return (k && effectConfigMap.get(k)) || res;
+                                });
+                            }
+                        }
+                        for (const fnName of ["getProfileFrameById", "getProfileFrame", "getFrame", "getProfileFrameBySkuId"]) {
+                            if (typeof st[fnName] === "function") {
+                                api.patch(st, fnName, orig => function (id, ...rest) {
+                                    const res = orig.call(this, id, ...rest);
+                                    if (res) return res;
+                                    const k = id != null ? String(id) : "";
+                                    return (k && frameConfigMap.get(k)) || res;
+                                });
+                            }
+                        }
+                    }
+                    cosmeticStoresPatched = true;
+                } catch { }
+            }
+
             if (UPS && !profStorePatched && !restoreOnly) {
                 profStorePatched = true;
                 for (const fnName of ["getUserProfile", "getGuildMemberProfile"]) {
@@ -1821,11 +1886,20 @@ window.Skycord.definePlugin({
 
             // Shared catalog state across collectible tabs
             let cat = loadCachedCatalog();
+            let pruneSaveTimer = 0;
+            const schedulePruneSave = () => {
+                if (pruneSaveTimer) return;
+                pruneSaveTimer = setTimeout(() => {
+                    pruneSaveTimer = 0;
+                    saveCachedCatalog(cat);
+                }, 800);
+            };
             const buildFilterBrowser = opts => {
                 let q = "";
                 let activeCat = "All";
                 let renderSeq = 0;
                 let rafId = 0;
+                let liveVisible = 0;
                 const search = h("input", { class: "bcp-ed-in", type: "text", placeholder: opts.placeholder });
                 search.addEventListener("keydown", e => e.stopPropagation());
                 const refreshBtn = h("button", { type: "button", class: "bcp-ed-btn ghost" }, "Extract All from Discord");
@@ -1842,6 +1916,22 @@ window.Skycord.definePlugin({
                     search.value = "";
                     render();
                 });
+
+                const makeOnBroken = (item, seq) => btn => {
+                    if (btn && btn.isConnected) btn.remove();
+                    if (typeof opts.onPrune === "function") {
+                        const removed = opts.onPrune(item);
+                        if (removed) {
+                            schedulePruneSave();
+                            syncTabCounts();
+                        }
+                    }
+                    if (seq === renderSeq) {
+                        liveVisible = Math.max(0, liveVisible - 1);
+                        const totalNow = opts.getList().length;
+                        metaCount.textContent = `Showing all ${liveVisible} of ${totalNow}`;
+                    }
+                };
 
                 const render = () => {
                     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
@@ -1883,6 +1973,7 @@ window.Skycord.definePlugin({
                     showAllBtn.textContent = `Show All (${list.length})`;
 
                     if (!filtered.length) {
+                        liveVisible = 0;
                         metaCount.textContent = list.length ? `0 of ${list.length}` : "0 items loaded";
                         grid.replaceChildren(h("div", { class: "bcp-deco-empty", style: "grid-column:1/-1" },
                             list.length ? "No items match your search." : opts.emptyText
@@ -1892,12 +1983,13 @@ window.Skycord.definePlugin({
 
                     // Render ALL matching items smoothly (zero 240 cap!) in non-blocking rAF chunks
                     const BATCH = 100;
+                    liveVisible = filtered.length;
                     const firstSlice = filtered.slice(0, BATCH);
-                    grid.replaceChildren(...firstSlice.map(item => opts.renderTile(item, render)));
+                    grid.replaceChildren(...firstSlice.map(item => opts.renderTile(item, render, makeOnBroken(item, seq))));
                     let idx = firstSlice.length;
                     metaCount.textContent = idx < filtered.length
-                        ? `Loading all ${idx} / ${filtered.length}...`
-                        : `Showing all ${filtered.length} of ${list.length}`;
+                        ? `Loading all ${idx} / ${liveVisible}...`
+                        : `Showing all ${liveVisible} of ${list.length}`;
 
                     if (idx < filtered.length) {
                         const pump = () => {
@@ -1905,12 +1997,13 @@ window.Skycord.definePlugin({
                             if (seq !== renderSeq || !grid.isConnected) return;
                             const end = Math.min(idx + BATCH, filtered.length);
                             const frag = document.createDocumentFragment();
-                            for (let i = idx; i < end; i++) frag.append(opts.renderTile(filtered[i], render));
+                            for (let i = idx; i < end; i++) frag.append(opts.renderTile(filtered[i], render, makeOnBroken(filtered[i], seq)));
                             grid.append(frag);
                             idx = end;
+                            const totalNow = opts.getList().length;
                             metaCount.textContent = idx < filtered.length
-                                ? `Loading all ${idx} / ${filtered.length}...`
-                                : `Showing all ${filtered.length} of ${list.length}`;
+                                ? `Loading all ${idx} / ${liveVisible}...`
+                                : `Showing all ${liveVisible} of ${totalNow}`;
                             if (idx < filtered.length) rafId = requestAnimationFrame(pump);
                         };
                         rafId = requestAnimationFrame(pump);
@@ -1953,7 +2046,12 @@ window.Skycord.definePlugin({
                 gridClass: "bcp-deco-grid",
                 getList: () => cat.decorations || [],
                 onRemove: () => { draftDeco = null; },
-                renderTile: (d, rerender) => {
+                onPrune: d => {
+                    const before = (cat.decorations || []).length;
+                    cat.decorations = (cat.decorations || []).filter(x => x.asset !== d.asset);
+                    return cat.decorations.length !== before;
+                },
+                renderTile: (d, rerender, onBroken) => {
                     const active = !!(draftDeco && draftDeco.asset === d.asset);
                     const btn = h("button", { type: "button", class: "bcp-deco-tile" + (active ? " on" : ""), title: `${d.name} (${d.category}${d.isOrb ? " · Orbs" : ""})` });
                     const av = document.createElement("img");
@@ -1965,6 +2063,7 @@ window.Skycord.definePlugin({
                     fg.loading = "lazy";
                     fg.src = decoUrl(d.asset, active);
                     fg.alt = d.name;
+                    fg.onerror = () => onBroken(btn);
                     btn.append(av, fg);
                     btn.addEventListener("mouseenter", () => {
                         fg.src = decoUrl(d.asset, true);
@@ -1989,14 +2088,25 @@ window.Skycord.definePlugin({
                 gridClass: "bcp-fx-grid",
                 getList: () => cat.effects || [],
                 onRemove: () => { draftEff = null; },
-                renderTile: (ef, rerender) => {
+                onPrune: ef => {
+                    const before = (cat.effects || []).length;
+                    cat.effects = (cat.effects || []).filter(x => String(x.skuId) !== String(ef.skuId));
+                    return cat.effects.length !== before;
+                },
+                renderTile: (ef, rerender, onBroken) => {
                     const active = !!(draftEff && String(draftEff.skuId) === String(ef.skuId));
                     const btn = h("button", { type: "button", class: "bcp-fx-tile" + (active ? " on" : ""), title: `${ef.name} (${ef.category}${ef.isOrb ? " · Orbs" : ""})` });
                     const img = document.createElement("img");
                     img.className = "bcp-fx-img";
                     img.loading = "lazy";
-                    img.src = active ? ef.thumbnail : (ef.staticSrc || ef.thumbnail);
+                    const staticSrc = ef.staticSrc || ef.thumbnail;
+                    img.src = active ? ef.thumbnail : staticSrc;
                     img.alt = ef.name;
+                    let triedAlt = false;
+                    img.onerror = () => {
+                        if (!triedAlt && ef.thumbnail && img.src !== ef.thumbnail) { triedAlt = true; img.src = ef.thumbnail; return; }
+                        onBroken(btn);
+                    };
                     const lbl = h("div", { class: "bcp-fx-lbl" }, ef.name);
                     btn.append(img, lbl);
                     btn.addEventListener("mouseenter", () => {
@@ -2004,7 +2114,7 @@ window.Skycord.definePlugin({
                         hoverNote.textContent = `${ef.name} (${ef.category}${ef.isOrb ? " · Orbs" : ""}) · ${active ? "Equipped" : "Free · Click to equip"}`;
                     });
                     btn.addEventListener("mouseleave", () => {
-                        if (!(draftEff && String(draftEff.skuId) === String(ef.skuId))) img.src = ef.staticSrc || ef.thumbnail;
+                        if (!(draftEff && String(draftEff.skuId) === String(ef.skuId))) img.src = staticSrc;
                         hoverNote.textContent = "Hover any item to preview; click Save & Apply to sync.";
                     });
                     btn.addEventListener("click", () => {
@@ -2022,9 +2132,13 @@ window.Skycord.definePlugin({
                 gridClass: "bcp-np-grid",
                 getList: () => cat.nameplates || [],
                 onRemove: () => { draftNp = null; },
-                renderTile: (np, rerender) => {
-                    const npIdMatch = np.asset ? (draftNp && draftNp.asset === np.asset) : (draftNp && np.skuId && String(draftNp.skuId) === String(np.skuId));
-                    const active = !!npIdMatch;
+                onPrune: np => {
+                    const before = (cat.nameplates || []).length;
+                    cat.nameplates = (cat.nameplates || []).filter(x => x.asset !== np.asset);
+                    return cat.nameplates.length !== before;
+                },
+                renderTile: (np, rerender, onBroken) => {
+                    const active = !!(draftNp && draftNp.asset === np.asset);
                     const tint = PALETTE_COLOR[np.palette] || "#2b2d31";
                     const btn = h("button", {
                         type: "button",
@@ -2035,9 +2149,15 @@ window.Skycord.definePlugin({
                     const bgImg = document.createElement("img");
                     bgImg.className = "bcp-np-bg";
                     bgImg.loading = "lazy";
-                    bgImg.src = np.staticUrl || (np.asset ? npStaticUrl(np.asset) : "");
+                    const primaryBg = np.staticUrl || npStaticUrl(np.asset);
+                    const skuBg = (np.skuId && SNOW_ID_RE.test(String(np.skuId))) ? `https://cdn.discordapp.com/media/v1/collectibles-shop/${np.skuId}/static` : "";
+                    bgImg.src = primaryBg;
                     bgImg.alt = "";
-                    bgImg.onerror = () => { bgImg.style.display = "none"; };
+                    let triedSkuBg = false;
+                    bgImg.onerror = () => {
+                        if (!triedSkuBg && skuBg && bgImg.src !== skuBg) { triedSkuBg = true; bgImg.src = skuBg; return; }
+                        onBroken(btn);
+                    };
                     let vid = null;
                     const av = document.createElement("img");
                     av.className = "bcp-np-av";
@@ -2047,7 +2167,7 @@ window.Skycord.definePlugin({
                     btn.append(bgImg, av, lbl);
                     btn.addEventListener("mouseenter", () => {
                         hoverNote.textContent = `${np.name} (${np.category}${np.isOrb ? " · Orbs" : ""}) · ${active ? "Equipped" : "Free · Click to equip"}`;
-                        const vSrc = np.videoUrl || (np.asset ? npWebmUrl(np.asset) : "");
+                        const vSrc = np.videoUrl || npWebmUrl(np.asset);
                         if (!vid && vSrc) {
                             vid = document.createElement("video");
                             vid.className = "bcp-np-bg";
@@ -2061,12 +2181,11 @@ window.Skycord.definePlugin({
                         }
                     });
                     btn.addEventListener("mouseleave", () => {
-                        const stillActive = np.asset ? (draftNp && draftNp.asset === np.asset) : (draftNp && np.skuId && String(draftNp.skuId) === String(np.skuId));
-                        if (vid && !stillActive) { vid.remove(); vid = null; }
+                        if (vid && !(draftNp && draftNp.asset === np.asset)) { vid.remove(); vid = null; }
                         hoverNote.textContent = "Hover any item to preview; click Save & Apply to sync.";
                     });
                     btn.addEventListener("click", () => {
-                        draftNp = active ? null : { asset: np.asset || "", skuId: np.skuId || "0", palette: np.palette || "none", label: np.name || "" };
+                        draftNp = active ? null : { asset: np.asset, skuId: np.skuId || "0", palette: np.palette || "none", label: np.name || "" };
                         rerender();
                     });
                     return btn;
@@ -2081,26 +2200,60 @@ window.Skycord.definePlugin({
                 gridClass: "bcp-fx-grid",
                 getList: () => cat.frames || [],
                 onRemove: () => { draftFrame = null; },
-                renderTile: (fr, rerender) => {
+                onPrune: fr => {
+                    const before = (cat.frames || []).length;
+                    const k = frameKeyOf(fr);
+                    cat.frames = (cat.frames || []).filter(x => frameKeyOf(x) !== k);
+                    return cat.frames.length !== before;
+                },
+                renderTile: (fr, rerender, onBroken) => {
                     const frKey = frameKeyOf(fr);
                     const active = !!(draftFrame && frameKeyOf(draftFrame) === frKey && frKey);
                     const btn = h("button", { type: "button", class: "bcp-fx-tile" + (active ? " on" : ""), title: `${fr.name} (${fr.category}${fr.isOrb ? " · Orbs" : ""})` });
-                    const img = document.createElement("img");
-                    img.className = "bcp-fr-img";
-                    img.loading = "lazy";
-                    const staticSrc = fr.staticSrc || fr.thumbnail || "";
-                    const animSrc = fr.thumbnail || staticSrc;
-                    img.src = active ? animSrc : staticSrc;
-                    img.alt = fr.name;
-                    img.onerror = () => { if (staticSrc && img.src !== staticSrc) img.src = staticSrc; };
+
+                    // Stack all frame layers so full border (top + sides + bottom) previews cleanly
+                    const staticLayers = (Array.isArray(fr.layerUrls) && fr.layerUrls.length)
+                        ? fr.layerUrls
+                        : [fr.staticSrc || fr.thumbnail].filter(Boolean);
+                    const animLayers = (Array.isArray(fr.animLayerUrls) && fr.animLayerUrls.length === staticLayers.length)
+                        ? fr.animLayerUrls
+                        : staticLayers.map((u, i) => (i === 0 && fr.thumbnail) ? fr.thumbnail : u);
+
+                    let aliveLayers = staticLayers.length;
+                    const layerImgs = [];
+                    if (!aliveLayers) {
+                        queueMicrotask(() => onBroken(btn));
+                    } else {
+                        for (let i = 0; i < staticLayers.length; i++) {
+                            const sUrl = staticLayers[i];
+                            const aUrl = animLayers[i] || sUrl;
+                            const img = document.createElement("img");
+                            img.className = "bcp-fr-img";
+                            img.loading = "lazy";
+                            img.src = active ? aUrl : sUrl;
+                            img.alt = i === 0 ? fr.name : "";
+                            let fellBack = false;
+                            img.onerror = () => {
+                                if (!fellBack && img.src !== sUrl) { fellBack = true; img.src = sUrl; return; }
+                                img.remove();
+                                aliveLayers--;
+                                if (aliveLayers <= 0) onBroken(btn);
+                            };
+                            layerImgs.push({ img, sUrl, aUrl });
+                            btn.append(img);
+                        }
+                    }
+
                     const lbl = h("div", { class: "bcp-fx-lbl" }, fr.name);
-                    btn.append(img, lbl);
+                    btn.append(lbl);
                     btn.addEventListener("mouseenter", () => {
-                        if (animSrc) img.src = animSrc;
+                        for (const { img, aUrl } of layerImgs) if (img.isConnected && aUrl) img.src = aUrl;
                         hoverNote.textContent = `${fr.name} (${fr.category}${fr.isOrb ? " · Orbs" : ""}) · ${active ? "Equipped" : "Free · Click to equip"}`;
                     });
                     btn.addEventListener("mouseleave", () => {
-                        if (!(draftFrame && frameKeyOf(draftFrame) === frKey) && staticSrc) img.src = staticSrc;
+                        if (!(draftFrame && frameKeyOf(draftFrame) === frKey)) {
+                            for (const { img, sUrl } of layerImgs) if (img.isConnected && sUrl) img.src = sUrl;
+                        }
                         hoverNote.textContent = "Hover any item to preview; click Save & Apply to sync.";
                     });
                     btn.addEventListener("click", () => {
