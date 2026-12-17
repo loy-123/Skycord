@@ -38,16 +38,20 @@ window.Skycord.definePlugin({
             fraktur: mathStyle(0x1D56C, 0x1D586, null),                 // bold fraktur (fully filled)
             double: mathStyle(0x1D538, 0x1D552, 0x1D7D8, { C: "ℂ", H: "ℍ", N: "ℕ", P: "ℙ", Q: "ℚ", R: "ℝ", Z: "ℤ" }),
             wide: mapStyle("ＡＢＣＤＥＦＧＨＩＪＫＬＭＮＯＰＱＲＳＴＵＶＷＸＹＺ", "ａｂｃｄｅｆｇｈｉｊｋｌｍｎｏｐｑｒｓｔｕｖｗｘｙｚ", "０１２３４５６７８９"),
-            tiny: mapStyle("ᴬᴮꟲᴰᴱꟳᴳᴴᴵᴶᴷᴸᴹᴺᴼᴾꟴᴿˢᵀᵁⱽᵂˣʸᶻ", "ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖ۹ʳˢᵗᵘᵛʷˣʸᶻ", "⁰¹²³⁴⁵⁶⁷⁸⁹"),
+            tiny: mapStyle("ᴬᴮꟲᴰᴱꟳᴳᴴᴵᴶᴷᴸᴹᴺᴼᴾꟴᴿˢᵀᵁⱽᵂˣʸᶻ", "ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖqʳˢᵗᵘᵛʷˣʸᶻ", "⁰¹²³⁴⁵⁶⁷⁸⁹"),
             smallcaps: mapStyle("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘꞯʀꜱᴛᴜᴠᴡxʏᴢ"),
             flip: s => {
                 const f = { a: "ɐ", b: "q", c: "ɔ", d: "p", e: "ǝ", f: "ɟ", g: "ƃ", h: "ɥ", i: "ᴉ", j: "ɾ", k: "ʞ", l: "l", m: "ɯ", n: "u", o: "o", p: "d", q: "b", r: "ɹ", s: "s", t: "ʇ", u: "n", v: "ʌ", w: "ʍ", x: "x", y: "ʎ", z: "z", A: "∀", B: "ꓭ", C: "Ɔ", D: "ꓷ", E: "Ǝ", F: "Ⅎ", G: "⅁", H: "H", I: "I", J: "ꓩ", K: "ꓘ", L: "ꓶ", M: "W", N: "N", O: "O", P: "Ԁ", Q: "Ò", R: "ꓤ", S: "S", T: "⊥", U: "∩", V: "Λ", W: "M", X: "X", Y: "⅄", Z: "Z", 0: "0", 1: "Ɩ", 2: "ᄅ", 3: "Ɛ", 4: "ㄣ", 5: "ϛ", 6: "9", 7: "ㄥ", 8: "8", 9: "6", "?": "¿", "!": "¡", ".": "˙", ",": "'", "'": ",", "(": ")", ")": "(", "[": "]", "]": "[", "{": "}", "}": "{", "<": ">", ">": "<", "_": "‾", "&": "⅋" };
-                return [...s].reverse().map(c => f[c] || c).join("");
+                const segs = typeof Intl !== "undefined" && Intl.Segmenter
+                    ? [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(s)].map(x => x.segment)
+                    : [...s];
+                return segs.reverse().map(c => f[c] || c).join("");
             },
             spread: s => [...s].join(" "),
             clap: s => s.trim().split(/\s+/).join(" 👏 ")
         };
         this.__styles = styles;
+        api.cleanup(() => { this.__styles = null; });
         const ALIASES = { b: "bold", i: "italic", bi: "bolditalic", m: "mono", s: "sans", fw: "wide", small: "tiny", caps: "smallcaps", upside: "flip", script: "cursive", goth: "fraktur", gothic: "fraktur", ds: "double" };
 
         api.messages.onSend((msg, ctx) => {
@@ -62,12 +66,14 @@ window.Skycord.definePlugin({
             const KEEP = /(<a?:\w+:\d+>|<@[!&]?\d+>|<#\d+>|<t:-?\d+(?::[a-zA-Z])?>|https?:\/\/\S+)/g;
             msg.content = rest.split(KEEP).map((part, i) => (i % 2 === 1 ? part : fn(part))).join("");
             return msg;
-        }, 15);
+        }, 25);
     },
 
     options(api) {
-        const s = this.__styles || {};
-        const demo = Object.keys(s).map(k => "  ;" + k + "  →  " + s[k]("Hello 123").slice(0, 22)).join("\n");
+        const s = this.__styles;
+        const demo = s
+            ? Object.keys(s).map(k => "  ;" + k + "  →  " + s[k]("Hello 123").slice(0, 22)).join("\n")
+            : "  ;bold  ;sans  ;italic  ;bolditalic  ;mono  ;cursive  ;fraktur  ;double  ;wide  ;tiny  ;smallcaps  ;flip  ;spread  ;clap";
         return [api.ui.note("Start a message with one of these, then a space:\n" + demo + "\n\nShort forms: ;b ;i ;m ;s ;fw ;small ;caps ;upside ;script ;goth")];
     }
 });

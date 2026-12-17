@@ -23,8 +23,11 @@ window.Skycord.definePlugin({
         function jpegOrientation(b) {
             let i = 2;
             while (i + 4 < b.length && b[i] === 0xFF) {
-                const mk = b[i + 1], len = u16(b, i + 2);
-                if (mk === 0xDA) break;
+                const mk = b[i + 1];
+                if (mk === 0xFF) { i++; continue; }
+                if (mk === 0xDA || mk === 0xD9) break;
+                const len = u16(b, i + 2);
+                if (len < 2 || i + 2 + len > b.length) break;
                 if (mk === 0xE1 && i + 18 <= b.length && b[i + 4] === 0x45 && b[i + 5] === 0x78 && b[i + 6] === 0x69 && b[i + 7] === 0x66) {
                     const segEnd = Math.min(b.length, i + 2 + len);
                     const t = i + 10, le = b[t] === 0x49;
@@ -203,14 +206,17 @@ window.Skycord.definePlugin({
             cleanList([...e.dataTransfer.files]).then(dt => {
                 const ev = new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true, clientX, clientY, screenX, screenY });
                 ours.add(ev);
-                target.dispatchEvent(ev);
+                const liveTarget = (target && target.isConnected)
+                    ? target
+                    : (document.querySelector('[class*="uploadArea"], [class*="chatContent"], main, [class*="appMount"]') || document.body);
+                liveTarget.dispatchEvent(ev);
                 done(dt.files.length);
             });
         }, true);
         // the "+" / upload button
         api.on(window, "change", e => {
             const inp = e.target;
-            if (ours.has(e) || !(inp instanceof HTMLInputElement) || inp.type !== "file" || !wanted(inp.files)) return;
+            if (ours.has(e) || inPanel(e) || !(inp instanceof HTMLInputElement) || inp.type !== "file" || !wanted(inp.files)) return;
             e.stopImmediatePropagation();
             cleanList([...inp.files]).then(dt => {
                 try { inp.files = dt.files; } catch { }
@@ -220,6 +226,8 @@ window.Skycord.definePlugin({
                 done(dt.files.length);
             });
         }, true);
+
+        api.cleanup(() => { this.__strip = null; this.__stats = null; });
 
         function done(n) {
             if (api.settings.get("notify", true)) api.toast("Metadata Stripper: " + n + " file(s) cleaned", "#4e5058", 1800);

@@ -11,17 +11,28 @@ window.Skycord.definePlugin({
 
     start(api) {
         const seen = new WeakSet();
+        const ac = new AbortController();
         const vol = () => Math.min(100, Math.max(0, Number(api.settings.get("volume", 30)))) / 100;
         const inChat = el => !!el.closest('li[id^="chat-messages-"], [class*="imageWrapper"], [class*="mosaicItem"], [class*="modal"], [class*="layer"]');
+        const isSilentGif = el => el.muted || (el.tagName === "VIDEO" && el.loop && !el.controls) || !!el.closest('[class*="gif_"], [class*="gifFavoriteButton"]');
+        const applyVol = el => {
+            if (el.__bcUser || isSilentGif(el)) return;
+            el.__bcApplying = true;
+            try { el.volume = vol(); } catch { }
+            queueMicrotask(() => { el.__bcApplying = false; });
+        };
         const setup = el => {
             el.setAttribute("data-bc-mv", "1");
-            if (seen.has(el) || !inChat(el)) return;
+            if (seen.has(el) || !inChat(el) || isSilentGif(el)) return;
             seen.add(el);
-            el.volume = vol();
-            // Discord's player may set its own volume when it mounts; apply ours again on the first play
-            el.addEventListener("play", () => { if (!el.__bcUser) el.volume = vol(); }, { once: true });
-            el.addEventListener("volumechange", () => { if (el.__bcArmed) el.__bcUser = true; });
-            setTimeout(() => { el.__bcArmed = true; }, 1500);
+            applyVol(el);
+            // Discord's player may reset volume on mount/metadata load; apply ours until user manually changes it
+            el.addEventListener("loadedmetadata", () => applyVol(el), { signal: ac.signal });
+            el.addEventListener("play", () => applyVol(el), { once: true, signal: ac.signal });
+            el.addEventListener("volumechange", () => {
+                if (el.__bcApplying) return;
+                if (!el.paused || el.currentTime > 0) el.__bcUser = true;
+            }, { signal: ac.signal });
         };
         const scan = () => { for (const el of document.querySelectorAll("video:not([data-bc-mv]), audio:not([data-bc-mv])")) setup(el); };
         api.dom.observe(scan, { throttle: 1000 }); // shared core watcher
@@ -29,12 +40,22 @@ window.Skycord.definePlugin({
         api.on(document, "play", e => {
             const el = e.target;
             if (!(el instanceof HTMLMediaElement)) return;
+            if (isSilentGif(el)) return;
             setup(el);
             if (!api.settings.get("exclusive", true)) return;
             for (const o of document.querySelectorAll("video, audio")) {
-                if (o !== el && !o.paused && inChat(o) && !o.muted) { try { o.pause(); } catch { } }
+                if (o !== el && !o.paused && inChat(o) && !isSilentGif(o)) { try { o.pause(); } catch { } }
             }
         }, true);
+
+        api.cleanup(() => {
+            ac.abort();
+            for (const el of document.querySelectorAll("[data-bc-mv]")) {
+                el.removeAttribute("data-bc-mv");
+                delete el.__bcUser;
+                delete el.__bcApplying;
+            }
+        });
     },
 
     options(api) {

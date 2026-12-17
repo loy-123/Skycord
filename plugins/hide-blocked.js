@@ -13,39 +13,63 @@ window.Skycord.definePlugin({
         const rel = api.stores.get("RelationshipStore");
         const messages = api.stores.get("MessageStore");
         if (!rel) return false;
-        const hidden = api.settings.get("ignored", true);
         const isHidden = id => {
-            try { if (rel.isBlocked && rel.isBlocked(id)) return true; if (hidden && rel.isIgnored && rel.isIgnored(id)) return true; } catch { }
+            const hideIgn = api.settings.get("ignored", true);
+            try { if (rel.isBlocked && rel.isBlocked(id)) return true; if (hideIgn && rel.isIgnored && rel.isIgnored(id)) return true; } catch { }
             return false;
         };
-        api.addStyle(`li[id^="chat-messages-"][data-bc-blocked]{display:none!important}
+        api.addStyle(`li[id^="chat-messages-"][data-bc-blocked],[data-bc-blocked-div]{display:none!important}
             [class*="blockedSystemMessage"], [class*="divider"][class*="isBeforeBlocked"]{display:none!important}`);
-        const scan = () => {
+        const DIV_RE = /(?:\bblocked messages?\b|\bignored messages?\b|zablokowan\w*\s+wiadomoś|ignorowan\w*\s+wiadomoś)/i;
+        const scan = (full = false) => {
+            if (document.hidden) return;
             let n = 0;
-            for (const li of document.querySelectorAll('li[id^="chat-messages-"]:not([data-bc-checked])')) {
+            const sel = full ? 'li[id^="chat-messages-"]' : 'li[id^="chat-messages-"]:not([data-bc-checked])';
+            for (const li of document.querySelectorAll(sel)) {
                 li.setAttribute("data-bc-checked", "1");
                 const m = /chat-messages-(\d+)-(\d+)/.exec(li.id);
                 if (!m || !messages) continue;
                 let author; try { const msg = messages.getMessage(m[1], m[2]); author = msg && msg.author && msg.author.id; } catch { }
                 if (author && isHidden(author)) { li.setAttribute("data-bc-blocked", "1"); n++; }
+                else if (full) li.removeAttribute("data-bc-blocked");
             }
-            // "N Blocked Messages" buttons/dividers
-            for (const b of document.querySelectorAll('[class*="blocked"]')) {
-                if (/\bblocked messages?\b/i.test(b.textContent || "") && b.closest('li,[class*="divider"]')) {
-                    const host = b.closest('li,[class*="divider"]'); if (host) host.style.display = "none";
+            // "N Blocked/Ignored Messages" buttons/dividers (EN + PL)
+            for (const b of document.querySelectorAll('[class*="blocked"], [class*="ignored"]')) {
+                if (DIV_RE.test(b.textContent || "")) {
+                    const host = b.closest('li,[class*="divider"]');
+                    if (host) host.setAttribute("data-bc-blocked-div", "1");
                 }
             }
             if (n) this.__count = (this.__count || 0) + n;
         };
-        api.dom.observe(scan, { throttle: 250 });
-        api.cleanup(() => { for (const li of document.querySelectorAll("[data-bc-blocked]")) { li.removeAttribute("data-bc-blocked"); li.removeAttribute("data-bc-checked"); } });
+        this.__rescan = () => scan(true);
+        try {
+            if (api.flux && api.flux.subscribe) {
+                for (const ev of ["RELATIONSHIP_ADD", "RELATIONSHIP_REMOVE", "RELATIONSHIP_UPDATE"]) {
+                    api.flux.subscribe(ev, () => scan(true));
+                }
+            }
+        } catch { }
+        api.dom.observe(() => scan(false), { throttle: 350 });
+        scan(true);
+        api.cleanup(() => {
+            this.__rescan = null;
+            for (const el of document.querySelectorAll("[data-bc-checked],[data-bc-blocked],[data-bc-blocked-div]")) {
+                el.removeAttribute("data-bc-blocked");
+                el.removeAttribute("data-bc-checked");
+                el.removeAttribute("data-bc-blocked-div");
+            }
+        });
         return true;
     },
 
     options(api) {
         return [
-            api.ui.row("Also hide ignored users", api.ui.toggle(api.settings.get("ignored", true), v => api.settings.set("ignored", v))),
-            api.ui.note("Hidden this session: " + (this.__count || 0) + " message(s). Change applies after toggling the plugin off and on.")
+            api.ui.row("Also hide ignored users", api.ui.toggle(api.settings.get("ignored", true), v => {
+                api.settings.set("ignored", v);
+                if (this.__rescan) this.__rescan();
+            })),
+            api.ui.note("Hidden this session: " + (this.__count || 0) + " message(s).")
         ];
     }
 });

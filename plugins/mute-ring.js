@@ -69,7 +69,12 @@ window.Skycord.definePlugin({
                 for (const cid of [...ringingCalls.keys()]) {
                     try {
                         const call = cs.getCall(cid);
-                        if (!call) continue;
+                        if (!call) {
+                            ringingCalls.delete(cid);
+                            mutedChannels.delete(cid);
+                            unmutedChannels.delete(cid);
+                            continue;
+                        }
                         const list = Array.isArray(call.ringing) ? call.ringing : null;
                         if (list && !list.includes(myId)) {
                             ringingCalls.delete(cid);
@@ -87,11 +92,13 @@ window.Skycord.definePlugin({
 
         const syncFromStores = () => {
             const myId = getMyId();
+            const seen = new Set();
+            let queriedStore = false;
             try {
                 const ics = getStore("IncomingCallStore");
-                if (ics && typeof ics.getIncomingCalls === "function") {
-                    const list = ics.getIncomingCalls();
-                    const seen = new Set();
+                if (ics && (typeof ics.getIncomingCalls === "function" || typeof ics.getIncomingCallChannelIds === "function")) {
+                    queriedStore = true;
+                    const list = typeof ics.getIncomingCalls === "function" ? ics.getIncomingCalls() : null;
                     if (Array.isArray(list)) {
                         for (const item of list) {
                             const cid = String(item && (item.channelId || (item.channel && item.channel.id) || item.id) || "");
@@ -100,7 +107,6 @@ window.Skycord.definePlugin({
                             if (!ringingCalls.has(cid)) ringingCalls.set(cid, { channelId: cid, startedAt: Date.now() });
                         }
                     }
-                    // Also check getIncomingCallChannelIds if available
                     if (typeof ics.getIncomingCallChannelIds === "function") {
                         for (const cid of (ics.getIncomingCallChannelIds() || [])) {
                             const id = String(cid);
@@ -113,6 +119,7 @@ window.Skycord.definePlugin({
             try {
                 const cs = getStore("CallStore");
                 if (cs && typeof cs.getCalls === "function" && myId) {
+                    queriedStore = true;
                     const calls = cs.getCalls();
                     const entries = Array.isArray(calls) ? calls : (calls && typeof calls === "object" ? Object.values(calls) : []);
                     for (const call of entries) {
@@ -120,11 +127,21 @@ window.Skycord.definePlugin({
                         const ringing = Array.isArray(call.ringing) ? call.ringing : [];
                         if (ringing.includes(myId)) {
                             const cid = String(call.channelId);
+                            seen.add(cid);
                             if (!ringingCalls.has(cid)) ringingCalls.set(cid, { channelId: cid, startedAt: Date.now() });
                         }
                     }
                 }
             } catch { }
+            if (queriedStore) {
+                for (const cid of [...ringingCalls.keys()]) {
+                    if (!seen.has(cid)) {
+                        ringingCalls.delete(cid);
+                        mutedChannels.delete(cid);
+                        unmutedChannels.delete(cid);
+                    }
+                }
+            }
             pruneStaleCalls();
         };
 
@@ -152,11 +169,15 @@ window.Skycord.definePlugin({
 
         const isMutedFor = channelId => {
             const cid = channelId ? String(channelId) : null;
-            if (cid && unmutedChannels.has(cid)) return false;
+            if (cid) {
+                if (unmutedChannels.has(cid)) return false;
+                if (api.settings.get("autoMute", false)) return true;
+                if (api.settings.get("globalMute", false)) return true;
+                return mutedChannels.has(cid);
+            }
             if (looseUnmuted) return false;
             if (api.settings.get("autoMute", false)) return true;
             if (api.settings.get("globalMute", false)) return true;
-            if (cid && mutedChannels.has(cid)) return true;
             return looseMuted;
         };
 
@@ -166,28 +187,25 @@ window.Skycord.definePlugin({
         };
 
         // ---------- Audio element muting / unmuting ----------
+        const elListeners = new Map(); // HTMLMediaElement -> { onPlay, onEnded }
         const applyElMute = (el, ownerPlayer) => {
             if (!el || typeof el !== "object") return;
             ringElements.add(el);
             el.__bcRing = true;
-            if (!el.__bcMuteGuarded) {
-                el.__bcMuteGuarded = true;
-                el.addEventListener("play", () => {
-                    if (shouldSilence()) {
-                        el.muted = true;
-                    }
-                });
-                el.addEventListener("ended", () => {
-                    el.__bcPausedByMute = false;
-                    ringElements.delete(el);
-                });
+            if (!elListeners.has(el)) {
+                const onPlay = () => { if (shouldSilence()) el.muted = true; };
+                const onEnded = () => { el.__bcPausedByMute = false; ringElements.delete(el); };
+                el.addEventListener("play", onPlay);
+                el.addEventListener("ended", onEnded);
+                elListeners.set(el, { onPlay, onEnded });
             }
-            if (shouldSilence()) {
+            const muteNow = shouldSilence();
+            if (muteNow) {
                 el.muted = true;
             } else if (el.__bcMutedByUs) {
                 el.muted = false;
             }
-            el.__bcMutedByUs = shouldSilence();
+            el.__bcMutedByUs = muteNow;
             if (ownerPlayer) ownerPlayer.__bcEl = el;
         };
 
@@ -328,17 +346,21 @@ window.Skycord.definePlugin({
             const cid = channelId || activeChannelId();
             const currentlyMuted = isMutedFor(cid);
             if (currentlyMuted) {
-                looseMuted = false;
-                looseUnmuted = true;
-                mutedChannels.clear();
-                if (cid) unmutedChannels.add(String(cid));
+                if (cid) {
+                    mutedChannels.delete(String(cid));
+                    unmutedChannels.add(String(cid));
+                } else {
+                    looseMuted = false;
+                    looseUnmuted = true;
+                }
                 if (api.settings.get("globalMute", false)) api.settings.set("globalMute", false);
             } else {
-                looseMuted = true;
-                looseUnmuted = false;
                 if (cid) {
                     mutedChannels.add(String(cid));
                     unmutedChannels.delete(String(cid));
+                } else {
+                    looseMuted = true;
+                    looseUnmuted = false;
                 }
             }
             syncAudioMuteState();
@@ -525,6 +547,11 @@ window.Skycord.definePlugin({
         };
 
         // ---------- 1. Hook Discord's internal AudioPlayer class ----------
+        let uiDelayTimer = 0;
+        const scheduleUiSoon = () => {
+            if (uiDelayTimer) return;
+            uiDelayTimer = setTimeout(() => { uiDelayTimer = 0; try { ensureUi(); syncActivePoll(); } catch { } }, 30);
+        };
         let audioClassPatched = false;
         const patchAudioClass = () => {
             if (audioClassPatched) return true;
@@ -576,7 +603,7 @@ window.Skycord.definePlugin({
                                 applyElMute(this._audio, this);
                             }
                         } catch { }
-                        setTimeout(ensureUi, 30);
+                        scheduleUiSoon();
                     }
                     return orig.apply(this, args);
                 });
@@ -610,7 +637,7 @@ window.Skycord.definePlugin({
             api.patch(mod, "playSound", orig => function (id, ...rest) {
                 if (isTargetSound(id)) {
                     lastRingAudioAt = Date.now();
-                    setTimeout(ensureUi, 30);
+                    scheduleUiSoon();
                     if (!audioClassPatched && shouldSilence()) return;
                 }
                 return orig.call(this, id, ...rest);
@@ -624,7 +651,7 @@ window.Skycord.definePlugin({
             api.patch(HTMLMediaElement.prototype, "play", orig => function (...args) {
                 try {
                     const isMediaInChat = this.controls || (this.isConnected && this.closest && this.closest('li[id^="chat-messages-"], [class*="audioPlayer"], [class*="mediaPlayer"]'));
-                    if (!isMediaInChat && !this.isConnected && (this.__bcRing || (this.loop && (isActivelyRinging() || shouldSilence())))) {
+                    if (!isMediaInChat && !this.isConnected && (this.__bcRing || (this.loop && isActivelyRinging()))) {
                         applyElMute(this, null);
                     }
                 } catch { }
@@ -641,7 +668,11 @@ window.Skycord.definePlugin({
                 const looksLikeCall = isActivelyRinging() || CALL_NOTIF_RE.test(text);
                 if (looksLikeCall && shouldSilence() && api.settings.get("muteNotifSound", true)) {
                     if (api.settings.get("blockDesktopNotif", false)) {
-                        return { close() { }, addEventListener() { }, removeEventListener() { } };
+                        const stub = Object.create(OrigNotif.prototype);
+                        stub.close = () => { };
+                        stub.addEventListener = () => { };
+                        stub.removeEventListener = () => { };
+                        return stub;
                     }
                     opts.silent = true;
                 }
@@ -681,6 +712,7 @@ window.Skycord.definePlugin({
                 pruneStaleCalls();
                 syncAudioMuteState();
                 ensureUi();
+                syncActivePoll();
             } catch { }
         };
 
@@ -693,6 +725,7 @@ window.Skycord.definePlugin({
                     unmutedChannels.delete(cid);
                     syncAudioMuteState();
                     ensureUi();
+                    syncActivePoll();
                 }
             } catch { }
         };
@@ -706,38 +739,73 @@ window.Skycord.definePlugin({
             return true;
         };
 
+        let pollTimer = 0;
+        function syncActivePoll() {
+            const active = ringingCalls.size > 0 || mountedBtns.size > 0 || hasActiveRingAudio();
+            if (active && !pollTimer) {
+                pollTimer = setInterval(() => {
+                    if (document.hidden) return;
+                    try { ensureUi(); } catch { }
+                    if (!ringingCalls.size && !mountedBtns.size && !hasActiveRingAudio()) {
+                        clearInterval(pollTimer);
+                        pollTimer = 0;
+                    }
+                }, 2000);
+            } else if (!active && pollTimer) {
+                clearInterval(pollTimer);
+                pollTimer = 0;
+            }
+        }
+
         let fluxBound = bindFlux();
         let hookTries = 0;
         const retryTimer = setInterval(() => {
             if (!audioClassPatched) patchAudioClass();
-            if (!soundModulePatched) patchSoundModule();
+            if (!audioClassPatched && !soundModulePatched) patchSoundModule();
             if (!fluxBound) fluxBound = bindFlux();
-            if ((audioClassPatched && soundModulePatched && fluxBound) || ++hookTries >= 12) {
+            if ((audioClassPatched && fluxBound) || ++hookTries >= 12) {
                 clearInterval(retryTimer);
             }
         }, 3000);
 
         patchAudioClass();
-        patchSoundModule();
+        if (!audioClassPatched) patchSoundModule();
 
-        api.dom.observe(() => { try { ensureUi(); } catch { } }, { throttle: 900 });
-        const pollTimer = setInterval(() => {
-            if (!document.hidden && (isActivelyRinging() || mountedBtns.size > 0)) {
-                try { ensureUi(); } catch { }
-            }
-        }, 2000);
+        api.dom.observe(() => {
+            if (fluxBound && !ringingCalls.size && !mountedBtns.size && !hasActiveRingAudio()) return;
+            try { ensureUi(); syncActivePoll(); } catch { }
+        }, { throttle: 900 });
 
-        try { ensureUi(); } catch { }
+        try { ensureUi(); syncActivePoll(); } catch { }
 
         this.__ctl = {
-            refresh: () => { syncAudioMuteState(); ensureUi(); },
+            refresh: () => { syncAudioMuteState(); ensureUi(); syncActivePoll(); },
             isMuted: () => shouldSilence(),
             toggle: () => toggleMute(activeChannelId())
         };
 
         api.cleanup(() => {
             clearInterval(retryTimer);
-            clearInterval(pollTimer);
+            if (pollTimer) { clearInterval(pollTimer); pollTimer = 0; }
+            clearTimeout(uiDelayTimer);
+            for (const [el, { onPlay, onEnded }] of elListeners) {
+                try {
+                    el.removeEventListener("play", onPlay);
+                    el.removeEventListener("ended", onEnded);
+                    if (el.__bcMutedByUs) el.muted = false;
+                    delete el.__bcMutedByUs;
+                    delete el.__bcRing;
+                } catch { }
+            }
+            elListeners.clear();
+            for (const p of ringPlayers) {
+                try {
+                    if (p && p.__bcEl && p.__bcEl.__bcMutedByUs) {
+                        p.__bcEl.muted = false;
+                        delete p.__bcEl.__bcMutedByUs;
+                    }
+                } catch { }
+            }
             for (const b of mountedBtns) { try { b.remove(); } catch { } }
             mountedBtns.clear();
             try { pill.remove(); } catch { }

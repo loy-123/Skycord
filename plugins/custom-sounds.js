@@ -11,8 +11,10 @@ window.Skycord.definePlugin({
     webpack: true,
 
     start(api) {
+        if (!api.flux || !api.flux.get()) return false;
         const US = api.stores.get("UserStore");
         const CS = api.stores.get("ChannelStore");
+        const PS = api.stores.get("PresenceStore");
         let ac = null;
 
         const TONES = {
@@ -24,14 +26,15 @@ window.Skycord.definePlugin({
             retro: [{ f: 587.33, d: 0.07, t: 0, w: "square" }, { f: 880, d: 0.12, t: 0.08, w: "square" }]
         };
 
-        const playTone = name => {
+        const playTone = async name => {
             const seq = TONES[name] || TONES.crystal;
             const vol = Math.max(0.02, Math.min(1, (Number(api.settings.get("volume", 55)) || 55) / 100));
             try {
                 const AC = window.AudioContext || window.webkitAudioContext;
                 if (!AC) return;
                 if (!ac || ac.state === "closed") ac = new AC();
-                if (ac.state === "suspended") ac.resume().catch(() => { });
+                if (ac.state === "suspended") await ac.resume().catch(() => { });
+                if (!ac || ac.state === "closed") return;
                 const now = ac.currentTime;
                 for (const n of seq) {
                     const osc = ac.createOscillator();
@@ -70,14 +73,15 @@ window.Skycord.definePlugin({
         const onMsg = ev => {
             try {
                 const msg = ev && ev.message;
-                if (!msg || !msg.author) return;
+                if (!msg || !msg.author || msg.author.bot) return;
                 const me = US && US.getCurrentUser && US.getCurrentUser();
                 if (me && String(msg.author.id) === String(me.id)) return;
+                if (me && PS && typeof PS.getStatus === "function" && PS.getStatus(me.id) === "dnd") return;
                 const dmOnly = api.settings.get("dmOnly", true) !== false;
-                if (dmOnly && CS && CS.getChannel) {
-                    const ch = CS.getChannel(msg.channel_id);
-                    // type 1 = DM, type 3 = Group DM
-                    if (ch && ch.type !== 1 && ch.type !== 3) return;
+                if (dmOnly) {
+                    const ch = CS && CS.getChannel ? CS.getChannel(msg.channel_id) : null;
+                    const isDm = ch ? (ch.type === 1 || ch.type === 3) : !msg.guild_id;
+                    if (!isDm) return;
                 }
                 const rules = parseRules();
                 if (!rules.size) return;
@@ -96,9 +100,11 @@ window.Skycord.definePlugin({
         api.flux.subscribe("MESSAGE_CREATE", onMsg);
         this.__playTone = playTone;
         api.cleanup(() => {
+            this.__playTone = null;
             try { if (ac) ac.close(); } catch { }
             ac = null;
         });
+        return true;
     },
 
     options(api) {
@@ -124,7 +130,7 @@ window.Skycord.definePlugin({
         const toneSel = api.ui.select(toneOpts, pickedTone, v => { pickedTone = v; if (self.__playTone) self.__playTone(v); });
         toneSel.style.minWidth = "170px";
         const prevBtn = api.ui.h("button", { type: "button", class: "fc-btn sec", style: "height:32px!important;padding:0 10px!important" }, "▶ Test");
-        prevBtn.addEventListener("click", () => { if (self.__playTone) self.__playTone(pickedTone); });
+        prevBtn.addEventListener("click", () => { if (self.__playTone) self.__playTone(pickedTone); else api.toast("Enable Custom Friend Tones first to preview", "#e8c478"); });
         const listBox = api.ui.h("div", { class: "sc-pair-rows" });
 
         const render = () => {

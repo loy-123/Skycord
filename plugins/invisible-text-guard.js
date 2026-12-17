@@ -16,11 +16,16 @@ window.Skycord.definePlugin({
 
     start(api) {
         const PIC = "(?:\\p{Extended_Pictographic}|[\\u{1F3FB}-\\u{1F3FF}])"; // emoji + skin-tone modifiers
-        // ZWJ between emoji, and tag letters after the black flag, are legit
+        const ZWNJ_SCRIPT = "[\\p{Script=Arabic}\\p{Script=Devanagari}\\p{Script=Bengali}\\p{Script=Tamil}\\p{Script=Malayalam}\\p{Script=Sinhala}\\p{Script=Gujarati}\\p{Script=Gurmukhi}\\p{Script=Kannada}\\p{Script=Oriya}\\p{Script=Telugu}]";
+        const RTL_SCRIPT = "[\\p{Script=Arabic}\\p{Script=Hebrew}\\p{Script=Syriac}\\p{Script=Thaana}]";
+        // ZWJ between emoji, ZWNJ inside Persian/Arabic/Indic scripts, LRM/RLM next to RTL, and flag tags after 🏴 are legit
         const HIDDEN = new RegExp(
-            "(?<!" + PIC + "\\uFE0F?)\\u200D|\\u200D(?!" + PIC + ")" +       // ZWJ not inside an emoji sequence
-            "|[\\u200B\\u200C\\u200E\\u200F\\u2060-\\u2064\\u2066-\\u2069\\u202A-\\u202E\\uFEFF\\u180E\\u00AD\\u034F\\u115F\\u1160\\u3164\\uFFA0]" +
+            "(?<!" + PIC + "\\uFE0F?)\\u200D|\\u200D(?!" + PIC + ")" +
+            "|(?<!" + ZWNJ_SCRIPT + ")\\u200C|\\u200C(?!" + ZWNJ_SCRIPT + ")" +
+            "|(?<!" + RTL_SCRIPT + ")[\\u200E\\u200F](?!" + RTL_SCRIPT + ")" +
+            "|[\\u200B\\u2060-\\u2064\\u2066-\\u2069\\u202A-\\u202E\\uFEFF\\u180E\\u00AD\\u034F\\u115F\\u1160\\u3164\\uFFA0]" +
             "|(?<!\\u{1F3F4}[\\u{E0020}-\\u{E007E}]*)[\\u{E0000}-\\u{E007F}]", "gu");
+        const FLAG_TAG_SEQ = /\u{1F3F4}[\u{E0020}-\u{E007E}]+\u{E007F}/gu;
         const QUICK_HIDDEN = /[\u200B-\u200F\u2060-\u2069\u202A-\u202E\uFEFF\u180E\u00AD\u034F\u115F\u1160\u3164\uFFA0\u{E0000}-\u{E007F}]/u;
         const count = s => {
             const str = String(s);
@@ -28,7 +33,7 @@ window.Skycord.definePlugin({
             return (str.match(HIDDEN) || []).length;
         };
         const clean = s => String(s).replace(HIDDEN, "");
-        const decodeTags = s => [...String(s)].filter(c => { const p = c.codePointAt(0); return p >= 0xE0020 && p <= 0xE007E; })
+        const decodeTags = s => [...String(s).replace(FLAG_TAG_SEQ, "")].filter(c => { const p = c.codePointAt(0); return p >= 0xE0020 && p <= 0xE007E; })
             .map(c => String.fromCharCode(c.codePointAt(0) - 0xE0000)).join("");
         this.__count = count;
 
@@ -48,21 +53,32 @@ window.Skycord.definePlugin({
             if (!api.settings.get("copy", true)) return;
             const sel = window.getSelection && window.getSelection();
             const text = sel ? sel.toString() : "";
-            if (!text || !count(text)) return;
+            const n = text ? count(text) : 0;
+            if (!n) return;
             // let copies from the message box / inputs behave normally (Discord handles those)
             const a = document.activeElement;
             if (a && (a.isContentEditable || /^(INPUT|TEXTAREA)$/.test(a.tagName))) return;
             e.preventDefault();
             e.clipboardData.setData("text/plain", clean(text));
-            stats.copied += count(text);
-            api.toast("Copied without " + count(text) + " hidden character(s)", "#4e5058", 2000);
+            stats.copied += n;
+            api.toast("Copied without " + n + " hidden character(s)", "#4e5058", 2000);
         }, true);
 
         api.addStyle(`
             [data-bc-hidden]::before{content:"⚠ hidden characters: " attr(data-bc-hidden);display:block;width:max-content;margin-bottom:2px;
                 padding:0 6px;border-radius:4px;font-size:11px;font-weight:600;color:#000;background:#f0b232}`);
+        const clearMarks = () => {
+            for (const el of document.querySelectorAll('li[id^="chat-messages-"] [id^="message-content-"], [data-bc-hidden]')) {
+                el.removeAttribute("data-bc-hidden");
+                delete el.__bcText;
+            }
+        };
         const scan = () => {
-            if (document.hidden || !api.settings.get("mark", true)) return;
+            if (document.hidden) return;
+            if (!api.settings.get("mark", true)) {
+                for (const el of document.querySelectorAll("[data-bc-hidden]")) { el.removeAttribute("data-bc-hidden"); delete el.__bcText; }
+                return;
+            }
             const els = [...document.querySelectorAll('li[id^="chat-messages-"] [id^="message-content-"]')].slice(-25);
             for (const el of els) {
                 const t = el.textContent || "";
@@ -76,8 +92,14 @@ window.Skycord.definePlugin({
                 } else el.removeAttribute("data-bc-hidden");
             }
         };
+        this.__rescan = () => { clearMarks(); scan(); };
         api.dom.observe(scan, { throttle: 2000, interval: 8000 });
-        api.cleanup(() => { for (const el of document.querySelectorAll("[data-bc-hidden]")) el.removeAttribute("data-bc-hidden"); });
+        api.cleanup(() => {
+            clearMarks();
+            this.__count = null;
+            this.__stats = null;
+            this.__rescan = null;
+        });
     },
 
     options(api) {
@@ -85,7 +107,7 @@ window.Skycord.definePlugin({
         return [
             api.ui.row("Remove from messages I send", api.ui.toggle(api.settings.get("send", true), v => api.settings.set("send", v))),
             api.ui.row("Remove from text I copy", api.ui.toggle(api.settings.get("copy", true), v => api.settings.set("copy", v))),
-            api.ui.row("Mark received messages that contain them", api.ui.toggle(api.settings.get("mark", true), v => api.settings.set("mark", v))),
+            api.ui.row("Mark received messages that contain them", api.ui.toggle(api.settings.get("mark", true), v => { api.settings.set("mark", v); if (this.__rescan) this.__rescan(); })),
             api.ui.note("This session: " + s.sent + " removed from sent messages, " + s.copied + " from copied text, " + s.seen + " message(s) marked.")
         ];
     }

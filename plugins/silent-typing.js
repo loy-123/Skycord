@@ -22,20 +22,31 @@ window.Skycord.definePlugin({
         });
 
         api.patch(XMLHttpRequest.prototype, "open", orig => function (method, url, ...rest) {
-            try { this.__fcTyping = String(method).toUpperCase() === "POST" && TYPING.test(String(url)); } catch { }
+            try { this.__fcAborted = false; this.__fcTyping = String(method).toUpperCase() === "POST" && TYPING.test(String(url)); } catch { }
             return orig.call(this, method, url, ...rest);
+        });
+        api.patch(XMLHttpRequest.prototype, "abort", orig => function (...a) {
+            this.__fcAborted = true;
+            if (this.__fcTyping) return;
+            return orig.apply(this, a);
         });
         api.patch(XMLHttpRequest.prototype, "send", orig => function (...a) {
             if (this.__fcTyping) {
                 const xhr = this;
+                const rt = xhr.responseType || "";
+                const resp = rt === "json" ? null : rt === "arraybuffer" ? new ArrayBuffer(0) : rt === "blob" ? new Blob([]) : "";
                 const def = (k, v) => { try { Object.defineProperty(xhr, k, { configurable: true, get: () => v }); } catch { } };
                 def("readyState", 4); def("status", 204); def("statusText", "No Content");
-                def("responseText", ""); def("response", "");
+                if (!rt || rt === "text") def("responseText", "");
+                def("response", resp);
                 try { xhr.getAllResponseHeaders = () => ""; xhr.getResponseHeader = () => null; } catch { }
                 setTimeout(() => {
-                    for (const ev of ["readystatechange", "load", "loadend"]) {
-                        try { xhr.dispatchEvent(new ProgressEvent(ev)); } catch { }
-                    }
+                    if (xhr.__fcAborted) return;
+                    try { xhr.dispatchEvent(new Event("readystatechange")); } catch { }
+                    if (xhr.__fcAborted) return;
+                    try { xhr.dispatchEvent(new ProgressEvent("load")); } catch { }
+                    if (xhr.__fcAborted) return;
+                    try { xhr.dispatchEvent(new ProgressEvent("loadend")); } catch { }
                 }, 0);
                 return;
             }

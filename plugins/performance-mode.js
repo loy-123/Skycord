@@ -12,14 +12,15 @@ window.Skycord.definePlugin({
 
     start(api) {
         let style = api.addStyle("");
+        const SCOPE = "body *:not(#skycord-panel):not(#skycord-panel *)";
         const build = () => {
             const css = [];
             if (api.settings.get("anim", true)) css.push(
-                "*,*::before,*::after{animation-duration:.001s!important;animation-delay:0s!important;transition-duration:.001s!important;transition-delay:0s!important}");
+                SCOPE + "," + SCOPE + "::before," + SCOPE + "::after{animation:none!important;transition:none!important}");
             if (api.settings.get("blur", true)) css.push(
-                "*{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}");
+                SCOPE + "{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}");
             if (api.settings.get("shadows", false)) css.push(
-                "*{box-shadow:none!important;text-shadow:none!important}");
+                SCOPE + "{box-shadow:none!important;text-shadow:none!important}");
             if (api.settings.get("effects", false)) css.push(
                 // decorations that repaint a lot: avatar decorations, nameplates, profile effects
                 '[class*="avatarDecoration"],[class*="nameplate"],[class*="profileEffects"],[class*="banner"] video,[class*="clan"] img{display:none!important}');
@@ -29,6 +30,7 @@ window.Skycord.definePlugin({
         };
         build();
         this.__refresh = build;
+        api.cleanup(() => { this.__refresh = null; });
     },
 
     options(api) {

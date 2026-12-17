@@ -15,7 +15,7 @@ window.Skycord.definePlugin({
             [/(^|\.)(youtube\.com|youtu\.be|music\.youtube\.com)$/i, /^(si|feature|pp|embeds_referring_euri|source_ve_path)$/i],
             [/(^|\.)spotify\.com$/i, /^(si|context|pt|pi|nd|_branch_match_id|_branch_referrer)$/i],
             [/(^|\.)(twitter\.com|x\.com|fxtwitter\.com|vxtwitter\.com)$/i, /^(s|t|ref_src|ref_url)$/i],
-            [/(^|\.)instagram\.com$/i, /^(igsh|igshid|img_index|utm_source)$/i],
+            [/(^|\.)instagram\.com$/i, /^(igsh|igshid|utm_source)$/i],
             [/(^|\.)(tiktok\.com)$/i, /^(_r|_t|is_from_webapp|sender_device|sender_web_id|share_app_id|share_item_id|share_link_id|social_sharing|tt_from|u_code|user_id|web_id|is_copy_url)$/i],
             [/(^|\.)reddit\.com$/i, /^(share_id|utm_name|rdt|correlation_id|ref|ref_campaign|ref_source)$/i],
             [/(^|\.)(amazon\.[a-z.]+)$/i, /^(ref|ref_|pf_rd_[a-z]+|pd_rd_[a-z]+|linkCode|tag|content-id|crid|sprefix|qid|sr|dib|dib_tag|keywords)$/i],
@@ -30,13 +30,20 @@ window.Skycord.definePlugin({
             if (!u.search) return raw;
             const host = u.hostname;
             const extra = PER_HOST.filter(([h]) => h.test(host)).map(([, p]) => p);
+            const rawPairs = u.search.slice(1).split("&");
+            const kept = [];
             let changed = false;
-            for (const key of [...u.searchParams.keys()]) {
-                if (GLOBAL.some(r => r.test(key)) || extra.some(r => r.test(key))) { u.searchParams.delete(key); changed = true; }
+            for (const pair of rawPairs) {
+                if (!pair) continue;
+                const eq = pair.indexOf("=");
+                let key = eq >= 0 ? pair.slice(0, eq) : pair;
+                try { key = decodeURIComponent(key); } catch { }
+                if (GLOBAL.some(r => r.test(key)) || extra.some(r => r.test(key))) changed = true;
+                else kept.push(pair);
             }
             if (!changed) return raw;
             cleaned++;
-            let out = u.origin + u.pathname + (u.searchParams.toString() ? "?" + u.searchParams.toString() : "") + u.hash;
+            let out = u.origin + u.pathname + (kept.length ? "?" + kept.join("&") : "") + u.hash;
             // keep the exact form of a bare domain the user typed (no forced trailing "/")
             if (!/^[a-z]+:\/\/[^/?#]+\//i.test(raw) && u.pathname === "/") out = out.replace(/^([a-z]+:\/\/[^/?#]+)\//i, "$1");
             return out;
@@ -62,7 +69,7 @@ window.Skycord.definePlugin({
 
         this.__count = () => cleaned;
         window.Skycord.clearUrl = cleanText;
-        api.cleanup(() => { delete window.Skycord.clearUrl; });
+        api.cleanup(() => { this.__count = null; delete window.Skycord.clearUrl; });
     },
 
     options(api) {

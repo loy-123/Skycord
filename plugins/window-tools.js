@@ -10,14 +10,26 @@ window.Skycord.definePlugin({
     webpack: false,
 
     start(api) {
+        let appliedTop = false, appliedOpacity = 100;
         const apply = () => {
-            api.command("window:top:" + (api.settings.get("top", false) ? "on" : "off"));
-            api.command("window:opacity:" + Math.round(Number(api.settings.get("opacity", 100)) || 100));
+            const top = !!api.settings.get("top", false);
+            const op = Math.max(30, Math.min(100, Math.round(Number(api.settings.get("opacity", 100)) || 100)));
+            if (top !== appliedTop) {
+                appliedTop = top;
+                api.command("window:top:" + (top ? "on" : "off"));
+            }
+            if (op !== appliedOpacity) {
+                appliedOpacity = op;
+                api.command("window:opacity:" + op);
+            }
         };
         apply();
         this.__apply = apply;
         api.on(document, "keydown", e => {
-            if (e.ctrlKey && e.altKey && !e.shiftKey && e.key.toLowerCase() === "t") {
+            if (e.repeat) return;
+            // Ignore AltGr (Windows Polish/European layouts set ctrlKey + altKey for AltGr!)
+            if (e.getModifierState && e.getModifierState("AltGraph")) return;
+            if (e.ctrlKey && e.altKey && !e.shiftKey && !e.metaKey && e.key.toLowerCase() === "t") {
                 e.preventDefault();
                 const v = !api.settings.get("top", false);
                 api.settings.set("top", v);
@@ -25,7 +37,11 @@ window.Skycord.definePlugin({
                 api.toast(v ? "Always on top: ON" : "Always on top: OFF", v ? "#5865f2" : "#4e5058");
             }
         }, true);
-        api.cleanup(() => { api.command("window:top:off"); api.command("window:opacity:100"); this.__apply = null; });
+        api.cleanup(() => {
+            if (appliedTop) api.command("window:top:off");
+            if (appliedOpacity !== 100) api.command("window:opacity:100");
+            this.__apply = null;
+        });
     },
 
     options(api) {

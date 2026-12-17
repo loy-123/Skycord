@@ -41,7 +41,7 @@ window.Skycord.definePlugin({
         const REVEAL_MS = 15 * 60 * 1000;
         const SNOW = /^\d{17,20}$/;
         const STATUS_SEL = 'rect[mask*="status" i], rect[mask*="Status" i], rect[mask*="offline" i]';
-        const LIST_CTX = '[class*="member_"],[class*="members_"],[data-list-id^="members"],[data-list-id^="private-channels"],[class*="privateChannels"],[class*="userProfile"],[class*="userPopout"]';
+        const LIST_CTX = '[class*="member_"],[data-list-id^="members"],[data-list-id^="private-channels"],[class*="privateChannels"],[class*="userProfile"],[class*="userPopout"]';
         const NOT_CTX = '[class*="message_"],[id^="chat-messages"],[class*="reply_"]';
         const LS_KEY = "skycord_devdet_v2";
         const LEGACY_LS_KEY = "beecord_devdet_v2";
@@ -139,7 +139,7 @@ window.Skycord.definePlugin({
         }
 
         function flush() {
-            if (!dirty) return;
+            if (!dirty) return Promise.resolve();
             dirty = false;
             try {
                 const keys = Object.keys(last);
@@ -148,7 +148,7 @@ window.Skycord.definePlugin({
                 }
                 if (ls) ls.setItem(LS_KEY, JSON.stringify(last));
             } catch { }
-            idb("readwrite", st => st.put(last, "last")).catch(() => { });
+            return idb("readwrite", st => st.put(last, "last")).catch(() => { });
         }
         api.on(window, "beforeunload", flush);
 
@@ -156,14 +156,18 @@ window.Skycord.definePlugin({
         function setPres(id, status, cs) {
             id = id == null ? "" : String(id);
             if (!SNOW.test(id)) return;
-            cs = cs && typeof cs === "object" ? cs : {};
+            const rawCs = cs && typeof cs === "object" ? cs : null;
+            const hasLiveKeys = rawCs && ORDER.some(k => rawCs[k]);
             const prev = presence.get(id);
-            // merge non-empty client_status so we don't discard known platforms on partial events
-            const mergedCs = Object.assign({}, prev && prev.cs, cs);
-            presence.set(id, { status: status || (prev && prev.status) || "offline", cs: mergedCs });
+            // Replace active platforms on live updates so stale mobile never outranks desktop after switching devices
+            const nextCs = hasLiveKeys
+                ? Object.assign({}, rawCs)
+                : ((status && status !== "offline" && status !== "invisible") ? {} : Object.assign({}, prev && prev.cs));
+            presence.set(id, { status: status || (prev && prev.status) || "offline", cs: nextCs });
+            if (presence.size > 4000) presence.delete(presence.keys().next().value);
             stats.presence++;
 
-            const dev = ORDER.find(k => mergedCs[k]);
+            const dev = ORDER.find(k => nextCs[k]);
             if (dev) remember(id, dev, status);
         }
 
@@ -175,35 +179,36 @@ window.Skycord.definePlugin({
         }
 
         function handleGateway(t, d) {
+            if (!d || typeof d !== "object") return;
             stats.events++;
             switch (t) {
                 case "PRESENCE_UPDATE":
-                    if (d.user) setPres(d.user.id, d.status, d.client_status);
+                    if (d.user || d.userId) setPres((d.user && d.user.id) || d.userId, d.status, d.clientStatus || d.client_status);
                     break;
                 case "PRESENCE_UPDATES":
-                    for (const p of d.updates || d || []) {
-                        if (p && p.user) setPres(p.user.id, p.status, p.client_status);
+                    for (const p of d.updates || (Array.isArray(d) ? d : [])) {
+                        if (p && (p.user || p.userId)) setPres((p.user && p.user.id) || p.userId, p.status, p.clientStatus || p.client_status);
                     }
                     break;
                 case "READY":
                 case "READY_SUPPLEMENTAL": {
                     const mp = d.merged_presences;
                     if (mp) {
-                        for (const p of mp.friends || []) setPres(p.user_id, p.status, p.client_status);
-                        for (const g of mp.guilds || []) for (const p of g || []) setPres(p.user_id, p.status, p.client_status);
+                        for (const p of mp.friends || []) setPres(p.user_id || p.userId, p.status, p.clientStatus || p.client_status);
+                        for (const g of mp.guilds || []) for (const p of g || []) setPres(p.user_id || p.userId, p.status, p.clientStatus || p.client_status);
                     }
                     break;
                 }
                 case "GUILD_CREATE":
-                    for (const p of d.presences || []) setPres((p.user && p.user.id) || p.user_id, p.status, p.client_status);
-                    for (const v of d.voice_states || []) if (v && v.user_id && v.channel_id !== null) inVoice.add(String(v.user_id));
+                    for (const p of d.presences || []) setPres((p.user && p.user.id) || p.user_id || p.userId, p.status, p.clientStatus || p.client_status);
+                    for (const v of d.voice_states || []) if (v && (v.user_id || v.userId) && (v.channel_id ?? v.channelId) !== null) inVoice.add(String(v.user_id || v.userId));
                     break;
                 case "GUILD_MEMBER_LIST_UPDATE":
                     for (const op of d.ops || []) {
                         const items = op.items || (op.item ? [op.item] : []);
                         for (const it of items) {
                             const m = it && it.member;
-                            if (m && m.user && m.presence) setPres(m.user.id, m.presence.status, m.presence.client_status);
+                            if (m && m.user && m.presence) setPres(m.user.id, m.presence.status, m.presence.clientStatus || m.presence.client_status);
                         }
                     }
                     break;
@@ -211,15 +216,26 @@ window.Skycord.definePlugin({
                 case "MESSAGE_UPDATE": seen(d.author && d.author.id); break;
                 case "TYPING_START":
                 case "MESSAGE_REACTION_ADD":
-                case "MESSAGE_REACTION_REMOVE": seen(d.user_id); break;
+                case "MESSAGE_REACTION_REMOVE": seen(d.user_id || d.userId); break;
                 case "VOICE_STATE_UPDATE":
-                    if (d.user_id) {
-                        if (d.channel_id) { inVoice.add(String(d.user_id)); seen(d.user_id); }
-                        else inVoice.delete(String(d.user_id));
+                    if (d.user_id || d.userId) {
+                        const uid = String(d.user_id || d.userId);
+                        if (d.channel_id || d.channelId) { inVoice.add(uid); seen(uid); }
+                        else inVoice.delete(uid);
+                    }
+                    break;
+                case "VOICE_STATE_UPDATES":
+                    for (const v of d.voiceStates || []) {
+                        if (v && (v.userId || v.user_id)) {
+                            const uid = String(v.userId || v.user_id);
+                            if (v.channelId || v.channel_id) { inVoice.add(uid); seen(uid); }
+                            else inVoice.delete(uid);
+                        }
                     }
                     break;
                 default: return;
             }
+            if (inVoice.size > 1500) inVoice.clear();
             schedule();
         }
 
@@ -340,7 +356,7 @@ window.Skycord.definePlugin({
 
             if (!store) {
                 try {
-                    store = findInReact(isPresence, 1500) || null;
+                    store = findInReact(isPresence, 80) || null;
                     if (store) viaReact = true;
                 } catch (e) { }
             }
@@ -361,21 +377,22 @@ window.Skycord.definePlugin({
             }
         }
 
-        // Flux dispatcher subscription (backup)
-        try {
-            const isDisp = o => !!o && typeof o.subscribe === "function" && typeof o.dispatch === "function";
-            const disp = (api.flux && api.flux.get()) || api.webpack.find(isDisp, 1);
-            if (disp) {
-                const onPres = data => {
-                    if (data && data.type) handleGateway(data.type, data);
-                    schedule();
-                };
-                for (const ev of ["PRESENCE_UPDATES", "PRESENCE_UPDATE", "VOICE_STATE_UPDATES"]) {
-                    try { disp.subscribe(ev, onPres); } catch { }
-                    api.cleanup(() => { try { disp.unsubscribe(ev, onPres); } catch { } });
+        // Bind Flux once it loads if it wasn't ready on first tick (no duplicate subscriptions!)
+        if (!fluxBound) {
+            try {
+                const isDisp = o => !!o && typeof o.subscribe === "function" && typeof o.dispatch === "function";
+                const disp = (api.flux && api.flux.get()) || api.webpack.find(isDisp, 1);
+                if (disp) {
+                    const onEvt = data => {
+                        if (data && data.type) handleGateway(data.type, data);
+                    };
+                    for (const ev of ["PRESENCE_UPDATES", "PRESENCE_UPDATE", "VOICE_STATE_UPDATES"]) {
+                        try { disp.subscribe(ev, onEvt); } catch { }
+                        api.cleanup(() => { try { disp.unsubscribe(ev, onEvt); } catch { } });
+                    }
                 }
-            }
-        } catch { }
+            } catch { }
+        }
 
         // Sweep entire PresenceStore to learn devices of everyone online right now
         function sweep() {
@@ -568,9 +585,10 @@ window.Skycord.definePlugin({
         const idOf = (svg, el) => {
             const img = svg.querySelector("img[src]");
             const src = img ? img.src : "";
-            if (svg.__blxUid && svg.__blxImg === src) return svg.__blxUid;
+            const hasUniqueSrc = /\/(?:users|avatars)\/\d{17,20}\//.test(src);
+            if (hasUniqueSrc && svg.__blxUid && svg.__blxImg === src) return svg.__blxUid;
             const uid = idFromImg(svg) || idFromFiber(el) || (el !== svg ? idFromFiber(svg) : null);
-            if (uid) { svg.__blxUid = uid; svg.__blxImg = src; }
+            if (uid && hasUniqueSrc) { svg.__blxUid = uid; svg.__blxImg = src; }
             return uid;
         };
 
@@ -759,11 +777,11 @@ window.Skycord.definePlugin({
             timer = setTimeout(() => {
                 timer = null;
                 try { scan(); } catch (e) { api.log("scan error: " + (e && e.message || e)); }
-            }, 260);
+            }, 500);
         }
         blxDevScan = schedule;
 
-        api.dom.observe(schedule, { throttle: 650 });   // shared core watcher
+        api.dom.observe(schedule, { throttle: 750 });   // shared core watcher
 
         let sweepTick = 0;
         const iv = setInterval(() => {
@@ -771,13 +789,13 @@ window.Skycord.definePlugin({
             const old = Date.now() - REVEAL_MS * 2;
             for (const [id, ts] of activity) if (ts < old) activity.delete(id);
             if (popped.size > 3000) popped.clear();
-            // Full PresenceStore guild sweep + persistent flush once per minute (Flux pushes live changes in between)
-            if (sweepTick++ % 6 === 0) {
+            // Full PresenceStore guild sweep + persistent flush every 5 minutes (Flux pushes live changes in between)
+            if (sweepTick++ % 10 === 0) {
                 sweep();
                 flush();
             }
             schedule();
-        }, 10000);
+        }, 30000);
 
         const tries = [0, 2000, 6000, 15000, 35000].map(ms => setTimeout(() => { findStore(); schedule(); }, ms));
 
@@ -785,8 +803,10 @@ window.Skycord.definePlugin({
             stopped = true;
             blxDevScan = null;
             clearInterval(iv); clearTimeout(timer); tries.forEach(clearTimeout);
-            flush();
-            if (idbHandle) { try { idbHandle.close(); } catch { } idbHandle = null; idbPromise = null; }
+            const h = idbHandle;
+            idbHandle = null;
+            idbPromise = null;
+            flush().finally(() => { if (h) { try { h.close(); } catch { } } });
             document.querySelectorAll("g[data-blx-dev]").forEach(g => g.remove());
             document.querySelectorAll("rect[data-blx-hide]").forEach(r => r.removeAttribute("data-blx-hide"));
             document.querySelectorAll("svg[data-blx-svg]").forEach(v => v.removeAttribute("data-blx-svg"));

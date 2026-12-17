@@ -9,13 +9,24 @@ window.Skycord.definePlugin({
     webpack: false,
 
     start(api) {
-        let ctx = null;
+        let ctx = null, noiseBuf = null;
         const audio = () => {
-            if (!ctx) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return null; } }
+            if (!ctx || ctx.state === "closed") {
+                try { ctx = new (window.AudioContext || window.webkitAudioContext)(); noiseBuf = null; } catch { return null; }
+            }
             if (ctx.state === "suspended") ctx.resume().catch(() => { });
             return ctx;
         };
-        api.cleanup(() => { if (ctx) ctx.close().catch(() => { }); ctx = null; });
+        const getNoiseBuf = a => {
+            if (noiseBuf && noiseBuf.sampleRate === a.sampleRate) return noiseBuf;
+            const len = Math.ceil(a.sampleRate * 0.14);
+            const buf = a.createBuffer(1, len, a.sampleRate);
+            const d = buf.getChannelData(0);
+            for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+            noiseBuf = buf;
+            return buf;
+        };
+        api.cleanup(() => { if (ctx) ctx.close().catch(() => { }); ctx = null; noiseBuf = null; });
 
         const STYLES = {
             soft: { freq: 1800, dur: 0.035, noise: 0.6, tone: 0.15 },
@@ -24,28 +35,25 @@ window.Skycord.definePlugin({
             bubble: { freq: 600, dur: 0.06, noise: 0, tone: 1 }
         };
         const play = (big) => {
+            const v = Math.min(100, Math.max(0, Number(api.settings.get("volume", 40)))) / 100 * (big ? 1.3 : 1);
+            if (v <= 0.001) return; // guard against exponentialRampToValueAtTime RangeError at 0
             const a = audio();
             if (!a) return;
             const s = STYLES[api.settings.get("style", "soft")] || STYLES.soft;
-            const v = Math.min(100, Math.max(0, Number(api.settings.get("volume", 40)))) / 100 * (big ? 1.3 : 1);
             const t = a.currentTime, dur = s.dur * (big ? 1.6 : 1);
             const out = a.createGain();
-            out.gain.setValueAtTime(v * 0.5, t);
+            out.gain.setValueAtTime(Math.max(0.0002, v * 0.5), t);
             out.gain.exponentialRampToValueAtTime(0.0001, t + dur);
             out.connect(a.destination);
             const jitter = 1 + (Math.random() - 0.5) * 0.15;
             if (s.noise) {
-                const len = Math.ceil(a.sampleRate * dur);
-                const buf = a.createBuffer(1, len, a.sampleRate);
-                const d = buf.getChannelData(0);
-                for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
                 const src = a.createBufferSource();
-                src.buffer = buf;
+                src.buffer = getNoiseBuf(a);
                 const f = a.createBiquadFilter();
                 f.type = "bandpass"; f.frequency.value = s.freq * jitter; f.Q.value = 1.2;
                 const g = a.createGain(); g.gain.value = s.noise;
                 src.connect(f).connect(g).connect(out);
-                src.start(t);
+                src.start(t, 0, dur);
             }
             if (s.tone) {
                 const o = a.createOscillator();

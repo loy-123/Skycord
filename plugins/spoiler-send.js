@@ -16,10 +16,12 @@ window.Skycord.definePlugin({
             if (!m) return;
             let rest = msg.content.slice(m[0].length).trim();
             if (!rest) return;
-            rest = rest.replace(/\|\|/g, "​|​|​"); // don't let existing || close early
+            // Escape existing || without injecting zero-width chars, and protect trailing |
+            rest = rest.replace(/\|\|/g, "\\|\\|");
+            if (rest.endsWith("|") && !rest.endsWith("\\|")) rest = rest.slice(0, -1) + "\\|";
             msg.content = "||" + rest + "||";
             return msg;
-        }, 16);
+        }, 60);
     },
 
     options(api) {

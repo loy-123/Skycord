@@ -34,10 +34,17 @@ public static class BlxVol
     [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
     private class MMDeviceEnumerator { }
 
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMMDeviceCollection
+    {
+        [PreserveSig] int GetCount(out uint count);
+        [PreserveSig] int Item(uint index, out IMMDevice device);
+    }
+
     [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IMMDeviceEnumerator
     {
-        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IntPtr devices);
+        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
         [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);
         [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
         [PreserveSig] int RegisterEndpointNotificationCallback(IntPtr client);
@@ -119,23 +126,44 @@ public static class BlxVol
         if (o != null) { try { Marshal.FinalReleaseComObject(o); } catch { } }
     }
 
-    // all audio sessions of Spotify.exe on the default playback device
-    private static List<ISimpleAudioVolume> FindSpotify()
+    private static Dictionary<uint, bool> _pidIsSpotify = new Dictionary<uint, bool>();
+    private static DateTime _pidCacheAt = DateTime.MinValue;
+
+    private static bool IsSpotifyPid(uint pid)
     {
-        List<ISimpleAudioVolume> list = new List<ISimpleAudioVolume>();
-        IMMDeviceEnumerator enumerator = null;
-        IMMDevice dev = null;
+        if (pid == 0) return false;
+        DateTime now = DateTime.UtcNow;
+        if ((now - _pidCacheAt).TotalSeconds > 30 || _pidIsSpotify.Count > 256)
+        {
+            _pidIsSpotify.Clear();
+            _pidCacheAt = now;
+        }
+        bool hit;
+        if (_pidIsSpotify.TryGetValue(pid, out hit)) return hit;
+        bool isSp = false;
+        try
+        {
+            using (Process proc = Process.GetProcessById((int)pid))
+            {
+                isSp = proc.ProcessName.IndexOf("spotify", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+        }
+        catch { isSp = false; }
+        _pidIsSpotify[pid] = isSp;
+        return isSp;
+    }
+
+    private static void ScanDevice(IMMDevice dev, List<ISimpleAudioVolume> list)
+    {
         IAudioSessionManager2 mgr = null;
         IAudioSessionEnumerator se = null;
         try
         {
-            enumerator = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
-            if (enumerator.GetDefaultAudioEndpoint(0, 1, out dev) != 0 || dev == null) return list;
             Guid iid = typeof(IAudioSessionManager2).GUID;
             object o;
-            if (dev.Activate(ref iid, 23, IntPtr.Zero, out o) != 0 || o == null) return list;
+            if (dev.Activate(ref iid, 23, IntPtr.Zero, out o) != 0 || o == null) return;
             mgr = (IAudioSessionManager2)o;
-            if (mgr.GetSessionEnumerator(out se) != 0 || se == null) return list;
+            if (mgr.GetSessionEnumerator(out se) != 0 || se == null) return;
             int n;
             se.GetCount(out n);
             for (int i = 0; i < n; i++)
@@ -148,23 +176,59 @@ public static class BlxVol
                     IAudioSessionControl2 c2 = (IAudioSessionControl2)c;
                     uint pid;
                     c2.GetProcessId(out pid);
-                    if (pid == 0) continue;
-                    string name;
-                    using (Process proc = Process.GetProcessById((int)pid)) { name = proc.ProcessName; }
-                    if (name.IndexOf("spotify", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    if (!IsSpotifyPid(pid)) continue;
                     list.Add((ISimpleAudioVolume)c);
                     kept = true;
                 }
                 catch { }
                 finally { if (!kept) SafeRelease(c); }
             }
-            return list;
         }
+        catch { }
         finally
         {
             SafeRelease(se);
             SafeRelease(mgr);
-            SafeRelease(dev);
+        }
+    }
+
+    // All audio sessions of Spotify.exe across active playback endpoints (supports Voicemeeter/Sonar/per-app routing)
+    private static List<ISimpleAudioVolume> FindSpotify()
+    {
+        List<ISimpleAudioVolume> list = new List<ISimpleAudioVolume>();
+        IMMDeviceEnumerator enumerator = null;
+        IMMDeviceCollection col = null;
+        try
+        {
+            enumerator = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
+            if (enumerator.EnumAudioEndpoints(0, 1, out col) == 0 && col != null)
+            {
+                uint count;
+                col.GetCount(out count);
+                for (uint i = 0; i < count; i++)
+                {
+                    IMMDevice dev = null;
+                    try
+                    {
+                        if (col.Item(i, out dev) == 0 && dev != null) ScanDevice(dev, list);
+                    }
+                    finally { SafeRelease(dev); }
+                }
+            }
+            if (list.Count == 0)
+            {
+                IMMDevice def = null;
+                try
+                {
+                    if (enumerator.GetDefaultAudioEndpoint(0, 1, out def) == 0 && def != null) ScanDevice(def, list);
+                }
+                finally { SafeRelease(def); }
+            }
+            return list;
+        }
+        finally
+        {
+            SafeRelease(col);
             SafeRelease(enumerator);
         }
     }
@@ -222,8 +286,23 @@ public static class BlxVol
 $script:volOk = $false
 $script:volErrLogged = $false
 try {
-    Add-Type -TypeDefinition $volCode -Language CSharp -ErrorAction Stop
-    $script:volOk = $true
+    $dllPath = if ($CmdDir) { Join-Path $CmdDir "BlxVol.v2.dll" } else { $null }
+    if ($dllPath -and (Test-Path $dllPath)) {
+        Add-Type -Path $dllPath -ErrorAction Stop
+        $script:volOk = $true
+    } elseif ($dllPath) {
+        try {
+            Add-Type -TypeDefinition $volCode -Language CSharp -OutputAssembly $dllPath -ErrorAction Stop
+            Add-Type -Path $dllPath -ErrorAction Stop
+            $script:volOk = $true
+        } catch {
+            Add-Type -TypeDefinition $volCode -Language CSharp -ErrorAction Stop
+            $script:volOk = $true
+        }
+    } else {
+        Add-Type -TypeDefinition $volCode -Language CSharp -ErrorAction Stop
+        $script:volOk = $true
+    }
 } catch { [Console]::Error.WriteLine("vol: cannot compile the volume helper: " + $_.Exception.Message) }
 
 $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
@@ -231,9 +310,11 @@ $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-O
 })[0]
 
 function Await($op, $type) {
-    $task = $asTaskGeneric.MakeGenericMethod($type).Invoke($null, @($op))
-    $null = $task.Wait(5000)
-    if ($task.IsCompleted) { return $task.Result }
+    try {
+        $task = $asTaskGeneric.MakeGenericMethod($type).Invoke($null, @($op))
+        $null = $task.Wait(5000)
+        if ($task.Status -eq [System.Threading.Tasks.TaskStatus]::RanToCompletion) { return $task.Result }
+    } catch { }
     return $null
 }
 
@@ -313,24 +394,31 @@ function Get-Art($props) {
 
 $script:lastKey = ""
 $script:artSent = $null
-$script:artUntil = [DateTime]::MinValue
+$script:artTries = 0
 $script:artLogged = $false
+$script:lastSig = ""
 
-function Send-Status {
+function Send-Status([bool]$forceEmit = $false) {
     $s = Get-Spotify
     if ($null -eq $s) {
         $script:lastKey = ""
-        Send @{ running = $false }
+        $script:artSent = $null
+        $script:artTries = 0
+        if ($forceEmit -or $script:lastSig -ne "stopped") {
+            $script:lastSig = "stopped"
+            Send @{ running = $false }
+        }
         return
     }
     $props = Await ($s.TryGetMediaPropertiesAsync()) $propsType
+    if ($null -eq $props) { return }
     $pb = $s.GetPlaybackInfo()
     $tl = $s.GetTimelineProperties()
 
-    $playing = ($pb.PlaybackStatus.ToString() -eq "Playing")
+    $playing = ($null -ne $pb -and $pb.PlaybackStatus.ToString() -eq "Playing")
     # shuffle / repeat state ($null when Spotify does not report it)
     $shuffle = $null
-    if ($null -ne $pb.IsShuffleActive) { $shuffle = [bool]$pb.IsShuffleActive }
+    if ($null -ne $pb -and $null -ne $pb.IsShuffleActive) { $shuffle = [bool]$pb.IsShuffleActive }
     # Spotify's volume in the Windows mixer ($null until Spotify has an audio session)
     $vol = $null
     $muted = $null
@@ -341,7 +429,7 @@ function Send-Status {
         } catch { if (-not $script:volErrLogged) { $script:volErrLogged = $true; [Console]::Error.WriteLine("vol: " + $_.Exception.Message) } }
     }
     $rep = $null
-    if ($null -ne $pb.AutoRepeatMode) { $rep = $pb.AutoRepeatMode.ToString().ToLower() }   # none | track | list
+    if ($null -ne $pb -and $null -ne $pb.AutoRepeatMode) { $rep = $pb.AutoRepeatMode.ToString().ToLower() }   # none | track | list
     $title = "" + $props.Title
     $artist = "" + $props.Artist
     $album = "" + $props.AlbumTitle
@@ -352,31 +440,40 @@ function Send-Status {
     if ($null -ne $tl) {
         $dur = $tl.EndTime.TotalMilliseconds - $tl.StartTime.TotalMilliseconds
         $pos = $tl.Position.TotalMilliseconds
-        if ($playing) { $pos += ([DateTimeOffset]::UtcNow - $tl.LastUpdatedTime).TotalMilliseconds }
+        if ($playing -and $tl.LastUpdatedTime.Year -gt 2000) {
+            $elapsed = ([DateTimeOffset]::UtcNow - $tl.LastUpdatedTime).TotalMilliseconds
+            if ($elapsed -gt 0 -and $elapsed -lt 86400000) { $pos += $elapsed }
+        }
         if ($dur -lt 0) { $dur = 0.0 }
         if ($pos -lt 0) { $pos = 0.0 }
         if ($dur -gt 0 -and $pos -gt $dur) { $pos = $dur }
     }
 
-    # the cover often arrives a moment after the title (or later), so keep re-reading it for up to 30 s after a track change
+    # Fetch album art up to 3 times on track change (avoids 30s re-encoding spam while catching delayed covers)
     if ($key -ne $script:lastKey) {
         $script:lastKey = $key
-        $script:artSent = $null
-        $script:artUntil = (Get-Date).AddSeconds(30)
+        $script:artTries = 0
         $script:artLogged = $false
     }
     $art = $null
-    if ((Get-Date) -lt $script:artUntil) {
+    if ($script:artTries -lt 3) {
+        $script:artTries++
         $a = Get-Art $props
         if ($a -ne "" -and $a -ne $script:artSent) {
             $script:artSent = $a; $art = $a
-            $script:artUntil = (Get-Date).AddSeconds(6)   # Windows may still hand out the previous track's cover first, so look a bit longer
+            $script:artTries = 3
             [Console]::Error.WriteLine("art: ok (" + [math]::Round($a.Length / 1024) + " KB) for " + $title)
-        } elseif ($a -eq "" -and -not $script:artLogged -and ((Get-Date) -gt $script:artUntil.AddSeconds(-27))) {
+        } elseif ($a -eq "" -and -not $script:artLogged -and $script:artTries -ge 3) {
             $script:artLogged = $true
             [Console]::Error.WriteLine("art: none for '" + $title + "': " + $script:artErr)
         }
     }
+
+    $posR = [math]::Round($pos)
+    $durR = [math]::Round($dur)
+    $sig = "$playing|$key|$durR|$shuffle|$rep|$vol|$muted|" + ($(if ($null -ne $art) { "A" } else { "" }))
+    if (-not $forceEmit -and -not $playing -and $sig -eq $script:lastSig) { return }
+    $script:lastSig = $sig
 
     Send @{
         running = $true
@@ -384,8 +481,8 @@ function Send-Status {
         title   = $title
         artist  = $artist
         album   = $album
-        pos     = [math]::Round($pos)
-        dur     = [math]::Round($dur)
+        pos     = $posR
+        dur     = $durR
         key     = $key
         art     = $art
         shuffle = $shuffle
@@ -417,39 +514,62 @@ function Run-Command($c) {
     }
 }
 
+$stdinTask = $null
+try { if ([Console]::IsInputRedirected) { $stdinTask = [Console]::In.ReadLineAsync() } } catch { $stdinTask = $null }
+
 $lastStatus = [DateTime]::MinValue
+$lastParentCheck = [DateTime]::MinValue
 while ($true) {
     $force = $false
-    $pendingVol = $null   # dragging the slider writes many volume:N files, only the last one matters
-    $cmdFiles = @()
-    try { $cmdFiles = [System.IO.Directory]::GetFiles($CmdDir, 'media-*.cmd'); [Array]::Sort($cmdFiles) } catch { }
-    foreach ($fp in $cmdFiles) {
-        $text = $null
-        try { $text = [System.IO.File]::ReadAllText($fp) } catch { }
-        try { [System.IO.File]::Delete($fp) } catch { }
-        if ($text) {
-            $t = $text.Trim()
-            if ($t -match '^volume:(\d{1,3})$') { $pendingVol = [int]$Matches[1] }
-            elseif ($t -match '^mute:(on|off)$') {
-                if ($script:volOk) {
-                    try { if ([BlxVol]::SetMute(($Matches[1] -eq 'on')) -eq 0) { [Console]::Error.WriteLine("vol: no Spotify audio session to mute") } }
-                    catch { [Console]::Error.WriteLine("vol: mute failed: " + $_.Exception.Message) }
-                }
-            }
-            else { try { Run-Command $text } catch { [Console]::Error.WriteLine("cmd failed: " + $_.Exception.Message) } }
+    $pendingVol = $null   # dragging the slider sends many volume:N commands, only the last one matters
+    $rawCmds = New-Object System.Collections.Generic.List[string]
+
+    # 1. Non-blocking stdin pipe commands from loader.js (zero disk polling)
+    while ($null -ne $stdinTask -and $stdinTask.IsCompleted) {
+        $line = $null
+        try { if ($stdinTask.Status -eq [System.Threading.Tasks.TaskStatus]::RanToCompletion) { $line = $stdinTask.Result } } catch { }
+        if ($null -eq $line) { $stdinTask = $null; break }
+        if ($line.Trim().Length -gt 0) { $rawCmds.Add($line.Trim()) }
+        try { $stdinTask = [Console]::In.ReadLineAsync() } catch { $stdinTask = $null; break }
+    }
+
+    # 2. Fallback file commands (atomic rename prevents sharing races)
+    if ($CmdDir) {
+        $cmdFiles = @()
+        try { $cmdFiles = [System.IO.Directory]::GetFiles($CmdDir, 'media-*.cmd'); [Array]::Sort($cmdFiles) } catch { }
+        foreach ($fp in $cmdFiles) {
+            $text = $null
+            try { $text = [System.IO.File]::ReadAllText($fp) } catch { continue }
+            try { [System.IO.File]::Delete($fp) } catch { }
+            if ($text -and $text.Trim().Length -gt 0) { $rawCmds.Add($text.Trim()) }
         }
+    }
+
+    foreach ($t in $rawCmds) {
+        if ($t -match '^volume:(\d{1,3})$') { $pendingVol = [int]$Matches[1] }
+        elseif ($t -match '^mute:(on|off)$') {
+            if ($script:volOk) {
+                try { if ([BlxVol]::SetMute(($Matches[1] -eq 'on')) -eq 0) { [Console]::Error.WriteLine("vol: no Spotify audio session to mute") } }
+                catch { [Console]::Error.WriteLine("vol: mute failed: " + $_.Exception.Message) }
+            }
+        }
+        else { try { Run-Command $t } catch { [Console]::Error.WriteLine("cmd failed: " + $_.Exception.Message) } }
         $force = $true
     }
     if ($null -ne $pendingVol -and $script:volOk) {
         try { if ([BlxVol]::SetVolume([single]([math]::Min(100, $pendingVol) / 100.0)) -eq 0) { [Console]::Error.WriteLine("vol: no Spotify audio session to change") } }
         catch { [Console]::Error.WriteLine("vol: set failed: " + $_.Exception.Message) }
     }
-    if ($force) { Start-Sleep -Milliseconds 250 }
+    if ($force) { Start-Sleep -Milliseconds 180 }
 
-    if ($force -or ((Get-Date) - $lastStatus).TotalMilliseconds -ge 1000) {
-        $lastStatus = Get-Date
-        if ($ParentPid -gt 0 -and -not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { break }   # Discord is gone
-        try { Send-Status } catch { Send @{ running = $false; error = "" + $_ } }
+    $now = Get-Date
+    if ($force -or ($now - $lastStatus).TotalMilliseconds -ge 1000) {
+        $lastStatus = $now
+        if ($ParentPid -gt 0 -and ($now - $lastParentCheck).TotalSeconds -ge 3) {
+            $lastParentCheck = $now
+            if (-not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { break }   # Discord is gone
+        }
+        try { Send-Status $force } catch { Send @{ running = $false; error = "" + $_ } }
     }
     Start-Sleep -Milliseconds 200
 }

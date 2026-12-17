@@ -24,7 +24,7 @@ const logFile = path.join(logsDir, "updater.log");
 const versionFile = path.join(logsDir, "version.json");
 try { fs.mkdirSync(logsDir, { recursive: true }); } catch { }
 
-const DISCORD_CHECK_INTERVAL = 10000;
+const DISCORD_CHECK_INTERVAL = 30000;
 const updateConfigFile = path.join(dataDir, "update.json");
 const updateStateFile = path.join(logsDir, "update-state.json");
 
@@ -48,6 +48,11 @@ function cmpVersion(a, b) {
     return 0;
 }
 
+function cmpCoreDir(a, b) {
+    const na = parseInt((/-(\d+)$/.exec(a) || [])[1] || "0", 10);
+    const nb = parseInt((/-(\d+)$/.exec(b) || [])[1] || "0", 10);
+    return nb - na;
+}
 function findCoreFiles() {
     if (!fs.existsSync(discordDir)) return [];
     const apps = fs.readdirSync(discordDir).filter(d => /^app-\d/.test(d)).sort((a, b) => cmpVersion(b, a));
@@ -55,7 +60,7 @@ function findCoreFiles() {
     for (const app of apps) {
         const modDir = path.join(discordDir, app, "modules");
         if (!fs.existsSync(modDir)) continue;
-        for (const m of fs.readdirSync(modDir).filter(d => d.startsWith("discord_desktop_core"))) {
+        for (const m of fs.readdirSync(modDir).filter(d => d.startsWith("discord_desktop_core")).sort(cmpCoreDir)) {
             const file = path.join(modDir, m, "discord_desktop_core", "index.js");
             if (fs.existsSync(file)) found.push(file);
         }
@@ -81,35 +86,38 @@ function isDiscordRunning() {
 }
 
 function restartDiscord() {
-    log("Wymuszenie restartu Discorda w celu wdrozenia aktualizacji...");
+    log("Restarting Discord to apply update...");
     try {
         execFileSync("taskkill", ["/f", "/im", "Discord.exe"], { windowsHide: true, stdio: "ignore" });
     } catch { }
 
-    setTimeout(() => {
-        const updateExe = path.join(discordDir, "Update.exe");
-        let started = false;
-        if (fs.existsSync(updateExe)) {
-            try {
-                spawn(updateExe, ["--processStart", "Discord.exe"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
-                started = true;
-            } catch (e) {
-                log("Update.exe error: " + e.message);
-            }
-        }
-        if (!started) {
-            const exe = findDiscordExe();
-            if (exe) {
+    return new Promise(resolve => {
+        setTimeout(() => {
+            const updateExe = path.join(discordDir, "Update.exe");
+            let started = false;
+            if (fs.existsSync(updateExe)) {
                 try {
-                    spawn(exe, [], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+                    spawn(updateExe, ["--processStart", "Discord.exe"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
                     started = true;
                 } catch (e) {
-                    log("Direct Discord.exe error: " + e.message);
+                    log("Update.exe error: " + e.message);
                 }
             }
-        }
-        log("Discord zrestartowany pomyslnie.");
-    }, 2000);
+            if (!started) {
+                const exe = findDiscordExe();
+                if (exe) {
+                    try {
+                        spawn(exe, [], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+                        started = true;
+                    } catch (e) {
+                        log("Direct Discord.exe error: " + e.message);
+                    }
+                }
+            }
+            log(started ? "Discord restarted successfully." : "Could not relaunch Discord automatically.");
+            resolve(started);
+        }, 2000);
+    });
 }
 
 const iconCache = { srcMtime: -1, buf: null, seen: new Map() };
@@ -152,13 +160,19 @@ function checkDiscordIcon() {
 }
 
 // Sprawdza czy Discord jest spatchowany. Zwraca true jesli dokonal zmian.
-function checkDiscordPatch() {
+function checkDiscordPatch(prefetched) {
     if (!fs.existsSync(loaderPath)) return false;
-    const files = findCoreFiles();
-    if (!files.length) return false;
-    const file = files[0];
-    let original;
-    try { original = fs.readFileSync(file, "utf8"); } catch { return false; }
+    let file, original;
+    if (prefetched && prefetched.file) {
+        file = prefetched.file;
+        original = prefetched.content;
+    } else {
+        const files = findCoreFiles();
+        if (!files.length) return false;
+        file = files[0];
+        try { original = fs.readFileSync(file, "utf8"); } catch { return false; }
+    }
+    if (typeof original !== "string") return false;
     const normOrig = original.replace(/\\\\/g, "/").replace(/\\/g, "/");
     const normLoader = loaderPath.replace(/\\/g, "/");
     const normRootLoader = path.join(skycordDir, "loader.js").replace(/\\/g, "/");
@@ -177,7 +191,7 @@ function checkDiscordPatch() {
         fs.writeFileSync(file + ".skycord.bak", clean);
     }
     fs.writeFileSync(file, `${MARKER}\nrequire(${JSON.stringify(loaderPath)});\n${clean}`);
-    log("Spatchowano nowy folder Discorda: " + file);
+    log("Patched Discord core: " + file);
     return true;
 }
 
@@ -194,14 +208,15 @@ function writeUpdateState(s) {
 }
 // copy every file from srcDir into dstDir (recursive), only writing files whose bytes changed.
 // onlyExt (e.g. [".css"]) limits which files are considered. Returns the list of files actually written.
-function copyDirInto(srcDir, dstDir, onlyExt) {
+function copyDirInto(srcDir, dstDir, onlyExt, skipNames) {
     const changed = [];
     if (!fs.existsSync(srcDir)) return changed;
     try { fs.mkdirSync(dstDir, { recursive: true }); } catch { }
     for (const name of fs.readdirSync(srcDir)) {
+        if (skipNames && skipNames.has(name.toLowerCase())) continue;
         const s = path.join(srcDir, name), d = path.join(dstDir, name);
         let st; try { st = fs.statSync(s); } catch { continue; }
-        if (st.isDirectory()) { changed.push(...copyDirInto(s, d, onlyExt)); continue; }
+        if (st.isDirectory()) { changed.push(...copyDirInto(s, d, onlyExt, skipNames)); continue; }
         if (onlyExt && !onlyExt.some(e => name.toLowerCase().endsWith(e))) continue;
         let buf; try { buf = fs.readFileSync(s); } catch { continue; }
         let old = null; try { old = fs.readFileSync(d); } catch { }
@@ -229,13 +244,21 @@ function extractZip(zip, dir) {
         }
     }
 }
-async function ghFetch(url, token, asBuffer) {
+let lastCommitEtag = null;
+async function ghFetch(url, token, asBuffer, etag) {
     if (typeof fetch !== "function") throw new Error("this Node is too old (needs built-in fetch, Node 18+)");
     const headers = { "User-Agent": "skycord-updater", "Accept": asBuffer ? "application/octet-stream" : "application/vnd.github+json" };
     if (token) headers.Authorization = "Bearer " + token;
-    const res = await fetch(url, { headers, redirect: "follow" });
+    if (etag) headers["If-None-Match"] = etag;
+    const opts = { headers, redirect: "follow" };
+    try { if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) opts.signal = AbortSignal.timeout(asBuffer ? 45000 : 15000); } catch { }
+    const res = await fetch(url, opts);
+    if (res.status === 304) return { notModified: true, etag: res.headers.get("etag") || etag };
     if (!res.ok) throw new Error("HTTP " + res.status);
-    return asBuffer ? Buffer.from(await res.arrayBuffer()) : res.json();
+    if (asBuffer) return Buffer.from(await res.arrayBuffer());
+    const data = await res.json();
+    if (!asBuffer && etag !== undefined) return { data, etag: res.headers.get("etag") || null };
+    return data;
 }
 
 let isSyncing = false;
@@ -244,13 +267,17 @@ async function syncFromRepo(force) {
     const cfg = readUpdateConfig();
     if (!cfg || cfg.enabled === false || !cfg.owner || !cfg.repo || /YOUR_GITHUB/i.test(String(cfg.owner))) return; // not configured yet
     isSyncing = true;
-    const tmpZip = path.join(os.tmpdir(), "skycord-update.zip");
+    const tmpZip = path.join(os.tmpdir(), "skycord-update-" + process.pid + ".zip");
     const tmpDir = path.join(os.tmpdir(), "skycord-update-" + process.pid);
     try {
         const branch = cfg.branch || "main";
         let latest;
-        try { latest = (await ghFetch(`https://api.github.com/repos/${cfg.owner}/${cfg.repo}/commits/${encodeURIComponent(branch)}?per_page=1`, cfg.token)).sha; }
-        catch { return; } // offline / rate-limited / repo not found -> stay quiet, retry next tick
+        try {
+            const resp = await ghFetch(`https://api.github.com/repos/${cfg.owner}/${cfg.repo}/commits/${encodeURIComponent(branch)}?per_page=1`, cfg.token, false, force ? null : lastCommitEtag);
+            if (resp && resp.notModified) return;
+            if (resp && resp.etag) lastCommitEtag = resp.etag;
+            latest = resp && resp.data ? resp.data.sha : (resp && resp.sha);
+        } catch { return; } // offline / rate-limited / repo not found -> stay quiet, retry next tick
         if (!latest) return;
         if (!force && readUpdateState().sha === latest) return; // already up to date
 
@@ -263,7 +290,7 @@ async function syncFromRepo(force) {
         const top = fs.readdirSync(tmpDir).map(n => path.join(tmpDir, n)).find(p => { try { return fs.statSync(p).isDirectory(); } catch { return false; } });
         if (!top) throw new Error("archive had no folder");
 
-        // refresh only repo-managed parts; config.json, logs, data\*.json and the user's own themes stay put
+        // refresh only repo-managed parts; config.json, logs, data\update.json, data\folders.json and user themes stay put
         const srcPluginsDir = path.join(top, "plugins");
         const prevState = readUpdateState();
         const nextRepoPlugins = fs.existsSync(srcPluginsDir)
@@ -286,7 +313,9 @@ async function syncFromRepo(force) {
         copyDirInto(srcPluginsDir, pluginsDir);
         copyDirInto(path.join(top, "assets"), path.join(skycordDir, "assets"));
         copyDirInto(path.join(top, "themes"), path.join(skycordDir, "themes"), [".css"]);
-        const codeChanges = copyDirInto(path.join(top, "data"), dataDir);
+        const skipData = new Set(["folders.json", "blxvol.dll", "blxvol.v2.dll"]);
+        if (fs.existsSync(updateConfigFile)) skipData.add("update.json");
+        const codeChanges = copyDirInto(path.join(top, "data"), dataDir, null, skipData);
         const codeChanged = codeChanges.some(p => /[\\/](loader|renderer|media|install)\.(js|ps1)$/i.test(p));
         const watcherChanged = codeChanges.some(p => /[\\/]watcher\.js$/i.test(p));
         writeUpdateState({ sha: latest, at: Date.now(), managedPlugins: nextRepoPlugins });
@@ -294,7 +323,10 @@ async function syncFromRepo(force) {
 
         if (codeChanged) {
             checkDiscordPatch();
-            if (cfg.restartOnCodeChange !== false && isDiscordRunning()) { log("[Update] restarting Discord to apply core changes"); restartDiscord(); }
+            if (cfg.restartOnCodeChange !== false && isDiscordRunning()) {
+                log("[Update] restarting Discord to apply core changes");
+                await restartDiscord();
+            }
         }
         if (watcherChanged && process.argv[2] !== "--once") {
             log("[Update] watcher.js changed - relaunching updated watcher");
@@ -319,17 +351,19 @@ let loopWarned = false;
 function tickDiscord() {
     try {
         checkDiscordIcon();
+        const f = findCoreFiles()[0];
+        if (!f) return;
         let current = "";
-        try { const f = findCoreFiles()[0]; if (f) current = fs.readFileSync(f, "utf8"); } catch { }
+        try { current = fs.readFileSync(f, "utf8"); } catch { return; }
         if (current && !current.startsWith(MARKER) && LEGACY_MARKERS.some(m => current.startsWith(m))) {
-            log("UWAGA: index.js zostal nadpisany przez inny mod (" + current.slice(0, 14) + "). Zatrzymaj jego watcher/autostart.");
+            log("WARNING: index.js was overwritten by another mod (" + current.slice(0, 14) + "). Stop its watcher/autostart.");
         }
-        if (checkDiscordPatch()) {
+        if (checkDiscordPatch({ file: f, content: current })) {
             const now = Date.now();
             patchTimes.push(now);
             while (patchTimes.length && now - patchTimes[0] > 5 * 60 * 1000) patchTimes.shift();
             if (patchTimes.length > 3) {
-                if (!loopWarned) { loopWarned = true; log("Wykryto petle patchowania (inny watcher?). Restart Discorda wstrzymany - patch zadziala po recznym restarcie."); }
+                if (!loopWarned) { loopWarned = true; log("Patch loop detected (another watcher?). Discord restart paused — patch applies after manual restart."); }
                 return;
             }
             loopWarned = false;
@@ -338,10 +372,19 @@ function tickDiscord() {
     } catch (e) { log("tickDiscord error: " + e.message); }
 }
 
-function isNodeProcess(pid) {
+function isWatcherProcess(pid) {
+    if (!pid || !Number.isInteger(pid) || pid <= 0) return false;
     try {
-        return new RegExp("node(\\.exe)?", "i").test(execFileSync("tasklist", ["/fi", "PID eq " + pid, "/fo", "csv", "/nh"], { encoding: "utf8", windowsHide: true }));
-    } catch { return false; }
+        const out = execFileSync("powershell.exe", [
+            "-NoProfile", "-NonInteractive", "-Command",
+            `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" -ErrorAction SilentlyContinue; if ($p -and $p.CommandLine -match 'watcher\\.js') { 'YES' }`
+        ], { encoding: "utf8", windowsHide: true, timeout: 4000 });
+        return out.includes("YES");
+    } catch {
+        try {
+            return new RegExp("node(\\.exe)?", "i").test(execFileSync("tasklist", ["/fi", "PID eq " + pid, "/fo", "csv", "/nh"], { encoding: "utf8", windowsHide: true }));
+        } catch { return false; }
+    }
 }
 
 if (process.argv[2] === "--once") {
@@ -350,7 +393,7 @@ if (process.argv[2] === "--once") {
 } else {
     try {
         const old = parseInt(fs.readFileSync(pidFile, "utf8"), 10);
-        if (old && old !== process.pid && isNodeProcess(old)) process.exit(0);
+        if (old && old !== process.pid && isWatcherProcess(old)) process.exit(0);
     } catch { }
     try { fs.mkdirSync(logsDir, { recursive: true }); fs.writeFileSync(pidFile, String(process.pid)); } catch { }
     const cfg0 = readUpdateConfig();

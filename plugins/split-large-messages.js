@@ -48,9 +48,110 @@ window.Skycord.definePlugin({
         }
 
         const pendingTimers = new Set();
+        const skipSet = window.__scSplitChunks || (window.__scSplitChunks = new Map());
+        const markSkipUndo = (cid, text) => {
+            const key = String(cid) + "\0" + String(text);
+            skipSet.set(key, Date.now() + 30000);
+            if (skipSet.size > 60) {
+                const now = Date.now();
+                for (const [k, exp] of skipSet) if (exp < now) skipSet.delete(k);
+            }
+        };
 
+        const sendRestSequentially = (cid, rest, delayMs) => {
+            const sender = getSender();
+            if (!sender || typeof sender.sendMessage !== "function") return;
+            let idx = 0;
+            const next = () => {
+                if (idx >= rest.length) return;
+                const chunk = rest[idx++];
+                const t = setTimeout(async () => {
+                    pendingTimers.delete(t);
+                    try {
+                        markSkipUndo(cid, chunk);
+                        const res = sender.sendMessage(String(cid), {
+                            content: chunk,
+                            tts: false,
+                            invalidEmojis: [],
+                            validNonShortcutEmojis: []
+                        });
+                        if (res && typeof res.then === "function") await res;
+                    } catch (e) {
+                        api.log("failed to send chunk " + (idx + 1) + ": " + (e && e.message || e));
+                    }
+                    next();
+                }, delayMs);
+                pendingTimers.add(t);
+            };
+            next();
+        };
+
+        // 1) Intercept before Discord's 2000-char composer block when pressing Enter in chat
+        const SelectedChannel = api.stores.get("SelectedChannelStore");
+        const DraftActions = api.webpack.findByProps(["clearDraft", "saveDraft"], "clearDraft");
+        api.on(document, "keydown", e => {
+            if (e.key !== "Enter" || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+            const box = e.target && e.target.closest && e.target.closest('[class*="channelTextArea_"] [role="textbox"][data-slate-editor="true"]');
+            if (!box) return;
+            // Don't hijack autocomplete popups (mentions, emojis, slash commands)
+            if (document.querySelector('[class*="autocomplete_"][class*="autocomplete"], [role="listbox"]')) return;
+            const raw = (box.innerText || "").replace(/\uFEFF/g, "").replace(/\r\n/g, "\n").trimEnd();
+            const limit = Math.max(500, Math.min(2000, Number(api.settings.get("chunkSize", 1950)) || 1950));
+            if (raw.length <= limit || raw.startsWith("@nosplit ")) return;
+            const sender = getSender();
+            const cid = SelectedChannel && SelectedChannel.getChannelId && SelectedChannel.getChannelId();
+            if (!sender || typeof sender.sendMessage !== "function" || !cid) return;
+
+            const parts = splitSmart(raw, limit);
+            if (parts.length <= 1) return;
+
+            e.preventDefault(); e.stopImmediatePropagation();
+            // Clear the composer immediately
+            try {
+                if (DraftActions && typeof DraftActions.clearDraft === "function") DraftActions.clearDraft(cid, 0);
+            } catch { }
+            try {
+                box.focus();
+                const sel = window.getSelection();
+                const rng = document.createRange();
+                rng.selectNodeContents(box);
+                sel.removeAllRanges();
+                sel.addRange(rng);
+                document.execCommand("delete", false);
+            } catch { }
+
+            const delayMs = Math.max(250, Number(api.settings.get("delayMs", 650)) || 650);
+            api.toast("Splitting message into " + parts.length + " parts…", "#ffffff");
+            // Queue remaining chunks keyed to chunk 1's actual HTTP send confirmation (so Undo Send cancels all!)
+            pendingFromComposer.set(String(cid) + "\0" + parts[0], { rest: parts.slice(1), delayMs, exp: Date.now() + 60000 });
+            try {
+                sender.sendMessage(String(cid), {
+                    content: parts[0],
+                    tts: false,
+                    invalidEmojis: [],
+                    validNonShortcutEmojis: []
+                });
+            } catch (err) {
+                pendingFromComposer.delete(String(cid) + "\0" + parts[0]);
+                api.log("composer split send failed: " + (err && err.message || err));
+            }
+        }, true);
+
+        const pendingFromComposer = new Map();
+
+        // 2) Also handle messages expanded > limit by other plugins (or sent via API)
         api.messages.onSend((msg, ctx) => {
             if (!msg || typeof msg.content !== "string" || ctx.edit) return;
+            const cid = ctx.channelId;
+            const compKey = String(cid) + "\0" + msg.content;
+            const comp = pendingFromComposer.get(compKey);
+            if (comp) {
+                pendingFromComposer.delete(compKey);
+                if (comp.exp >= Date.now()) {
+                    ctx.onSent(() => sendRestSequentially(cid, comp.rest, comp.delayMs));
+                }
+                return;
+            }
             const raw = msg.content;
             if (raw.startsWith("@nosplit ")) {
                 msg.content = raw.slice(9);
@@ -66,34 +167,18 @@ window.Skycord.definePlugin({
             const sender = getSender();
             if (!sender || typeof sender.sendMessage !== "function") return;
 
-            // Send chunk 1 via the current request, and queue remaining chunks cleanly
+            // Send chunk 1 via the current request; ONLY send chunks 2..N inside ctx.onSent (after Undo Send / Guards pass!)
             msg.content = parts[0];
             const rest = parts.slice(1);
-            const cid = ctx.channelId;
             api.toast("Splitting message into " + parts.length + " parts…", "#ffffff");
-
-            rest.forEach((chunk, idx) => {
-                const t = setTimeout(() => {
-                    pendingTimers.delete(t);
-                    try {
-                        sender.sendMessage(String(cid), {
-                            content: chunk,
-                            tts: false,
-                            invalidEmojis: [],
-                            validNonShortcutEmojis: []
-                        });
-                    } catch (e) {
-                        api.log("failed to send chunk " + (idx + 2) + ": " + (e && e.message || e));
-                    }
-                }, delayMs * (idx + 1));
-                pendingTimers.add(t);
-            });
+            ctx.onSent(() => sendRestSequentially(cid, rest, delayMs));
             return msg;
         }, 85);
 
         api.cleanup(() => {
             for (const t of pendingTimers) clearTimeout(t);
             pendingTimers.clear();
+            pendingFromComposer.clear();
         });
     },
 

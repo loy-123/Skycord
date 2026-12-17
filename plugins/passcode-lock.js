@@ -74,10 +74,9 @@ window.Skycord.definePlugin({
         // ---------- styles ----------
         api.addStyle(`
 .pcl-layout{position:fixed;inset:0;z-index:2147483600;display:flex;align-items:center;justify-content:center;overflow:hidden;font-family:var(--ig-font,"gg sans",ui-sans-serif,system-ui,sans-serif)}
-.pcl-bg{position:absolute;border-radius:50%;background:rgba(10,11,15,.78);backdrop-filter:blur(22px) saturate(1.1);-webkit-backdrop-filter:blur(22px) saturate(1.1);transform:scale(0);transform-origin:center center;transition:transform .55s cubic-bezier(.22,1,.36,1);will-change:transform}
-.pcl-layout.pcl-open .pcl-bg{transform:scale(1)}
-.pcl-layout.pcl-full .pcl-bg{inset:0!important;width:100%!important;height:100%!important;border-radius:0!important;transform:none!important;transition:none!important}
-.pcl-card{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:12px;padding:8px;opacity:0;transform:translateY(10px) scale(.98);transition:opacity .4s ease .18s,transform .45s cubic-bezier(.22,1,.36,1) .18s}
+.pcl-bg{position:absolute;inset:0;background:rgba(10,11,15,.82);backdrop-filter:blur(12px) saturate(1.08);-webkit-backdrop-filter:blur(12px) saturate(1.08);opacity:0;transition:opacity .24s ease;will-change:opacity}
+.pcl-layout.pcl-open .pcl-bg{opacity:1}
+.pcl-card{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:12px;padding:8px;opacity:0;transform:translateY(10px) scale(.98);transition:opacity .28s ease .06s,transform .3s cubic-bezier(.22,1,.36,1) .06s}
 .pcl-layout.pcl-open .pcl-card{opacity:1;transform:none}
 .pcl-avatar{width:88px;height:88px;border-radius:50%;background-size:cover;background-position:center;background-color:#1e1f24;box-shadow:0 8px 34px rgba(0,0,0,.5),0 0 0 2px rgba(255,255,255,.06)}
 .pcl-name{margin:2px 0 0;font-size:20px;font-weight:700;color:#fff;letter-spacing:.2px}
@@ -118,7 +117,7 @@ window.Skycord.definePlugin({
         };
         // Log the current account out of Discord (used by the "log out on wrong passcode" option).
         const doLogout = () => {
-            try { const m = api.webpack.findByProps(["logout"], "logout"); if (m && typeof m.logout === "function") { m.logout(); return true; } } catch { }
+            try { const m = api.webpack.findByProps(["logout", "login"], "logout"); if (m && typeof m.logout === "function") { m.logout(); return true; } } catch { }
             return false;
         };
 
@@ -173,21 +172,9 @@ window.Skycord.definePlugin({
             };
             updateTitle();
 
-            // position + size the reveal circle on the trigger button
-            const rect = (button && document.body.contains(button)) ? button.getBoundingClientRect()
-                : { top: innerHeight / 2, left: innerWidth / 2, width: 0, height: 0 };
-            const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
-            const radius = Math.hypot(Math.max(cx, innerWidth - cx), Math.max(cy, innerHeight - cy)) + 4;
-            bg.style.width = bg.style.height = (radius * 2) + "px";
-            bg.style.left = (cx - radius) + "px";
-            bg.style.top = (cy - radius) + "px";
-
             document.body.appendChild(overlay);
-            // kick the entrance on the next frame
-            requestAnimationFrame(() => { try { overlay.classList.add("pcl-open"); } catch { } });
-            // once the circle has covered the screen, drop the rounded clip so nothing peeks through
-            setTimeout(() => { try { overlay && overlay.classList.add("pcl-full"); } catch { } }, 620);
-
+            // kick the entrance on the next frame (lightweight opacity fade on full-viewport backdrop)
+            requestAnimationFrame(() => { try { overlay && overlay.classList.add("pcl-open"); } catch { } });
             setTimeout(() => { try { input.focus(); } catch { } }, 30);
 
             // keep focus inside the overlay so the rest of Discord can't be typed into
@@ -255,9 +242,11 @@ window.Skycord.definePlugin({
                 }
             };
 
+            let checking = false;
             const accept = async (code) => {
                 code = (code != null ? code : input.value) || "";
-                if (code === "" || input.disabled) return;
+                if (code === "" || input.disabled || checking) return;
+                checking = true;
                 try {
                     if (type === "editor") {
                         if (!confirmStage) { newCode = code; input.value = ""; confirmStage = true; updateTitle(); }
@@ -269,6 +258,7 @@ window.Skycord.definePlugin({
                     if (await checkCode(code, d)) finish(true);
                     else fail();
                 } catch (e) { api.log("accept error: " + (e && e.message)); fail(); }
+                finally { checking = false; }
             };
 
             input.addEventListener("input", () => {
@@ -293,7 +283,7 @@ window.Skycord.definePlugin({
         }
 
         function lock(button) {
-            if (isLocked || overlay) return;
+            if (isLocked || overlay || !getData().hash) return;
             try {
                 deafened = false;
                 if (S.get("deafenWhileLocked", false) && !getDeaf()) deafened = toggleDeaf();
@@ -331,10 +321,12 @@ window.Skycord.definePlugin({
         let autolock = null;
         const resetAutolock = () => {
             clearTimeout(autolock);
+            autolock = null;
             const secs = Number(S.get("autolockSeconds", 0));
-            if (!secs) return;
+            if (!secs || !getData().hash) return;
             autolock = setTimeout(() => lock(document.body), secs * 1000);
         };
+        this.__resetAutolock = resetAutolock;
         let lastActivity = 0;
         const activity = () => {
             const now = Date.now();
@@ -395,14 +387,19 @@ window.Skycord.definePlugin({
         // is exactly the "it keeps popping up randomly" problem. Clear any stale flag now.
         const d0 = getData();
         if (d0.locked) setData({ locked: false });
+        let startT1 = 0, startT2 = 0;
         if (d0.hash && S.get("lockOnStartup", false)) {
-            setTimeout(() => {
+            startT1 = setTimeout(() => {
                 lock(document.body);
-                setTimeout(() => { if (!isLocked) lock(document.body); }, 2500);  // retry once if modules weren't ready
+                startT2 = setTimeout(() => { if (!isLocked) lock(document.body); }, 2500);
             }, 500);
         }
 
-        api.cleanup(() => forceReset("plugin stop"));
+        api.cleanup(() => {
+            clearTimeout(startT1); clearTimeout(startT2);
+            this.__lock = null; this.__openEditor = null; this.__hasCode = null; this.__clearCode = null; this.__resetAutolock = null;
+            forceReset("plugin stop");
+        });
         api.log("Passcode Lock started" + (d0.hash ? "" : " (no passcode set yet)"));
         return true;
     },
@@ -437,7 +434,7 @@ window.Skycord.definePlugin({
                 api.settings.get("codeType", "4-digit"), v => api.settings.set("codeType", v))),
             api.ui.row("Lock keybind", api.ui.input(api.settings.get("keybind", "control+l"), v => api.settings.set("keybind", String(v).trim() || "control+l"), "control+l")),
             api.ui.row("Auto-lock after being away for", api.ui.select([["0", "Disabled"], ["60", "1 minute"], ["300", "5 minutes"], ["3600", "1 hour"], ["18000", "5 hours"]],
-                String(api.settings.get("autolockSeconds", 0)), v => api.settings.set("autolockSeconds", Number(v)))),
+                String(api.settings.get("autolockSeconds", 0)), v => { api.settings.set("autolockSeconds", Number(v)); if (self.__resetAutolock) self.__resetAutolock(); })),
             api.ui.row("Lock on startup", api.ui.toggle(api.settings.get("lockOnStartup", false), v => api.settings.set("lockOnStartup", v))),
             api.ui.row("Hide notification content while locked", api.ui.toggle(api.settings.get("hideNotifications", true), v => api.settings.set("hideNotifications", v))),
             api.ui.row("Deafen while locked", api.ui.toggle(api.settings.get("deafenWhileLocked", false), v => api.settings.set("deafenWhileLocked", v))),

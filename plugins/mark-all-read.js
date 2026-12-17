@@ -103,7 +103,9 @@ window.Skycord.definePlugin({
                 if (!id || found.has(String(id))) return false;
                 id = String(id);
                 let unread = !!force;
-                if (!unread) { try { unread = !!rs.hasUnread(id); } catch { } }
+                if (!unread) {
+                    try { unread = !!rs.hasUnread(id) || (typeof rs.getMentionCount === "function" && Number(rs.getMentionCount(id)) > 0); } catch { }
+                }
                 if (!unread) return false;
                 let m = null;
                 try { m = rs.lastMessageId(id); } catch { }
@@ -133,7 +135,7 @@ window.Skycord.definePlugin({
                 for (const id of (rs.getMentionChannelIds ? rs.getMentionChannelIds() : []) || []) {
                     let isDm = false;
                     try { const c = cs && cs.getChannel(id); isDm = !!c && !(c.guild_id || c.guildId); } catch { }
-                    if ((isDm ? dms : servers) && consider(id, false)) return { found, skipped, rs };
+                    if ((isDm ? dms : servers) && consider(id, true)) return { found, skipped, rs };
                 }
             } catch { }
             return { found, skipped, rs };
@@ -187,6 +189,28 @@ window.Skycord.definePlugin({
         }
 
         let busy = false;
+        let runCheckTimer = 0;
+        const getRestApi = () => {
+            if (cache.rest !== undefined) return cache.rest;
+            let r = null;
+            try {
+                r = api.webpack.findBy("mar-rest", ['.set("X-Audit-Log-Reason",'], o => o && typeof o.post === "function" && typeof o.get === "function")
+                    || api.webpack.findByProps(["get", "post", "patch"], "post")
+                    || null;
+            } catch { }
+            cache.rest = r;
+            return r;
+        };
+        const getBulkAckFn = () => {
+            if (cache.bulkAck !== undefined) return cache.bulkAck;
+            let fn = null;
+            try {
+                const m = api.webpack.findByProps(["bulkAck"], "bulkAck");
+                if (m && typeof m.bulkAck === "function") fn = m.bulkAck.bind(m);
+            } catch { }
+            cache.bulkAck = fn;
+            return fn;
+        };
         function run() {
             if (busy) return;
             busy = true;
@@ -201,10 +225,25 @@ window.Skycord.definePlugin({
                 const d = getDispatcher();
                 if (!d) throw new Error("Discord's event dispatcher was not found");
                 const channels = [...found].map(([channelId, messageId]) => ({ channelId, messageId, readStateType: 0 }));
-                d.dispatch({ type: "BULK_ACK", context: "APP", channels });
+                const bulkAckFn = getBulkAckFn();
+                if (bulkAckFn) {
+                    try { bulkAckFn(channels); } catch { d.dispatch({ type: "BULK_ACK", context: "APP", channels }); }
+                } else {
+                    d.dispatch({ type: "BULK_ACK", context: "APP", channels });
+                    // Also sync to Discord's server in batches of 100 so unreads don't reappear on mobile or reload
+                    const rest = getRestApi();
+                    if (rest && typeof rest.post === "function") {
+                        const states = channels.map(c => ({ channel_id: c.channelId, message_id: c.messageId, read_state_type: 0 }));
+                        for (let i = 0; i < states.length; i += 100) {
+                            Promise.resolve(rest.post({ url: "/read-states/ack-bulk", body: { read_states: states.slice(i, i + 100) } })).catch(() => { });
+                        }
+                    }
+                }
                 api.log("click: sent BULK_ACK for " + channels.length + " channel(s)" + (skipped ? ", " + skipped + " skipped (no last message id)" : ""));
                 setVisible(false);   // gone right away; if something is still unread afterwards it comes back by itself
-                setTimeout(() => {
+                clearTimeout(runCheckTimer);
+                runCheckTimer = setTimeout(() => {
+                    runCheckTimer = 0;
                     let left = 0;
                     for (const id of found.keys()) { try { if (rs.hasUnread(id)) left++; } catch { } }
                     lastInfo = "last click: " + channels.length + " sent, " + left + " still unread afterwards";
@@ -238,25 +277,27 @@ window.Skycord.definePlugin({
             }
         }
         let checkTimer = 0;
-        const soon = ms => { if (checkTimer) return; checkTimer = setTimeout(() => { checkTimer = 0; refresh(); }, ms || 350); };
+        const soon = ms => { if (checkTimer) return; checkTimer = setTimeout(() => { checkTimer = 0; refresh(); }, typeof ms === "number" && ms > 0 ? ms : 450); };
+        const onFluxEvt = () => soon(450);
         // Discord events make it instant; a slow poll is the safety net
         const EVENTS = ["MESSAGE_CREATE", "MESSAGE_ACK", "CHANNEL_ACK", "BULK_ACK", "LOAD_MESSAGES_SUCCESS", "GUILD_CREATE", "CONNECTION_OPEN"];
         let subscribed = null, subTries = 0, pollTick = 0;
         function trySubscribe() {
-            if (subscribed || subTries++ > 40) return;
+            if (subscribed || subTries++ > 12) return;
             let d = null;
-            try { d = (api.webpack.findAll(o => isDisp(o, true), 8, 1) || []).find(probe); } catch { }
+            try { d = (api.flux && api.flux.get()) || null; } catch { }
+            if (!d) { try { d = (api.webpack.findAll(o => isDisp(o, true), 8, 1) || []).find(probe); } catch { } }
             if (!d) return;
             subscribed = d;
-            for (const t of EVENTS) { try { d.subscribe(t, soon); } catch { } }
+            for (const t of EVENTS) { try { d.subscribe(t, onFluxEvt); } catch { } }
             api.log("watching " + EVENTS.length + " Discord events for unread changes");
         }
-        const firstCheck = setTimeout(() => { trySubscribe(); refresh(); }, 3000);
+        const firstCheck = setTimeout(() => { trySubscribe(); refresh(); }, 2500);
         const unreadPoll = setInterval(() => {
             if (document.hidden) return;
             trySubscribe();
             if (!subscribed || (pollTick++ % 5 === 0)) refresh();
-        }, 3000);
+        }, 6000);
 
         // ---------- placement: top of the server bar, or a floating button as fallback ----------
         let mode = "";
@@ -282,24 +323,23 @@ window.Skycord.definePlugin({
         let floatOk = false;
         const ft = setTimeout(() => { floatOk = true; try { place(); } catch { } }, 15000);
         let obsTimer = 0;
-        api.dom.observe(() => { try { place(); } catch { } }, { throttle: 300 });   // shared core watcher
-        const poll = setInterval(() => { try { place(); } catch { } }, 3000);
+        api.dom.observe(() => { try { place(); } catch { } }, { throttle: 750 });   // shared core watcher
         place();
 
         api.cleanup(() => {
-            clearInterval(poll);
             clearTimeout(ft);
             clearTimeout(obsTimer);
             clearTimeout(resetTimer);
+            clearTimeout(runCheckTimer);
             clearTimeout(firstCheck);
             clearTimeout(checkTimer);
             clearInterval(unreadPoll);
-            if (subscribed) for (const t of EVENTS) { try { subscribed.unsubscribe(t, soon); } catch { } }
+            if (subscribed) for (const t of EVENTS) { try { subscribed.unsubscribe(t, onFluxEvt); } catch { } }
             btn.remove();
             blxMarkAll = null;
         });
 
-        blxMarkAll = { run, relayout: () => { mode = ""; place(); }, info: () => lastInfo };
+        blxMarkAll = { run, refresh, relayout: () => { mode = ""; place(); }, info: () => lastInfo };
         api.log("Mark All Read v1.1.0 loaded");
     },
 
@@ -308,8 +348,8 @@ window.Skycord.definePlugin({
         const info = h("span", null, blxMarkAll ? blxMarkAll.info() : "plugin is off");
         return [
             row("Status", info),
-            row("Include servers", toggle(api.settings.get("servers", true), v => api.settings.set("servers", v))),
-            row("Include direct messages", toggle(api.settings.get("dms", true), v => api.settings.set("dms", v))),
+            row("Include servers", toggle(api.settings.get("servers", true), v => { api.settings.set("servers", v); if (blxMarkAll) blxMarkAll.refresh(); })),
+            row("Include direct messages", toggle(api.settings.get("dms", true), v => { api.settings.set("dms", v); if (blxMarkAll) blxMarkAll.refresh(); })),
             row("Floating button instead of above the server list", toggle(api.settings.get("floating", false), v => { api.settings.set("floating", v); if (blxMarkAll) blxMarkAll.relayout(); })),
             note("The double-check button at the top of the server bar only shows while something is unread, and disappears as soon as you clear it. Every click is also written to log.txt (show-log.bat).")
         ];

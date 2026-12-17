@@ -9,7 +9,11 @@
    text #e8ecf2 / #aab1bd / #7c8390 / #646b78, accent rgb(157,191,234), pink rgb(242,169,188).
    The font "BC Mono" is JetBrains Mono, loaded by Skycord itself (no download). */
 
-html:not(.platform-overlay), html:not(.platform-overlay) .theme-dark, html:not(.platform-overlay) .theme-darker, html:not(.platform-overlay) .theme-midnight, html:not(.platform-overlay) .visual-refresh, html:not(.platform-overlay).visual-refresh, html:not(.platform-overlay).theme-dark {
+html:not(.platform-overlay):not(.theme-light),
+html:not(.platform-overlay):not(.theme-light).theme-dark,
+html:not(.platform-overlay):not(.theme-light).theme-darker,
+html:not(.platform-overlay):not(.theme-light).theme-midnight,
+html:not(.platform-overlay):not(.theme-light).visual-refresh {
   /* classic variable names */
   --background-primary: #0f0f0f !important;
   --background-secondary: #0c0c0c !important;
@@ -111,16 +115,17 @@ html:not(.platform-overlay), html:not(.platform-overlay) .theme-dark, html:not(.
 }
 
 /* mono text reads a little large at Discord's default sizes */
-body { -webkit-font-smoothing: antialiased; }
-[class*="markup"], [class*="messageContent"] { font-size: 0.94rem; letter-spacing: -0.01em; }
+html:not(.platform-overlay):not(.theme-light) body { -webkit-font-smoothing: antialiased; }
+html:not(.platform-overlay):not(.theme-light) [class*="markup"],
+html:not(.platform-overlay):not(.theme-light) [class*="messageContent"] { font-size: 0.94rem; letter-spacing: -0.01em; }
 
 /* message box: hairline border like the imgui inputs */
-[class*="channelTextArea"] > [class*="scrollableContainer"] { border: 1px solid #202020; }
+html:not(.platform-overlay):not(.theme-light) [class*="channelTextArea"] > [class*="scrollableContainer"] { border: 1px solid #202020 !important; }
 
 /* messages that mention you, in the accent */
-li[id^="chat-messages-"] [class*="mentioned"]::before { background: var(--brand-500, #9dbfea) !important; }
-li[id^="chat-messages-"] [class*="mentioned"] { background: color-mix(in srgb, var(--brand-500, #9dbfea) 7%, transparent) !important; }
+html:not(.platform-overlay):not(.theme-light) li[id^="chat-messages-"] [class*="mentioned"]::before { background: var(--brand-500, #9dbfea) !important; }
+html:not(.platform-overlay):not(.theme-light) li[id^="chat-messages-"] [class*="mentioned"] { background: color-mix(in srgb, var(--brand-500, #9dbfea) 7%, transparent) !important; }
 
 /* scrollbars */
-::-webkit-scrollbar-thumb { background-color: #262626 !important; border-radius: 4px !important; }
-::-webkit-scrollbar-thumb:hover { background-color: #3e3e3e !important; }
+html:not(.platform-overlay):not(.theme-light) ::-webkit-scrollbar-thumb { background-color: #262626 !important; border-radius: 4px !important; }
+html:not(.platform-overlay):not(.theme-light) ::-webkit-scrollbar-thumb:hover { background-color: #3e3e3e !important; }

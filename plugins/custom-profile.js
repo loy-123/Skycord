@@ -459,6 +459,9 @@ window.Skycord.definePlugin({
                 else if (out[me]) {
                     const merged = Object.assign({}, out[me]);
                     if (loc.displayName) merged.displayName = loc.displayName;
+                    if (!merged.handle && loc.handle) merged.handle = loc.handle;
+                    if ((!Array.isArray(merged.badges) || !merged.badges.length) && loc.badges.length) merged.badges = loc.badges;
+                    if (!merged.decoration && loc.decoration) merged.decoration = loc.decoration;
                     if (!merged.nameplate && loc.nameplate) merged.nameplate = loc.nameplate;
                     if (!merged.profileEffect && loc.profileEffect) merged.profileEffect = loc.profileEffect;
                     if (!merged.profileFrame && loc.profileFrame) merged.profileFrame = loc.profileFrame;
@@ -479,6 +482,18 @@ window.Skycord.definePlugin({
                 if (id !== exceptId && p && String(p.handle || "").toLowerCase() === low) return id;
             }
             return null;
+        };
+
+        const activeTimers = new Set();
+        const trackTimeout = (fn, ms) => {
+            const id = setTimeout(() => { activeTimers.delete(id); fn(); }, ms);
+            activeTimers.add(id);
+            return id;
+        };
+        const clearTrackedTimeout = id => {
+            if (!id) return;
+            clearTimeout(id);
+            activeTimers.delete(id);
         };
 
         // ---------- IPC worker bridge (registered via api.on so hot-reloads never leak listeners) ----------
@@ -540,10 +555,10 @@ window.Skycord.definePlugin({
                 }
             } catch { }
             const reqId = "ps_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
-            const timer = setTimeout(() => {
+            const timer = trackTimeout(() => {
                 if (bcpSavePending.has(reqId)) { bcpSavePending.delete(reqId); resolve({ ok: false, status: 0, error: "Server timeout — quit Discord completely (tray) & reopen to update loader.js" }); }
             }, 6000);
-            bcpSavePending.set(reqId, res => { clearTimeout(timer); resolve(res); });
+            bcpSavePending.set(reqId, res => { clearTrackedTimeout(timer); resolve(res); });
             console.log("[skycord] cmd:bc:profile-save:" + JSON.stringify({
                 reqId, userId: uid, handle: cleanHandle, discordTag: selfTag, badges: cleanBadges,
                 decoration, nameplate, profileEffect, profileFrame, themeColors
@@ -553,10 +568,10 @@ window.Skycord.definePlugin({
         const checkRemoteHandle = handle => new Promise(resolve => {
             const uid = myId() || "";
             const reqId = "hc_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
-            const timer = setTimeout(() => {
+            const timer = trackTimeout(() => {
                 if (bcpCheckPending.has(reqId)) { bcpCheckPending.delete(reqId); resolve({ ok: false, available: !findLocalOwner(handle, uid) }); }
             }, 4000);
-            bcpCheckPending.set(reqId, res => { clearTimeout(timer); resolve(res); });
+            bcpCheckPending.set(reqId, res => { clearTrackedTimeout(timer); resolve(res); });
             console.log("[skycord] cmd:bc:handle-check:" + JSON.stringify({ reqId, handle, userId: uid }));
         });
 
@@ -627,22 +642,31 @@ window.Skycord.definePlugin({
         ].join(", ");
         const ROW_SEL = '[class*="profileBadges"], [class*="userBadges"], [class*="badgeList"], [aria-label*="User Badges" i], [aria-label*="Badges" i], [aria-label*="Odznaki" i]';
 
+        const profOwnerCache = new WeakMap();
         const profileOwnerId = prof => {
+            const cached = profOwnerCache.get(prof);
+            if (cached) return cached;
             let uid = ownerId(prof);
-            if (uid) return uid;
-            const probe = prof.querySelectorAll('[class*="userTagUsername_"], [class*="nickname_"], [class*="displayName_"], [class*="userText_"], [class*="tags_"], [class*="body_"], [class*="header_"], [class*="avatar_"]');
-            for (let i = 0; i < probe.length && i < 8; i++) {
-                uid = ownerId(probe[i]);
-                if (uid) return uid;
+            if (!uid) {
+                const probe = prof.querySelectorAll('[class*="userTagUsername_"], [class*="nickname_"], [class*="displayName_"], [class*="userText_"], [class*="tags_"], [class*="body_"], [class*="header_"], [class*="avatar_"]');
+                for (let i = 0; i < probe.length && i < 8; i++) {
+                    uid = ownerId(probe[i]);
+                    if (uid) break;
+                }
             }
-            const img = prof.querySelector('img[src*="/avatars/"], img[src*="/banners/"]');
-            const m = img && /\/(?:avatars|banners)\/(\d{17,20})\//.exec(img.src || "");
-            if (m && SNOW.test(m[1])) return m[1];
-            if (prof.matches && prof.matches('[class*="accountProfilePopout"], [class*="accountProfileCard"], [class*="profileCustomization"]')) return myId();
-            return null;
+            if (!uid) {
+                const img = prof.querySelector('img[src*="/avatars/"], img[src*="/banners/"]');
+                const m = img && /\/(?:avatars|banners)\/(\d{17,20})\//.exec(img.src || "");
+                if (m && SNOW.test(m[1])) uid = m[1];
+            }
+            if (!uid && prof.matches && prof.matches('[class*="accountProfilePopout"], [class*="accountProfileCard"], [class*="profileCustomization"]')) {
+                uid = myId();
+            }
+            if (uid) profOwnerCache.set(prof, uid);
+            return uid || null;
         };
 
-        const isValidBadgeRow = el => el && el.tagName !== "BUTTON" && !el.closest("button") && (el.offsetParent !== null || el.children.length > 0);
+        const isValidBadgeRow = el => el && el.tagName !== "BUTTON" && !el.closest("button") && !el.hidden && el.style.display !== "none" && (el.children.length > 0 || el.isConnected);
         const findNativeBadgeRow = prof => {
             for (const cand of prof.querySelectorAll(ROW_SEL)) {
                 if (isValidBadgeRow(cand)) return cand;
@@ -1435,6 +1459,8 @@ window.Skycord.definePlugin({
         const overrodeGlobal = new WeakSet();
         const touchedUsers = new Set();
         const touchedProfs = new Set();
+        const touchedUserIds = new Set();
+        const touchedProfIds = new Set();
         let decoUserPatched = false;
         let profStorePatched = false;
 
@@ -1472,9 +1498,10 @@ window.Skycord.definePlugin({
         const syncUserDeco = (user, profiles, enabled) => {
             if (!user || !user.id) return false;
             const uid = String(user.id);
+            const p = enabled !== null ? profiles[uid] : null;
+            const wasTouched = origUserMap.has(user) || touchedUserIds.has(uid);
+            if (!p && !wasTouched) return false;
             const orig = ensureOrig(user);
-            touchedUsers.add(user);
-            const p = profiles[uid];
             let changed = false;
 
             // Username (client-sided claimed @handle)
@@ -1526,13 +1553,26 @@ window.Skycord.definePlugin({
                 }
             }
 
+            if (p && (p.handle || p.displayName || d || np || pf)) {
+                touchedUsers.add(user);
+                touchedUserIds.add(uid);
+            } else {
+                touchedUsers.delete(user);
+                touchedUserIds.delete(uid);
+            }
+
             return changed;
         };
 
         const syncProfileCosmetics = (profObj, uid, profiles, enabled) => {
             if (!profObj || typeof profObj !== "object" || !uid) return false;
+            const uidStr = String(uid);
+            const p = enabled ? profiles[uidStr] : null;
+            const wasTouched = origProfMap.has(profObj) || touchedProfIds.has(uidStr);
+            if (!p && !wasTouched) return false;
             if (!origProfMap.has(profObj)) {
                 origProfMap.set(profObj, {
+                    uid: uidStr,
                     profileEffect: profObj.profileEffect === undefined ? undefined : profObj.profileEffect,
                     profileEffectId: profObj.profileEffectId === undefined ? undefined : profObj.profileEffectId,
                     profileFrame: profObj.profileFrame === undefined ? undefined : profObj.profileFrame,
@@ -1540,9 +1580,7 @@ window.Skycord.definePlugin({
                     premiumType: profObj.premiumType
                 });
             }
-            touchedProfs.add(profObj);
             const orig = origProfMap.get(profObj);
-            const p = enabled ? profiles[String(uid)] : null;
             let changed = false;
 
             // Profile Effect
@@ -1581,6 +1619,14 @@ window.Skycord.definePlugin({
             const wantPrem = tc ? 2 : orig.premiumType;
             if (profObj.premiumType !== wantPrem) {
                 if (setUserProp(profObj, "premiumType", wantPrem)) changed = true;
+            }
+
+            if (pe || pf || tc) {
+                touchedProfs.add(profObj);
+                touchedProfIds.add(uidStr);
+            } else {
+                touchedProfs.delete(profObj);
+                touchedProfIds.delete(uidStr);
             }
 
             return changed;
@@ -1636,8 +1682,12 @@ window.Skycord.definePlugin({
                             const res = orig.apply(this, a);
                             const uid = (res && res.userId) || (typeof a[0] === "string" ? a[0] : (typeof a[1] === "string" ? a[1] : null));
                             if (res && uid) {
-                                const on = api.settings.get("unlockDecorations", true) !== false;
-                                syncProfileCosmetics(res, uid, getAllProfiles(), on);
+                                const uidStr = String(uid);
+                                const profs = getAllProfiles();
+                                if (profs[uidStr] || touchedProfIds.has(uidStr)) {
+                                    const on = api.settings.get("unlockDecorations", true) !== false;
+                                    syncProfileCosmetics(res, uidStr, profs, on);
+                                }
                             }
                             return res;
                         });
@@ -1653,8 +1703,12 @@ window.Skycord.definePlugin({
                         api.patch(US, fnName, orig => function (...a) {
                             const res = orig.apply(this, a);
                             if (res && res.id) {
-                                const on = api.settings.get("unlockDecorations", true) !== false;
-                                syncUserDeco(res, getAllProfiles(), on);
+                                const uidStr = String(res.id);
+                                const profs = getAllProfiles();
+                                if (profs[uidStr] || touchedUserIds.has(uidStr)) {
+                                    const on = api.settings.get("unlockDecorations", true) !== false;
+                                    syncUserDeco(res, profs, on);
+                                }
                             }
                             return res;
                         });
@@ -1664,23 +1718,25 @@ window.Skycord.definePlugin({
             let changed = false;
             let profChanged = false;
             try {
-                const users = US.getUsers && US.getUsers();
-                if (users && typeof users === "object") {
-                    for (const u of Object.values(users)) {
-                        if (syncUserDeco(u, profiles, enabled)) changed = true;
-                        if (UPS && UPS.getUserProfile && u && u.id) {
-                            try { if (syncProfileCosmetics(UPS.getUserProfile(u.id), u.id, profiles, !!enabled)) profChanged = true; } catch { }
-                        }
+                const targetIds = new Set([...Object.keys(profiles), ...touchedUserIds, ...touchedProfIds]);
+                const cur = US.getCurrentUser && US.getCurrentUser();
+                if (cur && cur.id) targetIds.add(String(cur.id));
+                for (const uid of targetIds) {
+                    const u = US.getUser && US.getUser(uid);
+                    if (u && syncUserDeco(u, profiles, enabled)) changed = true;
+                    if (UPS && UPS.getUserProfile) {
+                        try { if (syncProfileCosmetics(UPS.getUserProfile(uid), uid, profiles, !!enabled)) profChanged = true; } catch { }
                     }
                 }
-                const cur = US.getCurrentUser && US.getCurrentUser();
                 if (cur && syncUserDeco(cur, profiles, enabled)) changed = true;
             } catch { }
-            for (const u of touchedUsers) {
+            for (const u of [...touchedUsers]) {
                 if (syncUserDeco(u, profiles, enabled)) changed = true;
             }
-            for (const pr of touchedProfs) {
-                if (pr && pr.userId && syncProfileCosmetics(pr, pr.userId, profiles, !!enabled)) profChanged = true;
+            for (const pr of [...touchedProfs]) {
+                const meta = origProfMap.get(pr);
+                const pUid = (pr && pr.userId) || (meta && meta.uid);
+                if (pr && pUid && syncProfileCosmetics(pr, pUid, profiles, !!enabled)) profChanged = true;
             }
             if (changed && typeof US.emitChange === "function") {
                 try { US.emitChange(); } catch { }
@@ -1887,13 +1943,16 @@ window.Skycord.definePlugin({
             // Shared catalog state across collectible tabs
             let cat = loadCachedCatalog();
             let pruneSaveTimer = 0;
+            let autoExtractedOnce = false;
             const schedulePruneSave = () => {
                 if (pruneSaveTimer) return;
-                pruneSaveTimer = setTimeout(() => {
+                pruneSaveTimer = trackTimeout(() => {
                     pruneSaveTimer = 0;
                     saveCachedCatalog(cat);
                 }, 800);
             };
+            let errBurstCount = 0;
+            let errBurstStart = 0;
             const buildFilterBrowser = opts => {
                 let q = "";
                 let activeCat = "All";
@@ -1917,9 +1976,35 @@ window.Skycord.definePlugin({
                     render();
                 });
 
+                // Lightweight O(1) active-tile highlight toggle (avoids rebuilding 1000+ DOM tiles on every click)
+                const syncSelection = () => {
+                    updatePreview();
+                    const activeKey = typeof opts.getActiveKey === "function" ? opts.getActiveKey() : null;
+                    if (activeKey === undefined) return;
+                    for (const prevOn of grid.querySelectorAll(".on")) {
+                        if (prevOn.dataset.bcpKey !== activeKey) {
+                            prevOn.classList.remove("on");
+                            if (typeof prevOn.__bcpDeactivate === "function") prevOn.__bcpDeactivate();
+                        }
+                    }
+                    if (activeKey) {
+                        for (const el of grid.children) {
+                            if (el.dataset && el.dataset.bcpKey === activeKey) {
+                                el.classList.add("on");
+                                if (typeof el.__bcpActivate === "function") el.__bcpActivate();
+                                break;
+                            }
+                        }
+                    }
+                };
+
                 const makeOnBroken = (item, seq) => btn => {
                     if (btn && btn.isConnected) btn.remove();
-                    if (typeof opts.onPrune === "function") {
+                    const now = Date.now();
+                    if (now - errBurstStart > 5000) { errBurstStart = now; errBurstCount = 0; }
+                    errBurstCount++;
+                    // Never wipe valid cached collectibles during offline states or CDN 429 bursts
+                    if (navigator.onLine !== false && errBurstCount <= 8 && typeof opts.onPrune === "function") {
                         const removed = opts.onPrune(item);
                         if (removed) {
                             schedulePruneSave();
@@ -1985,7 +2070,7 @@ window.Skycord.definePlugin({
                     const BATCH = 100;
                     liveVisible = filtered.length;
                     const firstSlice = filtered.slice(0, BATCH);
-                    grid.replaceChildren(...firstSlice.map(item => opts.renderTile(item, render, makeOnBroken(item, seq))));
+                    grid.replaceChildren(...firstSlice.map(item => opts.renderTile(item, syncSelection, makeOnBroken(item, seq))));
                     let idx = firstSlice.length;
                     metaCount.textContent = idx < filtered.length
                         ? `Loading all ${idx} / ${liveVisible}...`
@@ -1997,7 +2082,7 @@ window.Skycord.definePlugin({
                             if (seq !== renderSeq || !grid.isConnected) return;
                             const end = Math.min(idx + BATCH, filtered.length);
                             const frag = document.createDocumentFragment();
-                            for (let i = idx; i < end; i++) frag.append(opts.renderTile(filtered[i], render, makeOnBroken(filtered[i], seq)));
+                            for (let i = idx; i < end; i++) frag.append(opts.renderTile(filtered[i], syncSelection, makeOnBroken(filtered[i], seq)));
                             grid.append(frag);
                             idx = end;
                             const totalNow = opts.getList().length;
@@ -2010,8 +2095,13 @@ window.Skycord.definePlugin({
                     }
                 };
 
-                search.addEventListener("input", () => { q = search.value; render(); });
-                removeBtn.addEventListener("click", () => { opts.onRemove(); render(); });
+                let searchDeb = 0;
+                search.addEventListener("input", () => {
+                    q = search.value;
+                    clearTrackedTimeout(searchDeb);
+                    searchDeb = trackTimeout(() => { searchDeb = 0; render(); }, 120);
+                });
+                removeBtn.addEventListener("click", () => { opts.onRemove(); syncSelection(); });
                 refreshBtn.addEventListener("click", async () => {
                     refreshBtn.disabled = true;
                     refreshBtn.textContent = "Extracting...";
@@ -2036,7 +2126,7 @@ window.Skycord.definePlugin({
                     metaRow,
                     grid
                 );
-                return { pane, render };
+                return { pane, render, pauseMedia: () => { for (const v of grid.querySelectorAll("video")) { try { v.pause(); } catch { } v.remove(); } } };
             };
 
             // ---- Section 2: Avatar Decorations (type 0) ----
@@ -2045,15 +2135,18 @@ window.Skycord.definePlugin({
                 emptyText: 'Click "Extract All from Discord" above to load ALL Avatar Decorations free.',
                 gridClass: "bcp-deco-grid",
                 getList: () => cat.decorations || [],
+                getActiveKey: () => (draftDeco && draftDeco.asset) || "",
                 onRemove: () => { draftDeco = null; },
                 onPrune: d => {
                     const before = (cat.decorations || []).length;
                     cat.decorations = (cat.decorations || []).filter(x => x.asset !== d.asset);
                     return cat.decorations.length !== before;
                 },
-                renderTile: (d, rerender, onBroken) => {
-                    const active = !!(draftDeco && draftDeco.asset === d.asset);
+                renderTile: (d, syncSel, onBroken) => {
+                    const isAct = () => !!(draftDeco && draftDeco.asset === d.asset);
+                    const active = isAct();
                     const btn = h("button", { type: "button", class: "bcp-deco-tile" + (active ? " on" : ""), title: `${d.name} (${d.category}${d.isOrb ? " · Orbs" : ""})` });
+                    btn.dataset.bcpKey = d.asset;
                     const av = document.createElement("img");
                     av.className = "bcp-deco-tile-av";
                     av.src = curAvatarUrl;
@@ -2064,18 +2157,20 @@ window.Skycord.definePlugin({
                     fg.src = decoUrl(d.asset, active);
                     fg.alt = d.name;
                     fg.onerror = () => onBroken(btn);
+                    btn.__bcpActivate = () => { fg.src = decoUrl(d.asset, true); };
+                    btn.__bcpDeactivate = () => { fg.src = decoUrl(d.asset, false); };
                     btn.append(av, fg);
                     btn.addEventListener("mouseenter", () => {
                         fg.src = decoUrl(d.asset, true);
-                        hoverNote.textContent = `${d.name} (${d.category}${d.isOrb ? " · Orbs" : ""}) · ${active ? "Equipped" : "Free · Click to equip"}`;
+                        hoverNote.textContent = `${d.name} (${d.category}${d.isOrb ? " · Orbs" : ""}) · ${isAct() ? "Equipped" : "Free · Click to equip"}`;
                     });
                     btn.addEventListener("mouseleave", () => {
-                        if (!(draftDeco && draftDeco.asset === d.asset)) fg.src = decoUrl(d.asset, false);
+                        if (!isAct()) fg.src = decoUrl(d.asset, false);
                         hoverNote.textContent = "Hover any item to preview; click Save & Apply to sync.";
                     });
                     btn.addEventListener("click", () => {
-                        draftDeco = active ? null : { asset: d.asset, skuId: d.skuId || "0", name: d.name || "" };
-                        rerender();
+                        draftDeco = isAct() ? null : { asset: d.asset, skuId: d.skuId || "0", name: d.name || "" };
+                        syncSel();
                     });
                     return btn;
                 }
@@ -2087,15 +2182,19 @@ window.Skycord.definePlugin({
                 emptyText: 'Click "Extract All from Discord" to load ALL Profile Effects free.',
                 gridClass: "bcp-fx-grid",
                 getList: () => cat.effects || [],
+                getActiveKey: () => (draftEff && String(draftEff.skuId)) || "",
                 onRemove: () => { draftEff = null; },
                 onPrune: ef => {
                     const before = (cat.effects || []).length;
                     cat.effects = (cat.effects || []).filter(x => String(x.skuId) !== String(ef.skuId));
                     return cat.effects.length !== before;
                 },
-                renderTile: (ef, rerender, onBroken) => {
-                    const active = !!(draftEff && String(draftEff.skuId) === String(ef.skuId));
+                renderTile: (ef, syncSel, onBroken) => {
+                    const key = String(ef.skuId);
+                    const isAct = () => !!(draftEff && String(draftEff.skuId) === key);
+                    const active = isAct();
                     const btn = h("button", { type: "button", class: "bcp-fx-tile" + (active ? " on" : ""), title: `${ef.name} (${ef.category}${ef.isOrb ? " · Orbs" : ""})` });
+                    btn.dataset.bcpKey = key;
                     const img = document.createElement("img");
                     img.className = "bcp-fx-img";
                     img.loading = "lazy";
@@ -2107,19 +2206,21 @@ window.Skycord.definePlugin({
                         if (!triedAlt && ef.thumbnail && img.src !== ef.thumbnail) { triedAlt = true; img.src = ef.thumbnail; return; }
                         onBroken(btn);
                     };
+                    btn.__bcpActivate = () => { img.src = ef.thumbnail; };
+                    btn.__bcpDeactivate = () => { img.src = staticSrc; };
                     const lbl = h("div", { class: "bcp-fx-lbl" }, ef.name);
                     btn.append(img, lbl);
                     btn.addEventListener("mouseenter", () => {
                         img.src = ef.thumbnail;
-                        hoverNote.textContent = `${ef.name} (${ef.category}${ef.isOrb ? " · Orbs" : ""}) · ${active ? "Equipped" : "Free · Click to equip"}`;
+                        hoverNote.textContent = `${ef.name} (${ef.category}${ef.isOrb ? " · Orbs" : ""}) · ${isAct() ? "Equipped" : "Free · Click to equip"}`;
                     });
                     btn.addEventListener("mouseleave", () => {
-                        if (!(draftEff && String(draftEff.skuId) === String(ef.skuId))) img.src = staticSrc;
+                        if (!isAct()) img.src = staticSrc;
                         hoverNote.textContent = "Hover any item to preview; click Save & Apply to sync.";
                     });
                     btn.addEventListener("click", () => {
-                        draftEff = active ? null : { skuId: String(ef.skuId), id: String(ef.id || ef.skuId), name: ef.name || "" };
-                        rerender();
+                        draftEff = isAct() ? null : { skuId: key, id: String(ef.id || ef.skuId), name: ef.name || "" };
+                        syncSel();
                     });
                     return btn;
                 }
@@ -2131,14 +2232,16 @@ window.Skycord.definePlugin({
                 emptyText: 'Click "Extract All from Discord" to load ALL Discord Nameplates free.',
                 gridClass: "bcp-np-grid",
                 getList: () => cat.nameplates || [],
+                getActiveKey: () => (draftNp && draftNp.asset) || "",
                 onRemove: () => { draftNp = null; },
                 onPrune: np => {
                     const before = (cat.nameplates || []).length;
                     cat.nameplates = (cat.nameplates || []).filter(x => x.asset !== np.asset);
                     return cat.nameplates.length !== before;
                 },
-                renderTile: (np, rerender, onBroken) => {
-                    const active = !!(draftNp && draftNp.asset === np.asset);
+                renderTile: (np, syncSel, onBroken) => {
+                    const isAct = () => !!(draftNp && draftNp.asset === np.asset);
+                    const active = isAct();
                     const tint = PALETTE_COLOR[np.palette] || "#2b2d31";
                     const btn = h("button", {
                         type: "button",
@@ -2146,6 +2249,7 @@ window.Skycord.definePlugin({
                         title: `${np.name} (${np.category}${np.isOrb ? " · Orbs" : ""})`,
                         style: `background:linear-gradient(95deg,rgba(20,22,28,.9),${tint}55)`
                     });
+                    btn.dataset.bcpKey = np.asset;
                     const bgImg = document.createElement("img");
                     bgImg.className = "bcp-np-bg";
                     bgImg.loading = "lazy";
@@ -2159,6 +2263,8 @@ window.Skycord.definePlugin({
                         onBroken(btn);
                     };
                     let vid = null;
+                    const stopVid = () => { if (vid) { try { vid.pause(); } catch { } vid.remove(); vid = null; } };
+                    btn.__bcpDeactivate = stopVid;
                     const av = document.createElement("img");
                     av.className = "bcp-np-av";
                     av.src = curAvatarUrl;
@@ -2166,7 +2272,7 @@ window.Skycord.definePlugin({
                     const lbl = h("span", { class: "bcp-np-name" }, np.name);
                     btn.append(bgImg, av, lbl);
                     btn.addEventListener("mouseenter", () => {
-                        hoverNote.textContent = `${np.name} (${np.category}${np.isOrb ? " · Orbs" : ""}) · ${active ? "Equipped" : "Free · Click to equip"}`;
+                        hoverNote.textContent = `${np.name} (${np.category}${np.isOrb ? " · Orbs" : ""}) · ${isAct() ? "Equipped" : "Free · Click to equip"}`;
                         const vSrc = np.videoUrl || npWebmUrl(np.asset);
                         if (!vid && vSrc) {
                             vid = document.createElement("video");
@@ -2176,17 +2282,18 @@ window.Skycord.definePlugin({
                             vid.loop = true;
                             vid.muted = true;
                             vid.playsInline = true;
-                            vid.onerror = () => { if (vid) { vid.remove(); vid = null; } };
+                            vid.onerror = stopVid;
                             btn.prepend(vid);
                         }
                     });
                     btn.addEventListener("mouseleave", () => {
-                        if (vid && !(draftNp && draftNp.asset === np.asset)) { vid.remove(); vid = null; }
+                        if (!isAct()) stopVid();
                         hoverNote.textContent = "Hover any item to preview; click Save & Apply to sync.";
                     });
                     btn.addEventListener("click", () => {
-                        draftNp = active ? null : { asset: np.asset, skuId: np.skuId || "0", palette: np.palette || "none", label: np.name || "" };
-                        rerender();
+                        draftNp = isAct() ? null : { asset: np.asset, skuId: np.skuId || "0", palette: np.palette || "none", label: np.name || "" };
+                        if (!isAct()) stopVid();
+                        syncSel();
                     });
                     return btn;
                 }
@@ -2199,6 +2306,7 @@ window.Skycord.definePlugin({
                 emptyText: 'Click "Extract All from Discord" to load ALL Profile Frames free.',
                 gridClass: "bcp-fx-grid",
                 getList: () => cat.frames || [],
+                getActiveKey: () => (draftFrame && frameKeyOf(draftFrame)) || "",
                 onRemove: () => { draftFrame = null; },
                 onPrune: fr => {
                     const before = (cat.frames || []).length;
@@ -2206,10 +2314,12 @@ window.Skycord.definePlugin({
                     cat.frames = (cat.frames || []).filter(x => frameKeyOf(x) !== k);
                     return cat.frames.length !== before;
                 },
-                renderTile: (fr, rerender, onBroken) => {
+                renderTile: (fr, syncSel, onBroken) => {
                     const frKey = frameKeyOf(fr);
-                    const active = !!(draftFrame && frameKeyOf(draftFrame) === frKey && frKey);
+                    const isAct = () => !!(draftFrame && frameKeyOf(draftFrame) === frKey && frKey);
+                    const active = isAct();
                     const btn = h("button", { type: "button", class: "bcp-fx-tile" + (active ? " on" : ""), title: `${fr.name} (${fr.category}${fr.isOrb ? " · Orbs" : ""})` });
+                    btn.dataset.bcpKey = frKey;
 
                     // Stack all frame layers so full border (top + sides + bottom) previews cleanly
                     const staticLayers = (Array.isArray(fr.layerUrls) && fr.layerUrls.length)
@@ -2244,14 +2354,16 @@ window.Skycord.definePlugin({
                         }
                     }
 
+                    btn.__bcpActivate = () => { for (const { img, aUrl } of layerImgs) if (img.isConnected && aUrl) img.src = aUrl; };
+                    btn.__bcpDeactivate = () => { for (const { img, sUrl } of layerImgs) if (img.isConnected && sUrl) img.src = sUrl; };
                     const lbl = h("div", { class: "bcp-fx-lbl" }, fr.name);
                     btn.append(lbl);
                     btn.addEventListener("mouseenter", () => {
                         for (const { img, aUrl } of layerImgs) if (img.isConnected && aUrl) img.src = aUrl;
-                        hoverNote.textContent = `${fr.name} (${fr.category}${fr.isOrb ? " · Orbs" : ""}) · ${active ? "Equipped" : "Free · Click to equip"}`;
+                        hoverNote.textContent = `${fr.name} (${fr.category}${fr.isOrb ? " · Orbs" : ""}) · ${isAct() ? "Equipped" : "Free · Click to equip"}`;
                     });
                     btn.addEventListener("mouseleave", () => {
-                        if (!(draftFrame && frameKeyOf(draftFrame) === frKey)) {
+                        if (!isAct()) {
                             for (const { img, sUrl } of layerImgs) if (img.isConnected && sUrl) img.src = sUrl;
                         }
                         hoverNote.textContent = "Hover any item to preview; click Save & Apply to sync.";
@@ -2259,8 +2371,8 @@ window.Skycord.definePlugin({
                     btn.addEventListener("click", () => {
                         const sku = String(fr.skuId || "0");
                         const safeAsset = fr.asset || (sku && sku !== "0" ? ("frame_" + sku) : "");
-                        draftFrame = active ? null : { asset: safeAsset, skuId: sku, name: fr.name || "" };
-                        rerender();
+                        draftFrame = isAct() ? null : { asset: safeAsset, skuId: sku, name: fr.name || "" };
+                        syncSel();
                     });
                     return btn;
                 }
@@ -2427,6 +2539,7 @@ window.Skycord.definePlugin({
             syncTabCounts();
 
             const switchTab = tab => {
+                if (activeTab === "np" && tab !== "np") npUi.pauseMedia();
                 activeTab = tab;
                 const pairs = [
                     ["badges", tabBadges, badgePane, renderSections],
@@ -2442,9 +2555,13 @@ window.Skycord.definePlugin({
                     pane.style.display = on ? "" : "none";
                     if (on) fn();
                 }
-                if (tab === "decos" || tab === "fx" || tab === "np" || tab === "frames") {
-                    const needFetch = !(cat.decorations.length && cat.effects.length && cat.nameplates.length && cat.frames.length);
-                    if (needFetch) {
+                if (!autoExtractedOnce && (tab === "decos" || tab === "fx" || tab === "np" || tab === "frames")) {
+                    const tabEmpty = (tab === "decos" && !cat.decorations.length)
+                        || (tab === "fx" && !cat.effects.length)
+                        || (tab === "np" && !cat.nameplates.length)
+                        || (tab === "frames" && !cat.frames.length);
+                    if (tabEmpty) {
+                        autoExtractedOnce = true;
                         extractDiscordCollectibles(true, (msg, partial) => {
                             if (partial) { cat = partial; syncTabCounts(); }
                             setStatus(msg, "");
@@ -2517,10 +2634,11 @@ window.Skycord.definePlugin({
                                 draftTheme ? { themeColors: draftTheme } : {})
                         });
                         window.dispatchEvent(new CustomEvent("skycord-ranks"));
+                    } else {
+                        applyAllDecorations();
+                        scan();
                     }
                     setStatus("Applied locally. Redeploy server/ranks-worker.js in Cloudflare so all Skycord users see everything!", "");
-                    applyAllDecorations();
-                    scan();
                 } else {
                     applyAllDecorations();
                     scan();
@@ -2700,6 +2818,7 @@ window.Skycord.definePlugin({
             if (hostForm.parentElement.querySelector(".bcp-af-card")) return;
 
             const card = document.createElement("div");
+            card.id = "bcp-af-card";
             card.className = "bcp-af-card";
             card.innerHTML = `
                 <div class="bcp-af-head">
@@ -2795,7 +2914,7 @@ window.Skycord.definePlugin({
                 boundNativeInputs.add(nativeIn);
                 let lastAuto = "";
                 api.on(nativeIn, "input", () => {
-                    const curIn = afWrap.querySelector(".bcp-af-card input") || inEl;
+                    const curIn = document.getElementById("bcp-af-card")?.querySelector("input") || inEl;
                     const clean = nativeIn.value.trim().replace(/^@+/, "");
                     if (!clean) {
                         if (curIn.value === lastAuto) { curIn.value = ""; setSt("", ""); }
@@ -2884,23 +3003,24 @@ window.Skycord.definePlugin({
                 if (hasAnyCustomName || hadChatNameEdits) {
                     hadChatNameEdits = hasAnyCustomName;
                     for (const el of document.querySelectorAll('[id^="chat-messages-"] [class*="username_"]')) {
-                        if (el.__bcpV === profileVer && !hadChatNameEdits) continue;
-                        if (el.__bcpV === profileVer) continue;
+                        if (el.__bcpV === profileVer && (!el.__bcpWant || el.textContent === el.__bcpWant)) continue;
                         el.__bcpV = profileVer;
                         const aid = hasAnyCustomName ? msgAuthorId(el) : null;
                         const p = aid && profiles[aid];
                         const want = effectiveDisplay(aid, p);
+                        el.__bcpWant = want || null;
                         if (want) setSafeText(el, want);
                         else restoreSafeText(el);
                     }
                     for (const row of document.querySelectorAll('[class*="privateChannels_"] [class*="channel_"]')) {
-                        if (row.__bcpV === profileVer) continue;
-                        row.__bcpV = profileVer;
                         const nameEl = row.querySelector('[class*="name_"] [class*="overflow_"], [class*="name_"]');
                         if (!nameEl) continue;
+                        if (row.__bcpV === profileVer && (!row.__bcpWant || nameEl.textContent === row.__bcpWant)) continue;
+                        row.__bcpV = profileVer;
                         const uid = hasAnyCustomName ? ownerId(row) : null;
                         const p = uid && profiles[uid];
                         const want = effectiveDisplay(uid, p);
+                        row.__bcpWant = want || null;
                         if (want) setSafeText(nameEl, want);
                         else restoreSafeText(nameEl);
                     }
@@ -2938,6 +3058,10 @@ window.Skycord.definePlugin({
 
         api.cleanup(() => {
             if (edMountTimer) { clearTimeout(edMountTimer); edMountTimer = 0; }
+            for (const tid of activeTimers) clearTimeout(tid);
+            activeTimers.clear();
+            bcpSavePending.clear();
+            bcpCheckPending.clear();
             refreshCustomProfile = null;
             bcpCreateEditor = null;
             applyAllDecorations(true);

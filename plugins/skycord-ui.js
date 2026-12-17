@@ -140,10 +140,10 @@ window.Skycord.definePlugin({
                 color: var(--header-primary, #f0f0f0) !important;
             }
 
-            /* ===== 3. Theme-Synced DM Command Grid (Zero text clipping, zero gap below header) ===== */
+            /* ===== 3. Theme-Synced DM Command Grid (Zero text clipping; preserves native DM virtualizer when DM Folders is OFF) ===== */
             ${cardNav ? `
-            /* Force ul to hug Direct Messages header tightly (fixes 85px gap from dm-folders/virtualizer min-height) */
-            nav[class*="privateChannels_"] ul[class*="content_"] {
+            /* Only apply grid + virtualizer-spacer hiding when DM Folders manages the list (prevents breaking native DM scroll!) */
+            nav[class*="privateChannels_"] ul[class*="content_"].bdf-managed-ul {
                 display: grid !important;
                 grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
                 align-content: start !important;
@@ -153,7 +153,7 @@ window.Skycord.definePlugin({
                 min-height: 0 !important;
                 box-sizing: border-box !important;
             }
-            nav[class*="privateChannels_"] ul[class*="content_"] > * {
+            nav[class*="privateChannels_"] ul[class*="content_"].bdf-managed-ul > * {
                 grid-column: 1 / -1 !important;
                 margin: 0 !important;
                 padding: 0 !important;
@@ -162,20 +162,20 @@ window.Skycord.definePlugin({
                 min-width: 0 !important;
                 box-sizing: border-box !important;
             }
-            nav[class*="privateChannels_"] ul[class*="content_"] > div:empty,
-            nav[class*="privateChannels_"] ul[class*="content_"] > div[style*="height"]:empty,
-            nav[class*="privateChannels_"] ul[class*="content_"] > span[class*="hiddenVisually_"] {
+            nav[class*="privateChannels_"] ul[class*="content_"].bdf-managed-ul > div:empty,
+            nav[class*="privateChannels_"] ul[class*="content_"].bdf-managed-ul > div[style*="height"]:empty,
+            nav[class*="privateChannels_"] ul[class*="content_"].bdf-managed-ul > span[class*="hiddenVisually_"] {
                 display: none !important;
             }
             /* Row 1 & Row 2 full-width feature bars: Friends & Message Requests (never truncate!) */
-            nav[class*="privateChannels_"] ul[class*="content_"] > div[class*="friendsButtonContainer_"],
-            nav[class*="privateChannels_"] ul[class*="content_"] > li[class*="channel_"]:has(a[href="/message-requests"]) {
+            nav[class*="privateChannels_"] ul[class*="content_"].bdf-managed-ul > div[class*="friendsButtonContainer_"],
+            nav[class*="privateChannels_"] ul[class*="content_"].bdf-managed-ul > li[class*="channel_"]:has(a[href="/message-requests"]) {
                 grid-column: 1 / -1 !important;
             }
             /* Row 3: Nitro Home, Shop & Quests 3-up micro launcher strip */
-            nav[class*="privateChannels_"] ul[class*="content_"] > div:has(> li a[href="/store"]),
-            nav[class*="privateChannels_"] ul[class*="content_"] > li[class*="channel_"]:has(a[href="/shop"]),
-            nav[class*="privateChannels_"] ul[class*="content_"] > div[class*="wrapper_"]:has(> li a[href="/quest-home"]) {
+            nav[class*="privateChannels_"] ul[class*="content_"].bdf-managed-ul > div:has(> li a[href="/store"]),
+            nav[class*="privateChannels_"] ul[class*="content_"].bdf-managed-ul > li[class*="channel_"]:has(a[href="/shop"]),
+            nav[class*="privateChannels_"] ul[class*="content_"].bdf-managed-ul > div[class*="wrapper_"]:has(> li a[href="/quest-home"]) {
                 grid-column: span 2 !important;
             }
             nav[class*="privateChannels_"] ul[class*="content_"] li[class*="channel_"]:not([class*="dm_"]) {
@@ -334,14 +334,13 @@ window.Skycord.definePlugin({
             }
             ` : ""}
 
-            /* Strip distracting NEW badges & promo art */
+            /* Strip distracting NEW badges & promo art (preserves Bot/App/Rank badges in DM list!) */
             nav[class*="privateChannels_"] [class*="tabHoverGradient_"],
             nav[class*="privateChannels_"] [class*="marketingButtonBackgroundNew_"],
             nav[class*="privateChannels_"] [class*="questHomeHeroBackgroundImage_"],
             nav[class*="privateChannels_"] [class*="newBadge_"],
             nav[class*="privateChannels_"] [class*="textBadge_"],
-            nav[class*="privateChannels_"] [class*="premiumTrialBadge_"],
-            nav[class*="privateChannels_"] [class*="badge_"]:not([class*="numberBadge_"]) {
+            nav[class*="privateChannels_"] [class*="premiumTrialBadge_"] {
                 display: none !important;
             }
             ${hidePromo ? `
@@ -450,11 +449,22 @@ window.Skycord.definePlugin({
             section[class*="panels_"] > div[class*="container_"]:first-child {
                 border-top: none !important;
             }
-            /* Flush edge-to-edge Spotify header inside unified dock (zero double-box, identical during 240Hz anim) */
-            section[class*="panels_"] .bsp-card,
-            .bsp-anim-wrap > .bsp-card {
+            /* Flush edge-to-edge Spotify header inside unified dock (respects collapsed & compact modes) */
+            section[class*="panels_"] .bsp-card:not(.bsp-collapsed):not(.compact),
+            .bsp-anim-wrap > .bsp-card:not(.bsp-collapsed):not(.compact) {
                 margin: 0 !important;
                 padding: 16px 12px 9px !important;
+                border-radius: 0 !important;
+                background: transparent !important;
+                border: none !important;
+                box-shadow: none !important;
+            }
+            section[class*="panels_"] .bsp-card.bsp-collapsed,
+            section[class*="panels_"] .bsp-card.compact,
+            .bsp-anim-wrap > .bsp-card.bsp-collapsed,
+            .bsp-anim-wrap > .bsp-card.compact {
+                margin: 0 !important;
+                padding: 12px 10px 7px !important;
                 border-radius: 0 !important;
                 background: transparent !important;
                 border: none !important;
@@ -497,11 +507,12 @@ window.Skycord.definePlugin({
                 background: rgba(255, 255, 255, 0.16) !important;
                 opacity: 1 !important;
             }
-            /* Crisp profile bar: ringed avatar + breathing room + recessed control pod */
+            /* Crisp profile bar: ringed avatar + breathing room + recessed control pod (fits 4th Fake Voice button) */
             section[class*="panels_"] [class*="accountPopoutButtonWrapper_"] {
                 flex: 1 1 auto !important;
                 min-width: 0 !important;
-                padding: 3px 6px 3px 4px !important;
+                overflow: hidden !important;
+                padding: 2px 4px 2px 3px !important;
                 border-radius: 9px !important;
                 transition: background-color .12s ease !important;
             }
@@ -512,7 +523,7 @@ window.Skycord.definePlugin({
                 background: var(--background-base-lowest, #080808) !important;
                 box-shadow: inset 0 0 0 1px var(--border-subtle, #222222) !important;
                 border-radius: 10px !important;
-                padding: 2px 3px !important;
+                padding: 2px !important;
                 gap: 0 !important;
                 flex-shrink: 0 !important;
             }
@@ -659,25 +670,25 @@ window.Skycord.definePlugin({
                 display: none !important;
             }` : ""}
 
-            /* ===== 6. Reworked Right User Profile Aside, Popouts & Server Members ===== */
+            /* ===== 6. Reworked Right User Profile Aside, Popouts & Server Members (preserves Nitro & Custom Profile themes!) ===== */
             aside[class*="aside_"],
             aside[class*="membersWrap_"],
-            [class*="userPanelOuter_"],
-            [class*="profilePanel_"] {
+            [class*="userPanelOuter_"]:not([class*="profileColors_"]):not([style*="--profile-"]),
+            [class*="profilePanel_"]:not([class*="profileColors_"]):not([style*="--profile-"]) {
                 background: var(--sky-side) !important;
                 border-left: 1px solid var(--sky-rim) !important;
             }
-            aside[class*="aside_"] > [class*="outer_"],
-            [class*="userProfileOuter_"],
-            [class*="userPopoutOuter_"] {
+            aside[class*="aside_"] > [class*="outer_"]:not([class*="profileColors_"]):not([style*="--profile-"]),
+            [class*="userProfileOuter_"]:not([class*="profileColors_"]):not([style*="--profile-"]),
+            [class*="userPopoutOuter_"]:not([class*="profileColors_"]):not([style*="--profile-"]) {
                 background: var(--sky-side) !important;
                 border: 1px solid var(--border-subtle, #1f1f1f) !important;
                 border-radius: 13px !important;
                 box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035) !important;
                 overflow: hidden !important;
             }
-            aside[class*="aside_"] [class*="inner_"],
-            [class*="userProfileOuter_"] [class*="inner_"] {
+            aside[class*="aside_"] > [class*="outer_"]:not([class*="profileColors_"]):not([style*="--profile-"]) [class*="inner_"],
+            [class*="userProfileOuter_"]:not([class*="profileColors_"]):not([style*="--profile-"]) [class*="inner_"] {
                 background: transparent !important;
             }
             aside[class*="aside_"] [class*="header_"] [class*="banner_"],
@@ -838,7 +849,6 @@ window.Skycord.definePlugin({
                 background: var(--sky-stage) !important;
             }
             div[role="menu"],
-            [class*="popout_"],
             [class*="root_"][class*="modal_"],
             [class*="quickswitcher_"] {
                 background: var(--background-floating, #141414) !important;

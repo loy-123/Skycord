@@ -18,16 +18,29 @@ window.Skycord.definePlugin({
             { title: "BRB", text: "brb, back in a few minutes" }
         ]);
 
-        const editor = () => document.querySelector('[role="textbox"][data-slate-editor="true"]');
+        const editor = () =>
+            document.querySelector('[class*="channelTextArea_"] [role="textbox"][data-slate-editor="true"]')
+            || document.querySelector('[class*="channelTextArea"] [role="textbox"][data-slate-editor="true"]')
+            || document.querySelector('[role="textbox"][data-slate-editor="true"]');
         const insert = text => {
             const box = editor();
             if (!box) { api.toast("Open a chat first", "#e8c478", 2000); return; }
             box.focus();
+            const before = box.textContent || "";
             try {
                 const dt = new DataTransfer();
                 dt.setData("text/plain", text);
                 box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
-            } catch (e) { api.log("insert failed: " + (e && e.message || e)); }
+            } catch { }
+            if ((box.textContent || "") === before && text) {
+                try {
+                    box.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: text, bubbles: true, cancelable: true }));
+                } catch { }
+            }
+            if ((box.textContent || "") === before && text) {
+                try { document.execCommand("insertText", false, text); }
+                catch (e) { api.log("insert failed: " + (e && e.message || e)); }
+            }
         };
 
         let menu = null;
@@ -58,9 +71,13 @@ window.Skycord.definePlugin({
         };
 
         api.on(window, "keydown", e => {
-            if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === "q") { e.preventDefault(); e.stopPropagation(); menu ? close() : open(); return; }
-            if (menu && /^[1-9]$/.test(e.key)) { const m = list()[Number(e.key) - 1]; if (m) { e.preventDefault(); close(); insert(m.text || ""); } }
-            if (menu && e.key === "Escape") { e.preventDefault(); close(); }
+            if (!e.repeat && e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === "q") { e.preventDefault(); e.stopPropagation(); menu ? close() : open(); return; }
+            if (!menu) return;
+            if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); return; }
+            if (!e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && /^[1-9]$/.test(e.key)) {
+                const m = list()[Number(e.key) - 1];
+                if (m) { e.preventDefault(); e.stopPropagation(); close(); insert(m.text || ""); }
+            }
         }, true);
         api.cleanup(close);
     },

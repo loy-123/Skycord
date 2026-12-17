@@ -24,16 +24,29 @@ window.Skycord.definePlugin({
             if (el.tagName === "IMG") return el.src;
             const bg = getComputedStyle(el).backgroundImage; const m = /url\("?([^")]+)"?\)/.exec(bg); return m ? m[1] : "";
         };
-        const show = (src, label, x, y) => {
+        const upscaleUrl = src => {
+            try {
+                const u = new URL(src);
+                u.searchParams.set("size", "160");
+                return u.toString();
+            } catch {
+                return /([?&])size=\d+/.test(src) ? src.replace(/([?&])size=\d+/, "$1size=160") : (src + (src.includes("?") ? "&size=160" : "?size=160"));
+            }
+        };
+        const show = (src, label, rect) => {
             if (!src) return;
-            img.src = src.replace(/(\?|&)size=\d+/, "$1size=160").replace(/\.webp/, ".webp");
+            img.src = upscaleUrl(src);
             name.textContent = label || "";
             name.style.display = label ? "block" : "none";
             pop.style.display = "flex";
             const w = 150, hgt = label ? 170 : 150;
+            const x = rect.left + rect.width / 2;
             pop.style.left = Math.min(innerWidth - w - 8, Math.max(8, x - w / 2)) + "px";
-            pop.style.top = Math.max(8, y - hgt - 14) + "px";
+            const aboveTop = rect.top - hgt - 14;
+            pop.style.top = (aboveTop >= 8 ? aboveTop : Math.min(innerHeight - hgt - 8, rect.bottom + 10)) + "px";
         };
+        const hide = () => { pop.style.display = "none"; };
+        const PICKER_SEL = '#skycord-panel, [class*="emojiPicker"], [class*="stickerPicker"], [class*="drawerSizingWrapper"], [class*="expressionPicker"], [class*="contentWrapper_"]';
         api.on(document, "mouseover", e => {
             const t = e.target;
             if (!t || !t.closest) return;
@@ -41,13 +54,15 @@ window.Skycord.definePlugin({
             const sticker = t.closest('img[class*="sticker"], [class*="sticker"] img');
             const reaction = t.closest('[class*="reaction"] img');
             const el = em || sticker || reaction;
-            if (!el || el.closest("#skycord-panel")) return;
+            if (!el || el.closest(PICKER_SEL)) return;
             const r = el.getBoundingClientRect();
-            if (r.width > 72) { pop.style.display = "none"; return; } // already big
+            if (r.width > 72) { hide(); return; } // already big
             const label = el.getAttribute("alt") || el.getAttribute("aria-label") || "";
-            show(srcOf(el), label.replace(/^:|:$/g, ""), r.left + r.width / 2, r.top);
+            show(srcOf(el), label.replace(/^:|:$/g, ""), r);
         }, true);
-        api.on(document, "mouseout", e => { if (!e.relatedTarget || !e.relatedTarget.closest || !e.relatedTarget.closest('[class*="emoji"],[class*="sticker"],[class*="reaction"]')) pop.style.display = "none"; }, true);
+        api.on(document, "mouseout", e => { if (!e.relatedTarget || !e.relatedTarget.closest || !e.relatedTarget.closest('[class*="emoji"],[class*="sticker"],[class*="reaction"]')) hide(); }, true);
+        api.on(document, "scroll", hide, true);
+        api.on(window, "blur", hide);
     },
 
     options(api) {

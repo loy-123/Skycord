@@ -14,14 +14,18 @@ window.Skycord.definePlugin({
         const color = () => api.settings.get("color", "#9dbfea");
         const strong = () => api.settings.get("strong", true);
         const build = () => `
+            li[id^="chat-messages-"] [class*="mentioned"],
             li[id^="chat-messages-"][class*="mentioned"]{
                 background: color-mix(in srgb, ${color()} ${strong() ? 11 : 7}%, transparent) !important;
                 box-shadow: inset 3px 0 0 ${color()} !important;
             }
+            li[id^="chat-messages-"] [class*="mentioned"]::before,
             li[id^="chat-messages-"][class*="mentioned"]::before{ background: ${color()} !important; }
-            ${strong() ? `li[id^="chat-messages-"][class*="mentioned"]:hover{ background: color-mix(in srgb, ${color()} 16%, transparent) !important; }` : ""}`;
+            ${strong() ? `li[id^="chat-messages-"] [class*="mentioned"]:hover,
+            li[id^="chat-messages-"][class*="mentioned"]:hover{ background: color-mix(in srgb, ${color()} 16%, transparent) !important; }` : ""}`;
         let style = api.addStyle(build());
         this.__refresh = () => { style.textContent = build(); };
+        api.cleanup(() => { this.__refresh = null; });
     },
 
     options(api) {

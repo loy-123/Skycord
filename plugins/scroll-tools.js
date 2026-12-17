@@ -11,7 +11,20 @@ window.Skycord.definePlugin({
 
     start(api) {
         const { h } = api.ui;
-        const scroller = () => document.querySelector('[class*="messagesWrapper"] [class*="scroller"], [data-list-id="chat-messages"]');
+        const scroller = () => {
+            const list = document.querySelector('[data-list-id="chat-messages"]');
+            if (list) {
+                let p = list.parentElement;
+                while (p && p !== document.body) {
+                    const ov = getComputedStyle(p).overflowY;
+                    if ((ov === "auto" || ov === "scroll" || ov === "overlay") && p.scrollHeight > p.clientHeight + 2) return p;
+                    p = p.parentElement;
+                }
+                const wrap = list.closest('[class*="scroller_"], [class*="scrollerBase_"]');
+                if (wrap) return wrap;
+            }
+            return document.querySelector('main [class*="messagesWrapper"] [class*="scroller_"], [class*="messagesWrapper"] [class*="scroller_"]');
+        };
         const NS = "http://www.w3.org/2000/svg";
         const svg = document.createElementNS(NS, "svg");
         svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("width", "18"); svg.setAttribute("height", "18");
@@ -27,22 +40,27 @@ window.Skycord.definePlugin({
         api.cleanup(() => btn.remove());
 
         btn.addEventListener("click", () => {
+            const jumpBarBtn = document.querySelector('[class*="jumpToPresentBar_"] button, [class*="jumpToPresentBar_"] [role="button"]');
+            if (jumpBarBtn) { try { jumpBarBtn.click(); } catch { } }
             const sc = scroller(); if (!sc) return;
             sc.scrollTo({ top: sc.scrollHeight, behavior: "smooth" });
         });
         const update = () => {
+            if (document.hidden) return;
             const sc = scroller();
             if (!sc) { btn.style.display = "none"; return; }
             const atBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 200;
-            btn.style.display = atBottom ? "none" : "flex";
+            const hasJumpBar = !!document.querySelector('[class*="jumpToPresentBar_"]');
+            btn.style.display = (!atBottom || hasJumpBar) ? "flex" : "none";
         };
         api.on(document, "scroll", update, true);
         api.dom.observe(update, { throttle: 300 });
 
         api.on(window, "keydown", e => {
-            if (e.altKey && (e.key === "Home" || e.key === "ArrowUp" && e.ctrlKey)) {
+            if (e.repeat) return;
+            if (e.altKey && (e.key === "Home" || (e.key === "ArrowUp" && e.ctrlKey))) {
                 const sc = scroller(); if (!sc) return;
-                e.preventDefault();
+                e.preventDefault(); e.stopPropagation();
                 sc.scrollTo({ top: 0, behavior: "smooth" });
                 api.toast("Scrolling to the start… (keep waiting as older messages load)", "#4e5058", 2500);
             }

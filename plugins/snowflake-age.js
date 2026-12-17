@@ -36,69 +36,118 @@ window.Skycord.definePlugin({
         };
 
         api.addStyle(
-            ".bc-sfa{border-bottom:1px dotted var(--ig-accent,#9dbfea);cursor:help}" +
-            ".bc-sfa-tag{margin-left:4px;padding:0 5px;border-radius:5px;font-size:11px;font-weight:600;" +
-            "color:var(--ig-accent,#9dbfea);background:color-mix(in srgb,var(--ig-accent,#9dbfea) 15%,transparent);white-space:nowrap}");
+            '[data-bc-sfa]::after{content:"  ·  ID " attr(data-bc-sfa);margin-left:4px;padding:0 5px;border-radius:5px;font-size:11px;font-weight:600;' +
+            'color:var(--ig-accent,#9dbfea);background:color-mix(in srgb,var(--ig-accent,#9dbfea) 15%,transparent);white-space:nowrap;pointer-events:none}' +
+            '#sc-sfa-tip{position:fixed;z-index:100050;display:none;pointer-events:none;padding:6px 10px;border-radius:8px;' +
+            'background:rgba(12,13,18,.94);border:1px solid rgba(255,255,255,.14);box-shadow:0 8px 24px rgba(0,0,0,.55);' +
+            'color:#e8ecf2;font:600 11.5px ui-monospace,"Cascadia Mono",Consolas,monospace;white-space:nowrap}');
+
+        const tip = document.createElement("div");
+        tip.id = "sc-sfa-tip";
+        document.body.append(tip);
 
         const CONTENT = '[id^="message-content-"]';
+        const SNOW_G = /\b\d{17,20}\b/g;
 
-        const decorate = el => {
-            const showTag = api.settings.get("inlineTag", true);
-            // walk the text nodes of this message and wrap any standalone snowflake
-            const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
-                acceptNode: n => {
-                    const p = n.parentNode;
-                    const inSfa = p && p.classList && p.classList.contains("bc-sfa");
-                    return (!inSfa && SNOW.test(n.nodeValue)) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
-                }
-            });
-            const targets = [];
-            let n; while ((n = walker.nextNode())) targets.push(n);
-
-            for (const node of targets) {
-                const text = node.nodeValue;
-                const re = /\b\d{17,20}\b/g;
-                let last = 0, m, any = false;
-                const frag = document.createDocumentFragment();
-                while ((m = re.exec(text))) {
-                    const d = toDate(m[0]);
-                    if (!d) continue;
-                    any = true;
-                    if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
-                    const span = document.createElement("span");
-                    span.className = "bc-sfa";
-                    span.textContent = m[0];
-                    span.title = "Created " + fmt(d) + "  ·  " + ago(d);
-                    frag.appendChild(span);
-                    if (showTag) {
-                        const tag = document.createElement("span");
-                        tag.className = "bc-sfa-tag";
-                        tag.textContent = ago(d);
-                        tag.title = "Created " + fmt(d);
-                        frag.appendChild(tag);
-                    }
-                    last = m.index + m[0].length;
-                }
-                if (!any) continue;
-                if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
-                try { node.parentNode.replaceChild(frag, node); } catch { }
+        const clearAll = () => {
+            for (const el of document.querySelectorAll("[data-bc-sfa], [data-bc-sfa-txt]")) {
+                el.removeAttribute("data-bc-sfa");
+                delete el.__bcSfaTxt;
             }
         };
 
+        // React-safe: NEVER replace or split React Text nodes (avoids removeChild crashes).
+        // Instead attach a CSS ::after badge on the message content element when inlineTag is on,
+        // and show a hover tooltip for any snowflake under the pointer.
         const scan = () => {
+            if (document.hidden) return;
+            const showTag = api.settings.get("inlineTag", true);
+            if (!showTag) {
+                for (const el of document.querySelectorAll("[data-bc-sfa]")) el.removeAttribute("data-bc-sfa");
+                return;
+            }
             for (const el of document.querySelectorAll(CONTENT)) {
-                if (el.querySelector(".bc-sfa")) continue;          // already decorated (re-renders drop the spans)
-                if (!SNOW.test(el.textContent || "")) continue;     // no ID in this message
-                decorate(el);
+                const txt = el.textContent || "";
+                if (el.__bcSfaTxt === txt) continue;
+                el.__bcSfaTxt = txt;
+                if (!SNOW.test(txt)) { el.removeAttribute("data-bc-sfa"); continue; }
+                // Skip IDs that only appear inside code blocks or links
+                let firstDate = null;
+                const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+                let n;
+                while ((n = walker.nextNode())) {
+                    const p = n.parentElement;
+                    if (p && p.closest("a, code, pre, input, textarea")) continue;
+                    SNOW_G.lastIndex = 0;
+                    let m;
+                    while ((m = SNOW_G.exec(n.nodeValue || ""))) {
+                        const d = toDate(m[0]);
+                        if (d) { firstDate = d; break; }
+                    }
+                    if (firstDate) break;
+                }
+                if (firstDate) el.setAttribute("data-bc-sfa", ago(firstDate));
+                else el.removeAttribute("data-bc-sfa");
             }
         };
-        api.dom.observe(scan, { throttle: 350 });
+
+        const tokenAtPoint = (x, y) => {
+            let node = null, offset = 0;
+            try {
+                if (document.caretPositionFromPoint) {
+                    const pos = document.caretPositionFromPoint(x, y);
+                    if (pos) { node = pos.offsetNode; offset = pos.offset; }
+                } else if (document.caretRangeFromPoint) {
+                    const range = document.caretRangeFromPoint(x, y);
+                    if (range) { node = range.startContainer; offset = range.startOffset; }
+                }
+            } catch { return null; }
+            if (!node || node.nodeType !== 3) return null;
+            const p = node.parentElement;
+            if (!p || !p.closest(CONTENT) || p.closest("a, code, pre, input, textarea")) return null;
+            const s = node.nodeValue || "";
+            if (offset < 0 || offset > s.length) return null;
+            let l = offset, r = offset;
+            while (l > 0 && /\d/.test(s[l - 1])) l--;
+            while (r < s.length && /\d/.test(s[r])) r++;
+            const tok = s.slice(l, r);
+            if (tok.length < 17 || tok.length > 20) return null;
+            if (l > 0 && /\w/.test(s[l - 1])) return null;
+            if (r < s.length && /\w/.test(s[r])) return null;
+            const d = toDate(tok);
+            return d ? { id: tok, date: d } : null;
+        };
+
+        let lastMoveAt = 0;
+        api.on(document, "mousemove", e => {
+            const now = performance.now();
+            if (now - lastMoveAt < 45) return;
+            lastMoveAt = now;
+            const t = e.target;
+            if (!t || !t.closest || !t.closest(CONTENT)) {
+                if (tip.style.display !== "none") tip.style.display = "none";
+                return;
+            }
+            const hit = tokenAtPoint(e.clientX, e.clientY);
+            if (!hit) {
+                if (tip.style.display !== "none") tip.style.display = "none";
+                return;
+            }
+            tip.textContent = "ID " + hit.id + " · Created " + fmt(hit.date) + " (" + ago(hit.date) + ")";
+            tip.style.display = "block";
+            const w = tip.offsetWidth || 260;
+            tip.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, e.clientX + 12)) + "px";
+            tip.style.top = Math.max(8, e.clientY - 34) + "px";
+        }, { passive: true });
+        api.on(document, "scroll", () => { tip.style.display = "none"; }, true);
+
+        this.__rescan = () => { clearAll(); scan(); };
+        api.dom.observe(scan, { throttle: 500 });
 
         api.cleanup(() => {
-            for (const t of document.querySelectorAll(".bc-sfa-tag")) { try { t.remove(); } catch { } }
-            for (const s of document.querySelectorAll(".bc-sfa")) {
-                try { s.replaceWith(document.createTextNode(s.textContent)); } catch { }
-            }
+            tip.remove();
+            clearAll();
+            this.__rescan = null;
         });
 
         api.log("Snowflake Age started");
@@ -106,9 +155,9 @@ window.Skycord.definePlugin({
 
     options(api) {
         return [
-            api.ui.row("Show an inline age tag after each ID",
-                api.ui.toggle(api.settings.get("inlineTag", true), v => api.settings.set("inlineTag", v))),
-            api.ui.note("Finds raw 17–20 digit Discord IDs in messages and shows when that account/object was created (hover the underlined ID for the full date). It's just arithmetic on the ID — the same creation time Discord shows itself — with no network calls and nothing hidden revealed.")
+            api.ui.row("Show an inline age tag on messages containing an ID",
+                api.ui.toggle(api.settings.get("inlineTag", true), v => { api.settings.set("inlineTag", v); if (this.__rescan) this.__rescan(); })),
+            api.ui.note("Hover any raw 17–20 digit Discord ID in chat to see its exact creation date & age. Pure local math, React-safe, zero network calls.")
         ];
     }
 });

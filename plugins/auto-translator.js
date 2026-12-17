@@ -85,22 +85,22 @@ window.Skycord.definePlugin({
         ];
 
         const SLANG_PHRASES = [
-            { re: /\bno\s+cap\b/gi, sub: "genuinely", langs: ["en", "auto"] },
-            { re: /\bon\s+god\b/gi, sub: "I swear", langs: ["en", "auto"] },
-            { re: /\bfor\s+real\b/gi, sub: "truly", langs: ["en", "auto"] },
-            { re: /\block\s+in\b/gi, sub: "focus seriously", langs: ["en", "auto"] },
-            { re: /\blocked\s+in\b/gi, sub: "deeply focused", langs: ["en", "auto"] },
-            { re: /\bmy\s+bad\b/gi, sub: "my mistake", langs: ["en", "auto"] },
-            { re: /\bon\s+my\s+way\b/gi, sub: "coming right now", langs: ["en", "auto"] },
-            { re: /\bright\s+now\b/gi, sub: "currently", langs: ["en", "auto"] },
-            { re: /\bbez\s+kitu\b/gi, sub: "naprawdę", langs: ["pl", "auto"] },
-            { re: /\bw\s+og[oó]le\b/gi, sub: "w ogóle", langs: ["pl", "auto"] },
-            { re: /\bco\s+nie\b/gi, sub: "prawda", langs: ["pl", "auto"] },
-            { re: /\bje\s+sais\s+pas\b/gi, sub: "je ne sais pas", langs: ["fr", "auto"] },
-            { re: /\bj['’]?en\s+peux\s+plus\b/gi, sub: "j'en peux plus", langs: ["fr", "auto"] },
-            { re: /\bне\s+пон\b/gi, sub: "не понятно", langs: ["ru", "auto"] },
-            { re: /\bпо\s+факту\b/gi, sub: "на самом деле", langs: ["ru", "auto"] },
-            { re: /\bno\s+manches\b/gi, sub: "en serio", langs: ["es", "auto"] }
+            { re: /\bno\s+cap\b/gi, sub: "genuinely", langs: ["en"] },
+            { re: /\bon\s+god\b/gi, sub: "I swear", langs: ["en"] },
+            { re: /\bfor\s+real\b/gi, sub: "truly", langs: ["en"] },
+            { re: /\block\s+in\b/gi, sub: "focus seriously", langs: ["en"] },
+            { re: /\blocked\s+in\b/gi, sub: "deeply focused", langs: ["en"] },
+            { re: /\bmy\s+bad\b/gi, sub: "my mistake", langs: ["en"] },
+            { re: /\bon\s+my\s+way\b/gi, sub: "coming right now", langs: ["en"] },
+            { re: /\bright\s+now\b/gi, sub: "currently", langs: ["en"] },
+            { re: /\bbez\s+kitu\b/gi, sub: "naprawdę", langs: ["pl"] },
+            { re: /\bw\s+og[oó]le\b/gi, sub: "w ogóle", langs: ["pl"] },
+            { re: /\bco\s+nie\b/gi, sub: "prawda", langs: ["pl"] },
+            { re: /\bje\s+sais\s+pas\b/gi, sub: "je ne sais pas", langs: ["fr"] },
+            { re: /\bj['’]?en\s+peux\s+plus\b/gi, sub: "j'en peux plus", langs: ["fr"] },
+            { re: /\bне\s+пон\b/gi, sub: "не понятно", langs: ["ru"] },
+            { re: /\bпо\s+факту\b/gi, sub: "на самом деле", langs: ["ru"] },
+            { re: /\bno\s+manches\b/gi, sub: "en serio", langs: ["es"] }
         ];
 
         const SLANG_WORDS = {
@@ -233,6 +233,7 @@ window.Skycord.definePlugin({
         let reqSeq = 0;
         const pending = new Map();
         let bridgeAlive = null;
+        let lastBridgeFailAt = 0;
         let warnedRestart = false;
         let chatBtn = null;
         let chatDot = null;
@@ -290,9 +291,14 @@ window.Skycord.definePlugin({
             try {
                 const US = api.stores && api.stores.get && api.stores.get("UserStore");
                 const me = US && US.getCurrentUser && US.getCurrentUser();
-                if (me && me.id) cachedMyId = String(me.id);
+                if (me && me.id) { cachedMyId = String(me.id); return cachedMyId; }
             } catch { }
-            return cachedMyId;
+            try {
+                const AS = api.stores && api.stores.get && api.stores.get("AuthenticationStore");
+                const id = AS && AS.getId && AS.getId();
+                if (id) { cachedMyId = String(id); return cachedMyId; }
+            } catch { }
+            return "";
         }
 
         function parseCustomSlang() {
@@ -318,14 +324,16 @@ window.Skycord.definePlugin({
             return "en";
         }
 
+        const RE_CONS_5 = /[bcdfghjklmnpqrstvwxz]{5,}/i;
+        const RE_CONS_6 = /[bcdfghjklmnpqrstvwxz]{6,}/i;
         function looksUnrecognizedOrTypo(word, langHint) {
             if (!word || word.length <= 1) return false;
             if (/\p{L}/u.test(word) && /\d/.test(word)) return true;
             if (/[_.\/\\@#$%^&*=+|~]/.test(word)) return true;
             if (/(\p{L})\1{2,}/iu.test(word)) return true;
             if (/^[a-z]+[A-Z][a-z]+[A-Z]/.test(word)) return true;
-            const maxCons = (langHint === "pl" || langHint === "cs" || langHint === "sk" || langHint === "hr") ? 6 : 5;
-            return new RegExp(`[bcdfghjklmnpqrstvwxz]{${maxCons},}`, "i").test(word);
+            const useSix = (langHint === "pl" || langHint === "cs" || langHint === "sk" || langHint === "hr");
+            return (useSix ? RE_CONS_6 : RE_CONS_5).test(word);
         }
 
         function expandSlangAndMask(text, opts) {
@@ -350,8 +358,9 @@ window.Skycord.definePlugin({
             }
 
             if (expandSlang) {
+                const srcBase = baseLang(sourceLang);
                 for (const item of SLANG_PHRASES) {
-                    if (item.langs.includes(sourceLang) || (sourceLang === "auto" && item.langs.includes(langHint)) || item.langs.includes("auto")) {
+                    if ((sourceLang !== "auto" && item.langs.includes(srcBase)) || (sourceLang === "auto" && item.langs.includes(langHint))) {
                         work = work.replace(item.re, m =>
                             /^[A-ZĄĆĘŁŃÓŚŹŻА-ЯЁ]/.test(m)
                                 ? item.sub.charAt(0).toUpperCase() + item.sub.slice(1)
@@ -479,13 +488,30 @@ window.Skycord.definePlugin({
             return { ok: false };
         }
 
+        const RE_FOREIGN_DIACRITICS = /[ąćęłńóśźżàâçéèêëîïôùûüÿñáíóúäöüßа-яё\u3040-\u30ff\uac00-\ud7af\u4e00-\u9fff]/i;
+        const RE_NON_EN_WORDS = /\b(?:nie|tak|jest|siema|elo|spoko|kurwa|czemu|gdzie|kiedy|teraz|bardzo|bonjour|salut|merci|oui|pourquoi|avec|dans|hola|gracias|porque|bueno|hallo|danke|nicht|aber|bitte)\b/i;
+        const RE_EN_WORDS = /\b(?:the|and|for|that|this|with|you|are|have|not|but|from|they|what|your|just|like|can|will|was|it's|don't|i'm|cant|dont|lol|lmao|bro|yeah|nah|okay|hey|hello|thanks|please|good|really|going|know|think|want|make|time|when|where|why|how|who|been|were|would|could|should|about|there|their|here|some|more|very|much|too|out|get|got|did|does|doing|still|never|always|right|now|only|even|back|well|look|need|feel|say|said|tell|told)\b/gi;
+        const RE_PL_WORDS = /\b(?:nie|tak|jest|się|sie|ale|jak|coś|cos|teraz|bardzo|tylko|jeszcze|już|juz|może|moze|wiem|masz|mam|cześć|czesc|siema|elo|spoko|dzieki|dzięki)\b/i;
+        const RE_FR_WORDS = /\b(?:je|tu|il|elle|nous|vous|ils|est|sont|pas|que|qui|dans|pour|avec|mais|tout|plus|oui|non|merci|salut|bonjour|mdr|ptdr|tkt)\b/i;
+        const RE_ES_WORDS = /\b(?:que|para|con|por|como|pero|todo|esto|esta|hola|gracias|bueno|bien|muy|porque|donde|cuando)\b/i;
+        const RE_DE_WORDS = /\b(?:und|der|die|das|ich|nicht|ist|mit|auf|für|aber|auch|noch|wie|was|hallo|danke|nein|bitte)\b/i;
+
         function looksAlreadyTargetLang(text, tl) {
             const target = baseLang(tl);
             if (!text || !target) return false;
-            if (target === "pl" && /[ąćęłńóśźż]/i.test(text) && !/[а-яё\u3040-\u30ff\uac00-\ud7af]/i.test(text)) return true;
-            if (target === "ru" && /[а-яё]/i.test(text) && !/[a-z]/i.test(text)) return true;
-            if (target === "ja" && /[\u3040-\u30ff]/.test(text) && !/[a-zа-яё]/i.test(text)) return true;
-            if (target === "ko" && /[\uac00-\ud7af]/.test(text) && !/[a-zа-яё]/i.test(text)) return true;
+            if (target === "pl") return (/[ąćęłńóśźż]/i.test(text) || RE_PL_WORDS.test(text)) && !/[а-яё\u3040-\u30ff\uac00-\ud7af]/i.test(text);
+            if (target === "ru") return /[а-яё]/i.test(text) && !/[a-z]/i.test(text);
+            if (target === "ja") return /[\u3040-\u30ff]/.test(text) && !/[a-zа-яё]/i.test(text);
+            if (target === "ko") return /[\uac00-\ud7af]/.test(text) && !/[a-zа-яё]/i.test(text);
+            if (target === "en") {
+                if (RE_FOREIGN_DIACRITICS.test(text) || RE_NON_EN_WORDS.test(text)) return false;
+                const hits = text.match(RE_EN_WORDS);
+                const wordCount = text.trim().split(/\s+/).length;
+                return !!(hits && (hits.length >= 2 || (wordCount <= 4 && hits.length >= 1)));
+            }
+            if (target === "fr") return (/[àâçéèêëîïôùûüœ]/i.test(text) || RE_FR_WORDS.test(text)) && !/[ąćęłńóśźżа-яё]/i.test(text);
+            if (target === "es") return (/[ñ¿¡]/i.test(text) || RE_ES_WORDS.test(text)) && !/[ąćęłńóśźżа-яё]/i.test(text);
+            if (target === "de") return (/[äöüß]/i.test(text) || RE_DE_WORDS.test(text)) && !/[ąćęłńóśźżа-яё]/i.test(text);
             return false;
         }
 
@@ -520,15 +546,19 @@ window.Skycord.definePlugin({
             }
 
             let res = { ok: false };
-            if (bridgeAlive === false) {
+            const retryBridge = bridgeAlive !== false || (Date.now() - lastBridgeFailAt > 15000);
+            if (!retryBridge) {
                 res = await translateDirectFallback(prep.maskedText, sl, tl);
                 if (!res.ok && !warnedRestart) {
                     warnedRestart = true;
                     notify("Auto-Translator: Quit Discord from tray & reopen once to activate", "#f0b232");
                 }
             } else {
-                res = await sendBridgeCmd({ q: prep.maskedText, sl, tl, skipMisspelled: skipUnrecognized }, 1800);
-                if (!res.ok && res.timeout) {
+                res = await sendBridgeCmd({ q: prep.maskedText, sl, tl, skipMisspelled: skipUnrecognized }, 2200);
+                if (res.ok) {
+                    if (bridgeAlive !== true) { bridgeAlive = true; updatePopoverBridgeUI(); }
+                } else if (res.timeout) {
+                    lastBridgeFailAt = Date.now();
                     const direct = await translateDirectFallback(prep.maskedText, sl, tl);
                     if (direct.ok) {
                         res = direct;
@@ -567,8 +597,9 @@ window.Skycord.definePlugin({
         }
 
         function probeBridge() {
-            return sendBridgeCmd({ ping: true }, 350).then(r => {
-                bridgeAlive = !!(r && r.pong);
+            return sendBridgeCmd({ ping: true }, 1200).then(r => {
+                if (r && r.pong) bridgeAlive = true;
+                else { bridgeAlive = false; lastBridgeFailAt = Date.now(); }
                 updatePopoverBridgeUI();
                 return bridgeAlive;
             });
@@ -678,13 +709,14 @@ window.Skycord.definePlugin({
                 saveTranslation(key, null);
                 return;
             }
+            if (!myId) return; // Wait until UserStore / AuthenticationStore loads so we never translate our own messages
 
             if (!msgText) {
                 if (li.querySelector('[class*="systemMessage_"], [class*="iconContainer_"]')) {
                     saveTranslation(key, null);
                     return;
                 }
-                msgText = (contentEl.innerText || "").trim();
+                msgText = (contentEl.textContent || "").trim();
             }
 
             if (!msgText || msgText.length < 2 || msgText.length > 1200 || looksAlreadyTargetLang(msgText, targetLang)) {
@@ -757,8 +789,31 @@ window.Skycord.definePlugin({
             inQueue.length = 0;
             queuedKeys.clear();
             savedTranslations.clear();
+            try { sessionStorage.removeItem(SAVE_STORAGE_KEY); } catch { }
             scanLast20();
         }
+
+        // Re-translate edited incoming messages cleanly via Flux MESSAGE_UPDATE
+        try {
+            if (api.flux && typeof api.flux.subscribe === "function") {
+                api.flux.subscribe("MESSAGE_UPDATE", payload => {
+                    if (!SETTINGS.get("enabled", false) || SETTINGS.get("translateIncoming", true) === false) return;
+                    const msg = payload && payload.message;
+                    if (!msg || !msg.id || !msg.channel_id) return;
+                    const targetLang = resolveIncomingTarget();
+                    const key = `${msg.id}:${targetLang}`;
+                    savedTranslations.delete(key);
+                    queuedKeys.delete(key);
+                    const li = document.getElementById(`chat-messages-${msg.channel_id}-${msg.id}`);
+                    if (li) {
+                        const c = li.querySelector('[id^="message-content-"]');
+                        if (c) c.removeAttribute("data-bc-tr");
+                        handleMessageNode(li, true);
+                        pumpInQueue();
+                    }
+                });
+            }
+        } catch { }
 
         probeBridge();
 
@@ -1238,7 +1293,7 @@ window.Skycord.definePlugin({
                 const curSl = SETTINGS.get("sourceLang", "auto");
                 const curTl = SETTINGS.get("targetLang", "en");
                 const nextSl = curTl;
-                const nextTl = curSl === "auto" ? "en" : curSl;
+                const nextTl = curSl === "auto" ? (curTl === "en" ? "pl" : "en") : curSl;
                 SETTINGS.set("sourceLang", nextSl);
                 SETTINGS.set("targetLang", nextTl);
                 saveRecentPair(nextSl, nextTl);
@@ -1339,6 +1394,8 @@ window.Skycord.definePlugin({
         api.on(window, "keydown", e => {
             if (e.key === "Escape" && popover) { closePopover(); return; }
             if (!e.repeat && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "t") {
+                const ae = document.activeElement;
+                if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA")) return;
                 e.preventDefault();
                 e.stopPropagation();
                 setEnabled(!SETTINGS.get("enabled", false));
@@ -1348,6 +1405,7 @@ window.Skycord.definePlugin({
         this._helpers = { ORDERED_SOURCE, ORDERED_TARGET, translateText, setEnabled, paintChatBtn };
 
         api.cleanup(() => {
+            this._helpers = null;
             clearTimeout(saveFlushTimer);
             if (listObserver) { listObserver.disconnect(); listObserver = null; }
             observedList = null;

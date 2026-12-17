@@ -39,12 +39,6 @@ const legacyStartupFiles = [
 ];
 const pidFile = path.join(targetLogsDir, "watcher.pid");
 
-function isNodeProcess(pid) {
-    try {
-        return /node/i.test(execFileSync("tasklist", ["/fi", "PID eq " + pid, "/fo", "csv", "/nh"], { encoding: "utf8", windowsHide: true }));
-    } catch { return false; }
-}
-
 function stopWatcher() {
     const pidsToCheck = [
         pidFile,
@@ -53,15 +47,7 @@ function stopWatcher() {
         path.join(legacyBeecordDir, "watcher.pid"),
         path.join(legacyDataDir, "watcher.pid")
     ];
-    for (const pf of pidsToCheck) {
-        try {
-            const pid = parseInt(fs.readFileSync(pf, "utf8"), 10);
-            if (pid && isNodeProcess(pid)) process.kill(pid);
-        } catch { }
-        try { fs.rmSync(pf, { force: true }); } catch { }
-    }
-    // Legacy watchers (beecord/blxstncord/fakecord) may run without a pid file; two watchers fight over
-    // Discord's index.js and restart Discord every 10s. Find them by command line instead.
+    // Find actual Skycord/legacy watcher processes by command line (safe against PID reuse)
     try {
         const ps = "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | " +
             "Where-Object { $_.CommandLine -match '\\\\(skycord|beecord|blxstncord|fakecord)\\\\.*watcher\\.js' } | " +
@@ -72,6 +58,9 @@ function stopWatcher() {
             try { process.kill(pid); console.log("  Stopped old watcher (PID " + pid + ")"); } catch { }
         }
     } catch { }
+    for (const pf of pidsToCheck) {
+        try { fs.rmSync(pf, { force: true }); } catch { }
+    }
 }
 
 function installWatcher() {
@@ -107,22 +96,29 @@ function safeCopyFile(src, dst) {
     }
 }
 
-function copyDirRecursive(srcDir, dstDir) {
+function copyDirRecursive(srcDir, dstDir, skipNames) {
     if (!fs.existsSync(srcDir)) return [];
     fs.mkdirSync(dstDir, { recursive: true });
     const copied = [];
     const entries = fs.readdirSync(srcDir, { withFileTypes: true });
     for (const entry of entries) {
+        if (skipNames && skipNames.has(entry.name.toLowerCase())) continue;
         const srcPath = path.join(srcDir, entry.name);
         const dstPath = path.join(dstDir, entry.name);
         if (path.resolve(srcPath) === path.resolve(dstPath)) continue;
         if (entry.isDirectory()) {
-            copied.push(...copyDirRecursive(srcPath, dstPath));
+            copied.push(...copyDirRecursive(srcPath, dstPath, skipNames));
         } else if (entry.isFile()) {
             if (safeCopyFile(srcPath, dstPath)) copied.push(dstPath);
         }
     }
     return copied;
+}
+
+function cmpCoreDir(a, b) {
+    const na = parseInt((/-(\d+)$/.exec(a) || [])[1] || "0", 10);
+    const nb = parseInt((/-(\d+)$/.exec(b) || [])[1] || "0", 10);
+    return nb - na;
 }
 
 function cmpVersion(a, b) {
@@ -142,7 +138,7 @@ function findCoreFiles() {
     for (const app of apps) {
         const modDir = path.join(discordDir, app, "modules");
         if (!fs.existsSync(modDir)) continue;
-        for (const m of fs.readdirSync(modDir).filter(d => d.startsWith("discord_desktop_core"))) {
+        for (const m of fs.readdirSync(modDir).filter(d => d.startsWith("discord_desktop_core")).sort(cmpCoreDir)) {
             const file = path.join(modDir, m, "discord_desktop_core", "index.js");
             if (fs.existsSync(file)) found.push(file);
         }
@@ -200,11 +196,12 @@ function discordExePaths() {
 
 function launchDiscord() {
     const update = path.join(discordDir, "Update.exe");
-    const ways = [
-        () => spawn(update, ["--processStart", "Discord.exe"], { detached: true, stdio: "ignore", windowsHide: true }),
-        () => spawn("cmd.exe", ["/c", "start", "", update, "--processStart", "Discord.exe"], { detached: true, stdio: "ignore", windowsHide: true }),
-        () => { const exe = discordExePaths()[0]; if (!exe) throw new Error("Discord.exe not found"); return spawn(exe, [], { detached: true, stdio: "ignore" }); }
-    ];
+    const ways = [];
+    if (fs.existsSync(update)) {
+        ways.push(() => spawn(update, ["--processStart", "Discord.exe"], { detached: true, stdio: "ignore", windowsHide: true }));
+        ways.push(() => spawn("cmd.exe", ["/c", "start", "", update, "--processStart", "Discord.exe"], { detached: true, stdio: "ignore", windowsHide: true }));
+    }
+    ways.push(() => { const exe = discordExePaths()[0]; if (!exe) throw new Error("Discord.exe not found"); return spawn(exe, [], { detached: true, stdio: "ignore" }); });
     for (let i = 0; i < ways.length; i++) {
         try {
             const child = ways[i]();
@@ -258,7 +255,7 @@ function setDiscordShortcutIcons(iconPath) {
             "  (Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs\\Discord Inc'),",
             "  (Join-Path $env:APPDATA 'Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar')",
             ");",
-            "$ico = " + JSON.stringify(iconPath) + ";",
+            "$ico = '" + String(iconPath).replace(/'/g, "''") + "';",
             "foreach ($d in $dirs) {",
             "  if (-not $d -or -not (Test-Path $d)) { continue }",
             "  Get-ChildItem -LiteralPath $d -Filter '*.lnk' -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -match '^Discord' } | ForEach-Object {",
@@ -312,12 +309,21 @@ function uninstall() {
     cleanVencord();
     restoreDiscordIcons();
     let n = 0;
+    const isAnyMarker = txt => txt.startsWith(MARKER) || LEGACY_MARKERS.some(m => txt.startsWith(m));
     for (const file of findCoreFiles()) {
         const bak = file + ".skycord.bak";
         if (fs.existsSync(bak)) {
             fs.copyFileSync(bak, file);
             fs.unlinkSync(bak);
             n++;
+        } else {
+            try {
+                const cur = fs.readFileSync(file, "utf8");
+                if (isAnyMarker(cur)) {
+                    fs.writeFileSync(file, "module.exports = require('./core.asar');\n", "utf8");
+                    n++;
+                }
+            } catch { }
         }
     }
     console.log(n ? `Restored ${n} Discord file(s). Skycord has been uninstalled.` : "No active modifications found to remove.");
@@ -375,10 +381,10 @@ function install() {
     }
     migrateLegacyUserData();
 
-    // 1. Copy core system files
+    // 1. Copy core system files (preserve live user folders.json & compiled DLL cache)
     console.log("[1/5] Installing core system files (data/)...");
     if (fs.existsSync(sourceDataDir)) {
-        copyDirRecursive(sourceDataDir, targetDataDir);
+        copyDirRecursive(sourceDataDir, targetDataDir, new Set(["folders.json", "blxvol.dll", "blxvol.v2.dll"]));
     }
     const dataFiles = fs.existsSync(targetDataDir) ? fs.readdirSync(targetDataDir) : [];
     console.log(`      Installed ${dataFiles.length} system file(s).`);
@@ -402,16 +408,22 @@ function install() {
     console.log(`      Detected and installed plugins (${installedPlugins.length}):`);
     installedPlugins.forEach(p => console.log(`       -> ${p}`));
 
-    // 4. Copy root files if source != target
+    // 4. Copy safe root files & built-in themes (never overwrite user config, runtime data, or dev folders)
     if (path.resolve(sourceRootDir) !== path.resolve(targetRootDir)) {
-        console.log("[4/5] Synchronizing root files...");
-        const ignored = new Set([".git", "logs", "inbox", "node_modules", "data", "plugins", "assets", "tests"]);
+        console.log("[4/5] Synchronizing root files & themes...");
+        const ignoredRoot = new Set([
+            ".git", ".agents", "logs", "inbox", "node_modules", "data", "plugins", "assets", "tests",
+            "server", "installer", "cursor", "config.json", "resources.json", "safe-mode", "agents.md", "watcher.pid"
+        ]);
+        const themeSkip = new Set(["urls.json", ".remote", ".cache", ".trash"]);
         for (const entry of fs.readdirSync(sourceRootDir, { withFileTypes: true })) {
-            if (ignored.has(entry.name)) continue;
+            const low = entry.name.toLowerCase();
+            if (ignoredRoot.has(low) || low.startsWith("config.backup-")) continue;
+            if (entry.isFile() && /\.js$/i.test(low)) continue; // never copy stray root .js files
             const src = path.join(sourceRootDir, entry.name);
             const dst = path.join(targetRootDir, entry.name);
             if (entry.isDirectory()) {
-                copyDirRecursive(src, dst);
+                copyDirRecursive(src, dst, low === "themes" ? themeSkip : null);
             } else if (entry.isFile()) {
                 safeCopyFile(src, dst);
             }

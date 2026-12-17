@@ -94,8 +94,45 @@ window.Skycord.definePlugin({
             return tap.me || poll.me;
         };
 
+        // ================================ dedicated localStorage storage (keeps config.json lean) ================================
+        const FN_LS_KEY = "skycord_fn_data_v1";
+        let fnStore = null;
+        try { fnStore = JSON.parse(localStorage.getItem(FN_LS_KEY) || "null"); } catch { }
+        const hadLegacyCfg = !!(getS("snap", null) || (Array.isArray(getS("log", null)) && getS("log", []).length));
+        if (!fnStore || typeof fnStore !== "object") {
+            fnStore = {
+                snap: getS("snap", null),
+                log: Array.isArray(getS("log", [])) ? getS("log", []) : []
+            };
+            try { localStorage.setItem(FN_LS_KEY, JSON.stringify(fnStore)); } catch { }
+        }
+        if (hadLegacyCfg) {
+            // Migrate heavy snap/log blobs out of config.json once persisted safely in localStorage
+            try {
+                if (localStorage.getItem(FN_LS_KEY)) {
+                    api.settings.set("snap", null);
+                    api.settings.set("log", null);
+                }
+            } catch { }
+        }
+        let fnSaveTimer = 0;
+        let fnDirty = false;
+        const flushFnStore = () => {
+            if (fnSaveTimer) { clearTimeout(fnSaveTimer); fnSaveTimer = 0; }
+            if (!fnDirty) return;
+            fnDirty = false;
+            try { localStorage.setItem(FN_LS_KEY, JSON.stringify({ snap, log: entries })); } catch { }
+        };
+        const scheduleFnSave = () => {
+            fnDirty = true;
+            if (fnSaveTimer) return;
+            fnSaveTimer = setTimeout(flushFnStore, 500);
+        };
+        api.on(window, "beforeunload", flushFnStore);
+        api.on(window, "pagehide", flushFnStore);
+
         // ================================ names + avatars ================================
-        let snap = getS("snap", null);
+        let snap = fnStore.snap || null;
         const known = Object.assign({}, snap && snap.names);   // id -> { n: display name, u: username, a: avatar hash }
 
         function touch(id, hint) {
@@ -122,7 +159,7 @@ window.Skycord.definePlugin({
         }
 
         // ================================ the log (shown in Logs > Friend activity) ================================
-        let entries = Array.isArray(getS("log", [])) ? getS("log", []) : [];
+        let entries = Array.isArray(fnStore.log) ? fnStore.log.slice() : [];
         if (typeof window !== "undefined" && window.__skycordDiskLogs && Array.isArray(window.__skycordDiskLogs.friends)) {
             const hasId = new Set(entries.map(r => r.id));
             for (const item of window.__skycordDiskLogs.friends) {
@@ -133,14 +170,9 @@ window.Skycord.definePlugin({
             }
         }
         for (const r of entries) { r.category = "friends"; if (!r.content) r.content = r.text; }
-        setTimeout(() => {
-            for (const r of entries) {
-                try { console.log("[skycord] cmd:log-entry:" + JSON.stringify(r)); } catch { }
-            }
-        }, 700);
 
         let seq = 0;
-        const saveLog = () => api.settings.set("log", entries);
+        const saveLog = () => scheduleFnSave();
         const changed = () => { try { api.logs && api.logs.refresh(); } catch { } };
 
         if (api.logs) api.logs.register({
@@ -162,17 +194,24 @@ window.Skycord.definePlugin({
             })),
             remove: id => {
                 entries = entries.filter(r => r.id !== id);
+                if (window.__skycordDiskLogs && Array.isArray(window.__skycordDiskLogs.friends)) {
+                    window.__skycordDiskLogs.friends = window.__skycordDiskLogs.friends.filter(r => r && r.id !== id);
+                }
                 saveLog();
                 try { console.log("[skycord] cmd:log-remove:" + JSON.stringify({ category: "friends", id })); } catch { }
                 changed();
+                return true;
             },
             clear: cat => {
                 if (!cat || cat === "all" || cat === "friends") {
                     entries = [];
+                    if (window.__skycordDiskLogs) window.__skycordDiskLogs.friends = [];
                     saveLog();
                     try { console.log("[skycord] cmd:log-clear:friends"); } catch { }
                     changed();
+                    return true;
                 }
+                return false;
             }
         });
 
@@ -394,7 +433,7 @@ window.Skycord.definePlugin({
             if (sig && sig === lastSnapSig) return;    // nothing changed — avoid writing config.json to disk unnecessarily
             lastSnapSig = sig;
             snap = { me, t: Date.now(), friends: cur.friends, incoming: cur.incoming, names };
-            api.settings.set("snap", snap);
+            scheduleFnSave();
         }
         let snapTimer = null;
         function scheduleSnapshot() {
@@ -433,6 +472,13 @@ window.Skycord.definePlugin({
             saveSnapshot(cur, me);
         }
 
+        const miscTimers = new Set();
+        const addTimer = (fn, ms) => {
+            const t = setTimeout(() => { miscTimers.delete(t); fn(); }, ms);
+            miscTimers.add(t);
+            return t;
+        };
+
         // ================================ gateway tap ================================
         // Every gateway packet is JSON.parse'd by Discord; we look at the dispatch packets (op 0) we care about.
         function tapHandle(r) {
@@ -454,7 +500,7 @@ window.Skycord.definePlugin({
                         if (Number.isFinite(x.type)) tap.rel.set(id, x.type);
                     }
                     tap.ready = true;
-                    setTimeout(() => checkChanges(false), 2500);
+                    addTimer(() => checkChanges(false), 2500);
                 }
             } else if (t === "RELATIONSHIP_ADD") {
                 const id = String(d.id || (d.user && d.user.id) || "");
@@ -467,9 +513,10 @@ window.Skycord.definePlugin({
                 tap.rel.delete(id);
             }
         }
-        // primary: Discord's Flux dispatcher (no need to monkey-patch global JSON.parse when Flux is available)
+        // primary: Discord's Flux dispatcher (unpatch JSON.parse as soon as Flux attaches)
         let attached = 0;
-        const subs = [["RELATIONSHIP_ADD", onAdd], ["RELATIONSHIP_REMOVE", onRemove], ["CONNECTION_OPEN", () => setTimeout(() => checkChanges(false), 4000)]];
+        let unpatchJson = null;
+        const subs = [["RELATIONSHIP_ADD", onAdd], ["RELATIONSHIP_REMOVE", onRemove], ["CONNECTION_OPEN", () => addTimer(() => checkChanges(false), 4000)]];
         function attachDispatchers() {
             if (attached || stopped) return;
             let found = [];
@@ -482,13 +529,16 @@ window.Skycord.definePlugin({
                 api.cleanup(() => { for (const [ev, fn] of subs) { try { d.unsubscribe(ev, fn); } catch { } } });
                 attached++;
             }
-            if (attached) api.log("attached " + attached + " Flux dispatcher(s)");
+            if (attached) {
+                if (unpatchJson) { try { unpatchJson(); } catch { } unpatchJson = null; }
+                api.log("attached " + attached + " Flux dispatcher(s)");
+            }
         }
         attachDispatchers();
         if (!attached) {
-            api.patch(JSON, "parse", orig => function (...a) {
+            unpatchJson = api.patch(JSON, "parse", orig => function (...a) {
                 const r = orig.apply(this, a);
-                try { if (r && typeof r === "object" && r.op === 0 && typeof r.t === "string") tapHandle(r); } catch { }
+                try { if (!attached && r && typeof r === "object" && r.op === 0 && typeof r.t === "string") tapHandle(r); } catch { }
                 return r;
             });
         }
@@ -538,6 +588,8 @@ window.Skycord.definePlugin({
             for (const id of canc) emit("cancel", id, null, "", popups++ >= 3);
         }
         async function pollOnce() {
+            // Backup REST poll only runs when Flux + RelationshipStore aren't both live
+            if (attached > 0 && stores.rel && checked) { poll.next = Date.now() + POLL_MS; poll.last = "standby (Flux active)"; return; }
             if (poll.busy || stopped || !getS("poll", true) || !tokenNow() || Date.now() < poll.backoff) return;
             poll.busy = true;
             poll.next = Date.now() + POLL_MS;
@@ -566,23 +618,32 @@ window.Skycord.definePlugin({
             } catch (e) { poll.last = "error: " + (e && e.message || e); }
             finally { poll.busy = false; }
         }
-        const pollTimer = setInterval(() => { if (Date.now() >= poll.next) pollOnce(); }, 2500);
+        const pollTimer = setInterval(() => { if (!document.hidden && Date.now() >= poll.next) pollOnce(); }, 10000);
 
         findStores();
         const tries = [4000, 12000, 30000, 60000].map((ms, i, arr) => setTimeout(() => { if (!checked) checkChanges(i === arr.length - 1); }, ms));
-        const dtries = [20000, 60000].map(ms => setTimeout(attachDispatchers, ms));
-        const every = setInterval(() => { if (checked) saveSnapshot(); }, 60000);
+        const dtries = [3000, 12000, 30000].map(ms => setTimeout(attachDispatchers, ms));
+        const every = setInterval(() => {
+            const now = Date.now();
+            for (const k in emittedAt) if (now - emittedAt[k] > 600000) delete emittedAt[k];
+            for (const k in selfActs) if (now - selfActs[k] > 60000) delete selfActs[k];
+            for (const k in recent) if (now - recent[k] > 10000) delete recent[k];
+            if (checked) saveSnapshot();
+        }, 60000);
         const report = () => api.log("self-check: gateway tap saw " + tap.seen + " packets, READY " +
             (tap.ready ? "seen (" + tap.rel.size + " relationships)" : "not seen (plugin started after it; the relationship store is used instead)") +
             ", stores " + (stores.rel ? "found" : "not found") + ", dispatchers " + attached + ", REST poll: " + poll.n + " ok, last " + poll.last +
             ", token " + (tokenNow() ? "captured" : "NOT captured") + ", " + entries.length + " log entries");
-        const rt = [8000, 15000, 60000, 180000].map(ms => setTimeout(report, ms));
+        const rt = [8000, 60000].map(ms => setTimeout(report, ms));
 
         api.cleanup(() => {
             stopped = true;
+            flushFnStore();
             tries.forEach(clearTimeout); dtries.forEach(clearTimeout); rt.forEach(clearTimeout);
+            miscTimers.forEach(clearTimeout); miscTimers.clear();
             clearInterval(every); clearInterval(pollTimer); clearTimeout(snapTimer);
             toastTimers.forEach(clearTimeout); toastTimers.clear();
+            delete api.__test;
             const h = document.getElementById("blxfn-host"); if (h) h.remove();
         });
 

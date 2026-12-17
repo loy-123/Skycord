@@ -267,6 +267,14 @@ window.Skycord.definePlugin({
             const tokens = rawArgs.trim().split(/\s+/);
             const firstTok = norm(tokens[0]);
 
+            // Subcommand group (type 2)
+            const grp = cmd.options.find(o => o.type === 2 && norm(o.name) === firstTok);
+            if (grp) {
+                const rest = tokens.slice(1).join(" ");
+                const grpOpts = buildSlashOptions(grp, rest);
+                return [{ type: 2, name: grp.name, options: grpOpts }];
+            }
+
             // Subcommand (type 1)
             const sub = cmd.options.find(o => o.type === 1 && norm(o.name) === firstTok);
             if (sub) {
@@ -275,25 +283,25 @@ window.Skycord.definePlugin({
                 return [{ type: 1, name: sub.name, options: subOpts }];
             }
 
-            // Positional fill for simple single/multi options
+            // Positional fill for simple single/multi options (with NaN guard for int/float)
             const nonSub = cmd.options.filter(o => o.type !== 1 && o.type !== 2);
             if (!nonSub.length) return [];
+            const parseTyped = (o, raw) => {
+                if (o.type === 4) { const n = parseInt(raw, 10); return Number.isFinite(n) ? n : null; }
+                if (o.type === 10) { const n = parseFloat(raw); return Number.isFinite(n) ? n : null; }
+                if (o.type === 5) return /^(true|1|yes|tak)$/i.test(raw);
+                return raw;
+            };
             if (nonSub.length === 1) {
                 const o = nonSub[0];
-                let val = rawArgs.trim();
-                if (o.type === 4) val = parseInt(val, 10);
-                else if (o.type === 10) val = parseFloat(val);
-                else if (o.type === 5) val = /^(true|1|yes|tak)$/i.test(val);
-                return [{ type: o.type, name: o.name, value: val }];
+                const val = parseTyped(o, rawArgs.trim());
+                return val === null ? [] : [{ type: o.type, name: o.name, value: val }];
             }
             const out = [];
             for (let i = 0; i < Math.min(tokens.length, nonSub.length); i++) {
                 const o = nonSub[i];
-                let val = tokens[i];
-                if (o.type === 4) val = parseInt(val, 10);
-                else if (o.type === 10) val = parseFloat(val);
-                else if (o.type === 5) val = /^(true|1|yes|tak)$/i.test(val);
-                out.push({ type: o.type, name: o.name, value: val });
+                const val = parseTyped(o, tokens[i]);
+                if (val !== null) out.push({ type: o.type, name: o.name, value: val });
             }
             return out;
         }
@@ -336,22 +344,29 @@ window.Skycord.definePlugin({
             const boxes = [...document.querySelectorAll('[role="textbox"][data-slate-editor="true"]')];
             return boxes.find(b => !b.closest("#skycord-panel, #bc-ac-popover, [role='dialog'] [class*='modal']")) || boxes[0] || null;
         };
-        const isBoxEmpty = box => !box || !(box.innerText || "").replace(/[\u200B\uFEFF\s]/g, "");
+        const isBoxEmpty = box => !box || !(box.textContent || "").replace(/[\u200B\uFEFF\s]/g, "");
 
-        const insertIntoBox = async (box, text) => {
+        const insertIntoBox = async (box, text, clearFirst = true) => {
             box.focus();
             await sleep(60);
-            try {
-                document.execCommand("selectAll", false, null);
-                document.execCommand("delete", false, null);
-            } catch { }
+            if (clearFirst) {
+                try {
+                    document.execCommand("selectAll", false, null);
+                    document.execCommand("delete", false, null);
+                } catch { }
+            }
             let ok = false;
             try { ok = document.execCommand("insertText", false, text); } catch { ok = false; }
-            if (!ok || !norm(box.innerText || "").includes(norm(text).slice(0, 12))) {
+            if (!ok || !norm(box.textContent || "").includes(norm(text).slice(0, 12))) {
                 try {
                     const dt = new DataTransfer();
                     dt.setData("text/plain", text);
                     box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+                } catch { }
+            }
+            if (!norm(box.textContent || "").includes(norm(text).slice(0, 12))) {
+                try {
+                    box.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: text, bubbles: true, cancelable: true }));
                 } catch { }
             }
         };
@@ -369,7 +384,7 @@ window.Skycord.definePlugin({
             const candidates = [];
             for (const pop of popups) {
                 for (const r of pop.querySelectorAll('[role="option"], [class*="autocompleteRow"], [class*="clickable"], [class*="selectable"]')) {
-                    const txt = norm(r.innerText || r.textContent || "");
+                    const txt = norm(r.textContent || "");
                     if (txt) candidates.push({ r, txt });
                 }
             }
@@ -406,7 +421,7 @@ window.Skycord.definePlugin({
                     try { row.click(); } catch { }
                     await sleep(180);
                     if (argsPart) {
-                        try { document.execCommand("insertText", false, argsPart); } catch { }
+                        await insertIntoBox(box, argsPart, false);
                         await sleep(140);
                     }
                 }
@@ -654,11 +669,11 @@ window.Skycord.definePlugin({
             for (const sel of ['[id^="message-content-"]', '[class*="embed"]', '[class*="ephemeral"]', '[class*="container_"]']) {
                 for (const n of li.querySelectorAll(sel)) {
                     if (n.closest && n.closest('[class*="button"], button')) continue;
-                    const t = n.innerText || n.textContent || "";
+                    const t = n.textContent || "";
                     if (t) parts.push(t);
                 }
             }
-            return norm(parts.join(" ") || li.innerText || "");
+            return norm(parts.join(" ") || li.textContent || "");
         };
 
         const findDomBtnInMessage = (cid, mid, labelTarget) => {
@@ -669,7 +684,7 @@ window.Skycord.definePlugin({
                     !b.hasAttribute("data-bc-ac"));
             const tn = norm(labelTarget);
             return compBtns.find(b => !b.disabled && b.getAttribute("aria-disabled") !== "true" &&
-                norm(b.innerText || b.textContent || b.getAttribute("aria-label") || "").includes(tn)) || null;
+                norm(b.textContent || b.getAttribute("aria-label") || "").includes(tn)) || null;
         };
 
         const reserveClick = (key, sig) => {
@@ -840,9 +855,9 @@ window.Skycord.definePlugin({
                         if (!filters.some(f => msgNorm.includes(f))) continue;
                     }
 
-                    const sig = compBtns.map(b => norm(b.innerText || b.textContent || "")).join("|");
+                    const sig = compBtns.map(b => norm(b.textContent || "")).join("|");
                     for (const b of compBtns) {
-                        const raw = (b.innerText || b.textContent || b.getAttribute("aria-label") || "").trim();
+                        const raw = (b.textContent || b.getAttribute("aria-label") || "").trim();
                         const n = norm(raw);
                         if (n && targets.some(t => n.includes(t))) {
                             scheduleDomClick(b, "msg:" + messageId, sig, raw);
@@ -856,12 +871,12 @@ window.Skycord.definePlugin({
             if (api.settings.get("clickDialogs", false) && activeCid === lockedCid) {
                 for (const dlg of document.querySelectorAll('[role="dialog"][aria-modal="true"]')) {
                     if (dlg.closest("#skycord-panel, #bc-ac-popover")) continue;
-                    const dlgNorm = norm(dlg.innerText || dlg.textContent || "");
+                    const dlgNorm = norm(dlg.textContent || "");
                     if (filters.length && !filters.some(f => dlgNorm.includes(f))) continue;
                     const btns = [...dlg.querySelectorAll("button")].filter(b => !b.hasAttribute("data-bc-ac"));
-                    const sig = btns.map(b => norm(b.innerText || b.textContent || "")).join("|");
+                    const sig = btns.map(b => norm(b.textContent || "")).join("|");
                     for (const b of btns) {
-                        const raw = (b.innerText || b.textContent || b.getAttribute("aria-label") || "").trim();
+                        const raw = (b.textContent || b.getAttribute("aria-label") || "").trim();
                         const n = norm(raw);
                         if (n && targets.some(t => n.includes(t))) {
                             scheduleDomClick(b, "dlg:" + (dlg.id || sig.slice(0, 40)), sig, raw);
@@ -872,16 +887,23 @@ window.Skycord.definePlugin({
             }
         };
 
+        let scanDomTimer = 0;
+        const scheduleDomScan = () => {
+            if (stopped || !isAutoClickOn() || scanDomTimer) return;
+            scanDomTimer = setTimeout(() => { scanDomTimer = 0; scanPopupsDom(); }, 70);
+        };
+
         const bindFlux = () => {
             if (!api.flux || !api.flux.get()) return false;
             api.flux.subscribe("MESSAGE_CREATE", payload => {
                 handleFluxMessage(payload, false);
-                if (isAutoClickOn()) setTimeout(scanPopupsDom, 70);
+                if (isAutoClickOn()) scheduleDomScan();
             });
             api.flux.subscribe("MESSAGE_UPDATE", payload => {
                 handleFluxMessage(payload, true);
-                if (isAutoClickOn()) setTimeout(scanPopupsDom, 70);
+                if (isAutoClickOn()) scheduleDomScan();
             });
+            api.flux.subscribe("CHANNEL_SELECT", () => refreshViews());
             return true;
         };
         let fluxBound = bindFlux();
@@ -892,7 +914,9 @@ window.Skycord.definePlugin({
             else fluxBound = bindFlux();
         }, 3000);
 
-        api.dom.observe(scanPopupsDom, { throttle: 300 });
+        api.dom.observe(() => {
+            if (isAutoClickOn() && getSelectedChannelId() === getTargetChannelId()) scanPopupsDom();
+        }, { throttle: 850 });
 
         // ---------- Shared Styles for Chat Button, Right-Click Popover & Settings GUI ----------
         api.addStyle(`
@@ -1092,11 +1116,12 @@ window.Skycord.definePlugin({
             jitIn.addEventListener("input", () => { api.settings.set("jitterSec", Math.max(0, Number(jitIn.value) || 0)); });
             jitIn.addEventListener("keydown", e => e.stopPropagation());
 
-            const modeSel = api.ui.select([
+            const MODE_OPTS = [
                 ["smart", "Smart (Bg + UI)"],
                 ["slate", "Chat Box only"],
                 ["api", "Background API"]
-            ], getSendMode(), v => api.settings.set("sendMode", v));
+            ];
+            const modeSel = api.ui.select(MODE_OPTS, getSendMode(), v => api.settings.set("sendMode", v));
             modeSel.style.width = "100%";
 
             const clickToggle = h("input", { type: "checkbox" });
@@ -1191,7 +1216,8 @@ window.Skycord.definePlugin({
                     cmdIn.value = getCmd();
                     intIn.value = String(api.settings.get("intervalSec", 15));
                     jitIn.value = String(api.settings.get("jitterSec", 0));
-                    modeSel.value = getSendMode();
+                    if (typeof modeSel.setOptions === "function") modeSel.setOptions(MODE_OPTS, getSendMode());
+                    else modeSel.value = getSendMode();
                     clickToggle.checked = isAutoClickOn();
                     btnIn.value = String(api.settings.get("buttonTargets", "krolewska"));
                     filtIn.value = String(api.settings.get("messageFilter", ""));
@@ -1279,19 +1305,13 @@ window.Skycord.definePlugin({
 
         api.dom.observe(ensureChatButton, { throttle: 1200 });
         try { ensureChatButton(); } catch { }
-
-        // Keep button/popover updated when switching channels
-        let lastPath = location.pathname;
-        const navWatcher = setInterval(() => {
-            if (!document.hidden && location.pathname !== lastPath) {
-                lastPath = location.pathname;
-                refreshViews();
-            }
-        }, 1500);
+        api.on(window, "popstate", () => refreshViews());
 
         api.on(window, "keydown", e => {
             if (e.key === "Escape" && popover) { closePopover(); return; }
             if (e.repeat || !e.ctrlKey || !e.shiftKey || e.altKey || e.metaKey) return;
+            const ae = document.activeElement;
+            if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.isContentEditable)) return;
             if (e.key.toLowerCase() === "k") {
                 e.preventDefault();
                 e.stopPropagation();
@@ -1300,6 +1320,7 @@ window.Skycord.definePlugin({
         }, true);
 
         const refreshViews = () => {
+            ensureChatButton();
             paintChatBtn();
             if (popoverSync) { try { popoverSync(); } catch { } }
             if (this.__draw) { try { this.__draw(); } catch { } }
@@ -1339,8 +1360,8 @@ window.Skycord.definePlugin({
             stopped = true;
             running = false;
             clearTimeout(sendTimer);
+            clearTimeout(scanDomTimer);
             clearInterval(fluxTimer);
-            clearInterval(navWatcher);
             for (const t of pendingClickTimers) clearTimeout(t);
             pendingClickTimers.clear();
             closePopover();
@@ -1348,6 +1369,7 @@ window.Skycord.definePlugin({
             chatBtn = null;
             chatDot = null;
             this.__ctl = null;
+            this.__draw = null;
         });
 
         return true;

@@ -105,13 +105,19 @@ window.Skycord.definePlugin({
         .bsp-body-inner{display:flex;flex-direction:column;min-height:0;transform:translateZ(0)}
         .bsp-card.bsp-animating .bsp-body{contain:layout size style;will-change:height,opacity;pointer-events:none}
         .bsp-card.bsp-animating .bsp-body-inner{will-change:transform}
-        /* Freeze hidden/collapsing inner animations without using expensive wildcard selectors; keep .bsp-eq active! */
+        /* Freeze hidden/collapsing/background inner animations without expensive wildcard selectors */
         .bsp-card.bsp-collapsed .bsp-wave i,
         .bsp-card.bsp-collapsed .bsp-btn.main::before,
         .bsp-card.bsp-collapsed .bsp-art,
         .bsp-card.bsp-animating .bsp-wave i,
         .bsp-card.bsp-animating .bsp-btn.main::before,
-        .bsp-card.bsp-animating .bsp-art{animation-play-state:paused!important}
+        .bsp-card.bsp-animating .bsp-art,
+        .bsp-card.bsp-bg-paused .bsp-wave i,
+        .bsp-card.bsp-bg-paused .bsp-eq i,
+        .bsp-card.bsp-bg-paused .bsp-btn.main::before,
+        .bsp-card.bsp-bg-paused .bsp-art,
+        .bsp-card.bsp-bg-paused .bsp-marq.scroll .bsp-title{animation-play-state:paused!important}
+        .bsp-card.compact.bsp-collapsed .bsp-ctl{display:none!important}
 
         .bsp-card.bsp-collapsed .bsp-row{gap:8px;padding-top:0}
         .bsp-card.bsp-collapsed .bsp-art{width:24px;height:24px;border-radius:5px}
@@ -239,6 +245,7 @@ window.Skycord.definePlugin({
         `);
 
         // ---------- UI helpers ----------
+        const ripTimers = new Set();
         const withRipple = b => {
             const rips = h("span", { class: "bsp-rips" });
             b.append(rips);
@@ -248,7 +255,8 @@ window.Skycord.definePlugin({
                 d.style.left = (e.clientX - r.left) + "px";
                 d.style.top = (e.clientY - r.top) + "px";
                 rips.append(d);
-                setTimeout(() => d.remove(), 600);
+                const t = setTimeout(() => { ripTimers.delete(t); d.remove(); }, 600);
+                ripTimers.add(t);
             });
             return b;
         };
@@ -354,11 +362,13 @@ window.Skycord.definePlugin({
         buildWave("");
 
         let seekDrag = false;
+        let cachedBarRect = null;
         const fracFrom = e => {
-            const r = els.bar.getBoundingClientRect();
+            const r = cachedBarRect || els.bar.getBoundingClientRect();
             return Math.min(1, Math.max(0, (e.clientX - r.left) / (r.width || 1)));
         };
         const hoverSeek = e => {
+            if (!st.running || !(st.dur > 0)) return;
             const f = fracFrom(e);
             setVar(els.bar, "--hp", (f * 100).toFixed(2) + "%");
             setText(els.tip, fmt(f * st.dur));
@@ -367,10 +377,13 @@ window.Skycord.definePlugin({
                 setText(els.cur, fmt(f * st.dur));
             }
         };
+        els.bar.addEventListener("pointerenter", () => { cachedBarRect = els.bar.getBoundingClientRect(); });
+        els.bar.addEventListener("pointerleave", () => { if (!seekDrag) cachedBarRect = null; });
         els.bar.addEventListener("pointermove", hoverSeek);
         els.bar.addEventListener("pointerdown", e => {
             if (e.button !== 0 || !(st.dur > 0)) return;
             e.preventDefault();
+            cachedBarRect = els.bar.getBoundingClientRect();
             seekDrag = true;
             try { els.bar.setPointerCapture(e.pointerId); } catch { }
             els.bar.classList.add("drag");
@@ -380,8 +393,9 @@ window.Skycord.definePlugin({
             if (!seekDrag) return;
             seekDrag = false;
             els.bar.classList.remove("drag");
-            if (e.type === "pointercancel") return;
+            if (e.type === "pointercancel") { cachedBarRect = null; return; }
             const ms = Math.round(fracFrom(e) * st.dur);
+            cachedBarRect = null;
             st.pos = ms; st.at = performance.now();
             send("seek:" + ms);
             tick();
@@ -468,7 +482,6 @@ window.Skycord.definePlugin({
         let isAnimating = false;
         let cachedFullH = 0;
         let cachedSlimH = 0;
-        let cachedBg = "";
 
         const cardRo = typeof ResizeObserver === "function"
             ? new ResizeObserver(entries => {
@@ -492,12 +505,10 @@ window.Skycord.definePlugin({
         };
 
         const resolveSolidBg = el => {
-            if (cachedBg) return cachedBg;
             let cur = el;
             while (cur && cur.nodeType === 1) {
                 const c = getComputedStyle(cur).backgroundColor;
                 if (c && c !== "transparent" && !/^rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\)$/.test(c)) {
-                    cachedBg = c;
                     return c;
                 }
                 cur = cur.parentElement;
@@ -663,6 +674,7 @@ window.Skycord.definePlugin({
                 cancelAnims();
                 if (!isCollapsed) tick();
                 fitTitle();
+                syncLoop();
             };
             moveAnim.onfinish = finish;
             moveAnim.oncancel = finish;
@@ -679,6 +691,7 @@ window.Skycord.definePlugin({
                 applyDomCollapsedState();
                 if (!isCollapsed) tick();
                 fitTitle();
+                syncLoop();
             }
         };
 
@@ -832,6 +845,7 @@ window.Skycord.definePlugin({
 
             buildWave(st.running ? (st.key || st.title || "") + "|" + st.artist : "");
             if (!isCollapsed && !isAnimating) tick();
+            syncLoop();
         }
 
         refreshSpotify = () => {
@@ -867,16 +881,10 @@ window.Skycord.definePlugin({
         api.on(window, "skycord-media", onMedia);
 
         // ---------- placement above user bar ----------
-        const MUTE_RE = /(?:^|\b)(mute|unmute|wycisz|wyciszenie)(?:\b|$)/i;
-        const usable = el => !card.contains(el) && !el.closest("#skycord-panel") && !el.closest("#skycord-panel") && !el.closest('[role="dialog"],[aria-modal="true"]');
+        const usable = el => !card.contains(el) && !el.closest("#skycord-panel") && !el.closest('[role="dialog"],[aria-modal="true"]');
         function findBar() {
-            const sec = [...document.querySelectorAll('section[class*="panels"], section[aria-label="User status and settings"], [aria-label*="User area"]')].find(usable);
-            if (sec) return sec;
-            const mute = [...document.querySelectorAll("[aria-label]")].filter(usable)
-                .find(e => MUTE_RE.test((e.getAttribute("aria-label") || "").trim()))
-                || [...document.querySelectorAll('[role="switch"]')].filter(usable)[0];
-            const bar = mute ? (mute.closest("section") || mute.closest('[class*="container_"]') || mute.parentElement) : null;
-            return bar && usable(bar) ? bar : null;
+            const sec = [...document.querySelectorAll('section[class*="panels"], section[aria-label="User status and settings"], [aria-label*="User area"], [class*="panels_"]')].find(usable);
+            return sec || null;
         }
 
         let placedAs = "";
@@ -895,17 +903,38 @@ window.Skycord.definePlugin({
             }
             if (moved && card.style.display !== "none") fitTitle();
         }
-        api.dom.observe(() => { try { mount(); } catch (e) { api.log("placement error: " + (e && e.message || e)); } }, { throttle: 400 });
+        api.dom.observe(() => { try { mount(); } catch (e) { api.log("placement error: " + (e && e.message || e)); } }, { throttle: 750 });
 
-        // ~15fps progress ticker while expanded and visible; skipped when collapsed or hidden
+        // 4Hz progress ticker ONLY while playing, expanded, visible, and focused; 0 idle wakeups otherwise
         let tickTimer = 0;
+        let winFocused = !document.hidden;
+        function syncBgPause() {
+            const pausedBg = document.hidden || !winFocused;
+            card.classList.toggle("bsp-bg-paused", pausedBg);
+            syncLoop();
+        }
+        function syncLoop() {
+            const needTick = card.style.display !== "none" && !document.hidden && winFocused && !isCollapsed && !isAnimating && st.running && st.playing;
+            if (!needTick) {
+                if (tickTimer) { clearTimeout(tickTimer); tickTimer = 0; }
+                return;
+            }
+            if (!tickTimer) {
+                tick();
+                tickTimer = setTimeout(loop, 250);
+            }
+        }
         const loop = () => {
             tickTimer = 0;
-            const active = card.style.display !== "none" && !document.hidden && !isCollapsed && !isAnimating;
-            if (active && st.playing) { tick(); tickTimer = setTimeout(loop, 80); }
-            else { if (active) tick(); tickTimer = setTimeout(loop, 750); }
+            const needTick = card.style.display !== "none" && !document.hidden && winFocused && !isCollapsed && !isAnimating && st.running && st.playing;
+            if (needTick) {
+                tick();
+                tickTimer = setTimeout(loop, 250);
+            }
         };
-        loop();
+        api.on(document, "visibilitychange", syncBgPause);
+        api.on(window, "blur", () => { winFocused = false; syncBgPause(); });
+        api.on(window, "focus", () => { winFocused = true; syncBgPause(); if (!isCollapsed && !isAnimating) tick(); });
 
         render();
         mount();
@@ -916,6 +945,8 @@ window.Skycord.definePlugin({
             send("stop");
             clearTimeout(tickTimer);
             clearTimeout(saveCollapseTimer);
+            for (const t of ripTimers) clearTimeout(t);
+            ripTimers.clear();
             if (titleRaf) cancelAnimationFrame(titleRaf);
             if (cardRo) cardRo.disconnect();
             cancelAnims();
@@ -935,8 +966,9 @@ window.Skycord.definePlugin({
         const set = (k, v) => {
             if (k === "collapsed") {
                 try { localStorage.setItem("skycord_spotify_collapsed", v ? "1" : "0"); } catch { }
+            } else {
+                api.settings.set(k, v);
             }
-            api.settings.set(k, v);
             if (refreshSpotify) refreshSpotify();
         };
         return [

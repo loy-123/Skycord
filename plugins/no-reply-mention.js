@@ -11,11 +11,13 @@ window.Skycord.definePlugin({
     start(api) {
         api.messages.onSend((msg, ctx) => {
             if (ctx.edit || !msg.message_reference) return;
+            const am = msg.allowed_mentions && typeof msg.allowed_mentions === "object" ? msg.allowed_mentions : { parse: ["users", "roles", "everyone"] };
             if (typeof msg.content === "string" && /^@ping\s/i.test(msg.content)) {
                 msg.content = msg.content.replace(/^@ping\s+/i, "");
+                am.replied_user = true;
+                msg.allowed_mentions = am;
                 return msg;
             }
-            const am = msg.allowed_mentions && typeof msg.allowed_mentions === "object" ? msg.allowed_mentions : { parse: ["users", "roles", "everyone"] };
             am.replied_user = false;
             msg.allowed_mentions = am;
             return msg;

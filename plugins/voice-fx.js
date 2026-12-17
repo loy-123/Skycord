@@ -24,11 +24,12 @@ window.Skycord.definePlugin({
         let masterVol = Number(api.settings.get("master", 45));
         if (!Number.isFinite(masterVol)) masterVol = 45;
         let playing = false;
-        let ctx = null, masterGain = null, nodes = {};
+        let ctx = null, masterGain = null, nodes = {}, bufs = {};
 
         const anyActive = () => Object.values(levels).some(v => Number(v) > 0);
 
         const makeNoiseBuf = (ac, kind) => {
+            if (bufs[kind] && bufs[kind].sampleRate === ac.sampleRate) return bufs[kind];
             const len = ac.sampleRate * 3;
             const buf = ac.createBuffer(1, len, ac.sampleRate);
             const data = buf.getChannelData(0);
@@ -44,18 +45,40 @@ window.Skycord.definePlugin({
                     data[i] = w * 0.6;
                 }
             }
+            // Seamless loop crossfade (eliminates 3-second click on brown/white noise)
+            const fade = Math.min(2048, Math.floor(len / 8));
+            for (let i = 0; i < fade; i++) {
+                const a = i / fade;
+                data[len - fade + i] = data[len - fade + i] * (1 - a) + data[i] * a;
+            }
+            bufs[kind] = buf;
             return buf;
         };
 
-        const buildEngine = () => {
-            if (ctx) return;
+        const ensureContext = () => {
+            if (ctx && ctx.state !== "closed") return true;
             const AC = window.AudioContext || window.webkitAudioContext;
-            if (!AC) return;
+            if (!AC) return false;
             ctx = new AC();
+            bufs = {};
             masterGain = ctx.createGain();
             masterGain.gain.value = (masterVol / 100) * 0.6;
             masterGain.connect(ctx.destination);
+            return true;
+        };
 
+        const stopTrackNode = id => {
+            const n = nodes[id];
+            if (!n) return;
+            delete nodes[id];
+            try { if (n.src) n.src.stop(); } catch { }
+            try { if (n.lfo) n.lfo.stop(); } catch { }
+            try { if (n.oscs) n.oscs.forEach(o => { try { o.stop(); } catch { } }); } catch { }
+            try { if (n.gain) n.gain.disconnect(); } catch { }
+        };
+
+        const ensureTrackNode = id => {
+            if (nodes[id] || !ctx || !masterGain) return nodes[id];
             const mkLoop = (buf, filterType, freq, q) => {
                 const src = ctx.createBufferSource();
                 src.buffer = buf;
@@ -72,81 +95,90 @@ window.Skycord.definePlugin({
                 src.start();
                 return { src, flt, gain: g };
             };
-
-            const whiteBuf = makeNoiseBuf(ctx, "white");
-            const brownBuf = makeNoiseBuf(ctx, "brown");
-            const vinylBuf = makeNoiseBuf(ctx, "vinyl");
-
-            nodes.rain = mkLoop(whiteBuf, "bandpass", 1150, 0.7);
-            nodes.brown = mkLoop(brownBuf, "lowpass", 340, 0.5);
-            nodes.wind = mkLoop(whiteBuf, "bandpass", 420, 2.2);
-            // Gentle slow LFO on wind filter frequency
-            const lfo = ctx.createOscillator();
-            const lfoGain = ctx.createGain();
-            lfo.frequency.value = 0.14;
-            lfoGain.gain.value = 180;
-            lfo.connect(lfoGain);
-            lfoGain.connect(nodes.wind.flt.frequency);
-            lfo.start();
-            nodes.wind.lfo = lfo;
-
-            // Warm Lo-Fi chord pad (C3, G3, B3, E4 soft sine/triangle)
-            const padGain = ctx.createGain();
-            padGain.gain.value = 0;
-            const padFlt = ctx.createBiquadFilter();
-            padFlt.type = "lowpass";
-            padFlt.frequency.value = 520;
-            padFlt.connect(padGain);
-            padGain.connect(masterGain);
-            const oscs = [130.81, 196.0, 246.94, 329.63].map(f => {
-                const o = ctx.createOscillator();
-                o.type = "triangle";
-                o.frequency.value = f;
-                const og = ctx.createGain();
-                og.gain.value = 0.045;
-                o.connect(og);
-                og.connect(padFlt);
-                o.start();
-                return o;
-            });
-            nodes.lofi = { gain: padGain, oscs };
-            nodes.vinyl = mkLoop(vinylBuf, "highpass", 1400, 0.8);
+            if (id === "rain") nodes.rain = mkLoop(makeNoiseBuf(ctx, "white"), "bandpass", 1150, 0.7);
+            else if (id === "brown") nodes.brown = mkLoop(makeNoiseBuf(ctx, "brown"), "lowpass", 340, 0.5);
+            else if (id === "wind") {
+                const w = mkLoop(makeNoiseBuf(ctx, "white"), "bandpass", 420, 2.2);
+                const lfo = ctx.createOscillator();
+                const lfoGain = ctx.createGain();
+                lfo.frequency.value = 0.14;
+                lfoGain.gain.value = 180;
+                lfo.connect(lfoGain);
+                lfoGain.connect(w.flt.frequency);
+                lfo.start();
+                w.lfo = lfo;
+                nodes.wind = w;
+            } else if (id === "lofi") {
+                const padGain = ctx.createGain();
+                padGain.gain.value = 0;
+                const padFlt = ctx.createBiquadFilter();
+                padFlt.type = "lowpass";
+                padFlt.frequency.value = 520;
+                padFlt.connect(padGain);
+                padGain.connect(masterGain);
+                const oscs = [130.81, 196.0, 246.94, 329.63].map(f => {
+                    const o = ctx.createOscillator();
+                    o.type = "triangle";
+                    o.frequency.value = f;
+                    const og = ctx.createGain();
+                    og.gain.value = 0.045;
+                    o.connect(og);
+                    og.connect(padFlt);
+                    o.start();
+                    return o;
+                });
+                nodes.lofi = { gain: padGain, oscs };
+            } else if (id === "vinyl") nodes.vinyl = mkLoop(makeNoiseBuf(ctx, "vinyl"), "highpass", 1400, 0.8);
+            return nodes[id];
         };
 
         const destroyEngine = () => {
+            for (const id of Object.keys(nodes)) stopTrackNode(id);
             if (!ctx) return;
             try { ctx.close(); } catch { }
-            ctx = null; masterGain = null; nodes = {};
+            ctx = null; masterGain = null; nodes = {}; bufs = {};
         };
 
+        let cachedScs = null;
         const inVoiceCall = () => {
             try {
-                const VS = api.stores.get("SelectedChannelStore");
-                return !!(VS && VS.getVoiceChannelId && VS.getVoiceChannelId());
+                if (!cachedScs) cachedScs = api.stores.get("SelectedChannelStore");
+                return !!(cachedScs && cachedScs.getVoiceChannelId && cachedScs.getVoiceChannelId());
             } catch { return false; }
         };
 
         const syncAudio = () => {
             if (!playing || !anyActive()) {
+                if (!anyActive()) playing = false;
                 destroyEngine();
+                syncModalUi();
                 return;
             }
-            buildEngine();
-            if (!ctx || !masterGain) return;
+            if (!ensureContext() || !ctx || !masterGain) return;
             if (ctx.state === "suspended") ctx.resume().catch(() => { });
             const duck = api.settings.get("autoDuck", true) !== false && inVoiceCall() ? 0.28 : 1;
             const now = ctx.currentTime;
             masterGain.gain.setTargetAtTime((masterVol / 100) * 0.65 * duck, now, 0.08);
             for (const t of TRACKS) {
-                const n = nodes[t.id];
+                const raw = Math.max(0, Math.min(100, Number(levels[t.id]) || 0));
+                if (raw <= 0) {
+                    stopTrackNode(t.id);
+                    continue;
+                }
+                const n = ensureTrackNode(t.id);
                 if (!n || !n.gain) continue;
-                const v = Math.max(0, Math.min(100, Number(levels[t.id]) || 0)) / 100;
                 const scale = t.id === "lofi" ? 0.55 : t.id === "vinyl" ? 0.7 : 0.45;
-                n.gain.gain.setTargetAtTime(v * scale, now, 0.08);
+                n.gain.gain.setTargetAtTime((raw / 100) * scale, now, 0.08);
             }
         };
 
-        const duckIv = setInterval(() => { if (playing && ctx) syncAudio(); }, 2500);
+        // React to voice call join/leave via Flux instead of a permanent 2.5s poll
+        const onVoiceDuck = () => { if (playing && ctx) syncAudio(); };
+        if (api.flux && api.flux.subscribe) {
+            api.flux.subscribe("VOICE_CHANNEL_SELECT", onVoiceDuck);
+            api.flux.subscribe("VOICE_STATE_UPDATES", onVoiceDuck);
+        }
+        this.__syncDuck = onVoiceDuck;
 
         api.addStyle(`
             .sc-fx-bg {
@@ -163,7 +195,6 @@ window.Skycord.definePlugin({
             .sc-fx-head h3 { margin: 0; font: 700 15.5px "gg sans", "Inter", system-ui, sans-serif; color: #ffffff; }
             .sc-fx-body { padding: 14px 18px 18px; display: flex; flex-direction: column; gap: 11px; }
             .sc-fx-row { display: flex; flex-direction: column; gap: 4px; }
-            .sc-fx-row top { display: flex; justify-content: space-between; align-items: center; }
             .sc-fx-lbl { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; font-weight: 600; color: #ffffff; }
             .sc-fx-lbl small { font: 600 11px ui-monospace, Consolas, monospace; color: #a1a1aa; }
             .sc-fx-box input[type="range"] { width: 100%; accent-color: #ffffff; cursor: pointer; }
@@ -178,8 +209,22 @@ window.Skycord.definePlugin({
             .sc-fx-btn.pri:hover { background: #e4e4e7; }
         `);
 
-        let modal = null;
-        const closeModal = () => { if (modal) { modal.remove(); modal = null; } };
+        let modal = null, uiRefs = null;
+        const syncModalUi = () => {
+            if (!uiRefs) return;
+            uiRefs.playBtn.className = "sc-fx-btn" + (playing ? " pri" : "");
+            uiRefs.playBtn.textContent = playing ? "Playing · Pause" : "Play";
+            uiRefs.mRange.value = String(masterVol);
+            uiRefs.mValLbl.textContent = masterVol + "%";
+            for (const t of TRACKS) {
+                const ref = uiRefs.tracks[t.id];
+                if (!ref) continue;
+                const v = Number(levels[t.id]) || 0;
+                ref.range.value = String(v);
+                ref.lbl.textContent = v + "%";
+            }
+        };
+        const closeModal = () => { if (modal) { modal.remove(); modal = null; uiRefs = null; } };
         const openModal = () => {
             if (modal) { closeModal(); return; }
             const playBtn = api.ui.h("button", { type: "button", class: "sc-fx-btn" + (playing ? " pri" : "") }, playing ? "Playing · Pause" : "Play");
@@ -187,8 +232,7 @@ window.Skycord.definePlugin({
                 if (!playing && !anyActive()) { levels.rain = 55; levels.brown = 30; api.settings.set("levels", levels); }
                 playing = !playing;
                 syncAudio();
-                closeModal();
-                openModal();
+                syncModalUi();
             });
             const closeBtn = api.ui.h("button", { type: "button", class: "sc-fx-btn" }, "Close");
             closeBtn.addEventListener("click", closeModal);
@@ -198,15 +242,14 @@ window.Skycord.definePlugin({
                 api.settings.set("levels", levels);
                 playing = true;
                 syncAudio();
-                closeModal();
-                openModal();
+                syncModalUi();
             };
 
             const presets = api.ui.h("div", { class: "sc-fx-presets" },
                 api.ui.h("button", { type: "button", class: "sc-fx-btn", onclick: () => applyPreset({ rain: 65, brown: 25, vinyl: 20 }) }, "Rainy Night"),
                 api.ui.h("button", { type: "button", class: "sc-fx-btn", onclick: () => applyPreset({ brown: 70, wind: 25 }) }, "Deep Focus"),
                 api.ui.h("button", { type: "button", class: "sc-fx-btn", onclick: () => applyPreset({ lofi: 55, vinyl: 35, rain: 25 }) }, "Lo-Fi Study"),
-                api.ui.h("button", { type: "button", class: "sc-fx-btn", onclick: () => { playing = false; syncAudio(); closeModal(); openModal(); } }, "Mute All"));
+                api.ui.h("button", { type: "button", class: "sc-fx-btn", onclick: () => { playing = false; syncAudio(); syncModalUi(); } }, "Mute All"));
 
             const mValLbl = api.ui.h("small", null, masterVol + "%");
             const mRange = api.ui.h("input", { type: "range", min: "0", max: "100", value: String(masterVol) });
@@ -217,22 +260,25 @@ window.Skycord.definePlugin({
                 syncAudio();
             });
 
+            const trackRefs = {};
             const sliders = TRACKS.map(t => {
                 const v = Number(levels[t.id]) || 0;
                 const vl = api.ui.h("small", null, v + "%");
                 const r = api.ui.h("input", { type: "range", min: "0", max: "100", value: String(v) });
+                trackRefs[t.id] = { range: r, lbl: vl };
                 r.addEventListener("input", () => {
                     const nv = Number(r.value) || 0;
                     levels[t.id] = nv;
                     vl.textContent = nv + "%";
                     api.settings.set("levels", levels);
-                    if (nv > 0 && !playing) { playing = true; playBtn.classList.add("pri"); playBtn.textContent = "Playing · Pause"; }
+                    if (nv > 0 && !playing) { playing = true; syncModalUi(); }
                     syncAudio();
                 });
                 return api.ui.h("div", { class: "sc-fx-row" },
                     api.ui.h("div", { class: "sc-fx-lbl" }, api.ui.h("span", null, t.name), vl),
                     r);
             });
+            uiRefs = { playBtn, mRange, mValLbl, tracks: trackRefs };
 
             const box = api.ui.h("div", { class: "sc-fx-box", role: "dialog", "aria-label": "Ambient Soundscape Studio" },
                 api.ui.h("div", { class: "sc-fx-head" },
@@ -261,7 +307,8 @@ window.Skycord.definePlugin({
 
         this.__openModal = openModal;
         api.cleanup(() => {
-            clearInterval(duckIv);
+            this.__openModal = null;
+            this.__syncDuck = null;
             closeModal();
             destroyEngine();
         });
@@ -270,11 +317,14 @@ window.Skycord.definePlugin({
     options(api) {
         const self = this;
         const b = api.ui.h("button", { type: "button", class: "fc-btn" }, "Open Soundscape Mixer (Ctrl+Shift+A)");
-        b.addEventListener("click", () => { if (self.__openModal) self.__openModal(); });
+        b.addEventListener("click", () => {
+            if (self.__openModal) self.__openModal();
+            else api.toast("Enable Ambient Soundscape first", "#e8c478", 1800);
+        });
         return [
             api.ui.note("Synthesizes Rain, Brown Noise, Wind, Lo-Fi Pad & Vinyl live using Web Audio (0% CPU when paused). Press Ctrl+Shift+A anywhere."),
             api.ui.row("Soundscape Studio", b),
-            api.ui.row("Auto-duck volume during voice calls", api.ui.toggle(api.settings.get("autoDuck", true) !== false, v => api.settings.set("autoDuck", v)))
+            api.ui.row("Auto-duck volume during voice calls", api.ui.toggle(api.settings.get("autoDuck", true) !== false, v => { api.settings.set("autoDuck", v); if (self.__syncDuck) self.__syncDuck(); }))
         ];
     }
 });

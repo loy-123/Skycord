@@ -20,15 +20,20 @@ window.Skycord.definePlugin({
         const getSender = () => api.webpack.findByProps(["sendMessage", "editMessage"], "sendMessage")
             || api.webpack.findByProps(["sendMessage", "receiveMessage"], "sendMessage");
 
-        const sendToChannel = (channelId, content) => {
+        let sendingScheduled = 0;
+        const sendToChannel = async (channelId, content) => {
             const mod = getSender();
-            if (mod && typeof mod.sendMessage === "function") {
-                try {
-                    mod.sendMessage(String(channelId), { content: String(content), tts: false, invalidEmojis: [], validNonShortcutEmojis: [] });
-                    return true;
-                } catch { }
+            if (!mod || typeof mod.sendMessage !== "function") return false;
+            sendingScheduled++;
+            try {
+                const res = mod.sendMessage(String(channelId), { content: String(content), tts: false, invalidEmojis: [], validNonShortcutEmojis: [] });
+                if (res && typeof res.then === "function") await res;
+                return true;
+            } catch {
+                return false;
+            } finally {
+                sendingScheduled = Math.max(0, sendingScheduled - 1);
             }
-            return false;
         };
 
         const parseWhen = token => {
@@ -55,8 +60,19 @@ window.Skycord.definePlugin({
         const channelLabel = cid => {
             try {
                 const CS = api.stores.get("ChannelStore");
+                const US = api.stores.get("UserStore");
                 const ch = CS && CS.getChannel && CS.getChannel(cid);
-                if (ch && ch.name) return "#" + ch.name;
+                if (ch) {
+                    if (ch.name) return "#" + ch.name;
+                    const recs = Array.isArray(ch.recipients) ? ch.recipients : (Array.isArray(ch.rawRecipients) ? ch.rawRecipients.map(r => r && r.id) : []);
+                    if (recs.length && US && US.getUser) {
+                        const names = recs.map(id => {
+                            const u = US.getUser(id);
+                            return u ? (u.globalName || u.username) : null;
+                        }).filter(Boolean);
+                        if (names.length) return (names.length === 1 ? "@" : "DM: ") + names.slice(0, 3).join(", ");
+                    }
+                }
             } catch { }
             return "Channel " + String(cid).slice(-4);
         };
@@ -72,6 +88,7 @@ window.Skycord.definePlugin({
 
         // Intercept ";at <10m|18:30> <message>" right when sending
         api.messages.onSend((msg, ctx) => {
+            if (sendingScheduled > 0) return;
             if (!msg || typeof msg.content !== "string" || ctx.edit) return;
             const m = /^;at\s+(\S+)\s+([\s\S]+)$/i.exec(msg.content.trim());
             if (!m) return;
@@ -90,24 +107,40 @@ window.Skycord.definePlugin({
             return false;
         }, 20);
 
-        const tick = () => {
+        const inFlight = new Set();
+        const tick = async () => {
             const q = loadQ();
             if (!q.length) return;
             const now = Date.now();
-            const due = q.filter(x => x.at <= now);
-            if (!due.length) return;
-            const rest = q.filter(x => x.at > now);
-            saveQ(rest);
+            const due = q.filter(x => x.at <= now && !inFlight.has(x.id));
+            if (!due.length) {
+                if (modal) renderModal();
+                return;
+            }
             for (const item of due) {
-                const ok = sendToChannel(item.channelId, item.content);
-                if (ok) api.toast("Sent scheduled message to " + (item.where || "channel"), "#ffffff");
-                else api.toast("Could not send scheduled message — Discord module busy", "#f25f66");
+                inFlight.add(item.id);
+                const ok = await sendToChannel(item.channelId, item.content);
+                inFlight.delete(item.id);
+                const cur = loadQ();
+                if (ok) {
+                    saveQ(cur.filter(x => x.id !== item.id));
+                    api.toast("Sent scheduled message to " + (item.where || "channel"), "#ffffff");
+                } else {
+                    const tries = (item.tries || 0) + 1;
+                    if (tries >= 3) {
+                        saveQ(cur.filter(x => x.id !== item.id));
+                        api.toast("Failed to send scheduled message to " + (item.where || "channel") + " after 3 tries", "#f25f66");
+                    } else {
+                        saveQ(cur.map(x => x.id === item.id ? { ...x, tries, at: Date.now() + 15000 } : x));
+                        api.toast("Scheduled send failed — retrying in 15s (" + tries + "/3)", "#e8c478");
+                    }
+                }
             }
             if (modal) renderModal();
         };
 
         const iv = setInterval(tick, 1500);
-        api.cleanup(() => clearInterval(iv));
+        api.cleanup(() => { clearInterval(iv); inFlight.clear(); this.__openModal = null; closeModal(); });
 
         api.addStyle(`
             .sc-ms-bg {
@@ -226,13 +259,15 @@ window.Skycord.definePlugin({
         }, true);
 
         this.__openModal = openModal;
-        api.cleanup(() => closeModal());
     },
 
     options(api) {
         const self = this;
         const b = api.ui.h("button", { type: "button", class: "fc-btn" }, "Open Scheduler Queue (Ctrl+Shift+L)");
-        b.addEventListener("click", () => { if (self.__openModal) self.__openModal(); });
+        b.addEventListener("click", () => {
+            if (self.__openModal) self.__openModal();
+            else api.toast("Enable Message Scheduler first", "#e8c478", 1800);
+        });
         const cnt = (api.settings.get("queue", []) || []).length;
         return [
             api.ui.note("Type ;at 10m your text or ;at 18:30 your text in any chat, or press Ctrl+Shift+L to manage scheduled messages."),

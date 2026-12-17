@@ -18,13 +18,22 @@ window.Skycord.definePlugin({
         const bar = h("div", { id: "skycord-undo" });
         bar.style.cssText = "position:fixed;left:50%;bottom:92px;transform:translateX(-50%);z-index:100000;display:none;flex-direction:column;gap:6px;align-items:center";
         document.body.append(bar);
-        api.cleanup(() => { for (const p of [...pending]) p.send(); bar.remove(); });
+        const restoreTimers = new Set();
+        api.cleanup(() => {
+            for (const t of restoreTimers) clearTimeout(t);
+            restoreTimers.clear();
+            for (const p of [...pending]) p.send();
+            bar.remove();
+        });
 
-        const editor = () => document.querySelector('[role="textbox"][data-slate-editor="true"]');
+        const editor = () =>
+            document.querySelector('[class*="channelTextArea_"] [role="textbox"][data-slate-editor="true"]')
+            || document.querySelector('[role="textbox"][data-slate-editor="true"]');
         const boxEmpty = () => { const b = editor(); return !b || !(b.innerText || "").replace(/[﻿​\s]/g, ""); };
         const restore = text => {
             if (!text || !api.settings.get("restore", true)) return;
-            setTimeout(() => {
+            const t = setTimeout(() => {
+                restoreTimers.delete(t);
                 const box = editor();
                 if (!box || !boxEmpty()) return;
                 box.focus();
@@ -34,6 +43,7 @@ window.Skycord.definePlugin({
                     box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
                 } catch (e) { api.log("restore failed: " + (e && e.message || e)); }
             }, 120);
+            restoreTimers.add(t);
         };
         const undoLast = () => { const p = pending[pending.length - 1]; if (p) { p.cancel(); return true; } return false; };
         api.on(window, "keydown", e => {
@@ -45,6 +55,16 @@ window.Skycord.definePlugin({
 
         api.messages.onSend((msg, ctx) => {
             if (ctx.edit) return;
+            // Don't re-hold follow-up chunks already approved from Split Large Messages
+            const skipMap = window.__scSplitChunks;
+            if (skipMap && typeof msg.content === "string") {
+                const sk = String(ctx.channelId) + "\0" + msg.content;
+                const exp = skipMap.get(sk);
+                if (exp) {
+                    skipMap.delete(sk);
+                    if (exp >= Date.now()) return;
+                }
+            }
             const secs = Math.min(30, Math.max(1, Number(api.settings.get("seconds", 5)) || 5));
             const typed = ctx.originalContent || (typeof msg.content === "string" ? msg.content : "");
             return new Promise(resolve => {
@@ -79,7 +99,7 @@ window.Skycord.definePlugin({
                 draw();
                 timer = setInterval(draw, 100);
             });
-        }, 90);
+        }, 95);
 
         api.addStyle(`
             #skycord-undo .bc-undo-card{position:relative;display:flex;align-items:center;gap:14px;padding:8px 8px 10px 14px;overflow:hidden;max-width:560px;

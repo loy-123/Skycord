@@ -34,24 +34,78 @@ window.Skycord.definePlugin({
             "@keyframes bc-cur-hue{to{filter:hue-rotate(360deg)}}" +
             "@keyframes bc-cur-breathe{0%,100%{transform:scale(1);opacity:.85}50%{transform:scale(1.45);opacity:.4}}");
 
+        // ---------- dedicated localStorage store for heavy .ani/.cur frames (keeps config.json tiny!) ----------
+        const FILE_STORE_KEY = "skycord_cursor_file_v1";
+        const readStoredFile = () => {
+            try {
+                const raw = localStorage.getItem(FILE_STORE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (parsed && Array.isArray(parsed.frames) && parsed.frames.length) return parsed;
+                }
+            } catch { }
+            // Seamless one-time migration from legacy config.json settings["custom-cursor"].fileFrames
+            const legacyFrames = api.settings.get("fileFrames", null);
+            if (Array.isArray(legacyFrames) && legacyFrames.length) {
+                const migrated = {
+                    frames: legacyFrames,
+                    durations: api.settings.get("fileDurations", []) || [],
+                    hx: Number(api.settings.get("fileHx", 0)) || 0,
+                    hy: Number(api.settings.get("fileHy", 0)) || 0,
+                    name: String(api.settings.get("fileName", "") || "")
+                };
+                try {
+                    localStorage.setItem(FILE_STORE_KEY, JSON.stringify(migrated));
+                    api.settings.set("fileFrames", null);
+                    api.settings.set("fileDurations", null);
+                } catch { }
+                return migrated;
+            }
+            return null;
+        };
+        const writeStoredFile = data => {
+            try { localStorage.setItem(FILE_STORE_KEY, JSON.stringify(data)); } catch { }
+            if (api.settings.get("fileFrames", null)) api.settings.set("fileFrames", null);
+            if (api.settings.get("fileDurations", null)) api.settings.set("fileDurations", null);
+        };
+        // Trigger migration eagerly on startup so config.json shrinks immediately
+        readStoredFile();
+
         // ---------- follower engine ----------
-        let follower = null, raf = 0, frameTimer = 0, mx = -300, my = -300, fx = -300, fy = -300;
-        let kick = null, placeFn = null, liveResize = null, isVisible = false;
+        let follower = null, followerGen = 0, raf = 0, frameTimer = 0, mx = -300, my = -300, fx = -300, fy = -300;
+        let kick = null, placeFn = null, liveResize = null, isVisible = false, hiddenForText = false;
         let cachedSmooth = Math.min(0.92, Math.max(0, (Number(api.settings.get("smooth", 0)) || 0) / 100));
         let cachedSize = Math.min(96, Math.max(14, Number(api.settings.get("size", 28)) || 28));
+        let cachedKeepText = api.settings.get("keepText", true) !== false;
         const getSize = () => cachedSize;
         const stopFollower = () => {
+            followerGen++;
             if (follower) { follower.remove(); follower = null; }
             try { document.querySelectorAll("#skycord-cursor").forEach(e => e.remove()); } catch { }
             if (raf) { cancelAnimationFrame(raf); raf = 0; }
             if (frameTimer) { clearTimeout(frameTimer); frameTimer = 0; }
-            kick = null; placeFn = null; liveResize = null; isVisible = false;
+            kick = null; placeFn = null; liveResize = null; isVisible = false; hiddenForText = false;
         };
-        api.cleanup(stopFollower);
+        api.cleanup(() => {
+            stopFollower();
+            this.__refresh = null;
+            this.__setSize = null;
+            this.__setSmooth = null;
+            this.__import = null;
+        });
+        const TEXT_SEL = 'input, textarea, [role="textbox"], [contenteditable="true"]';
         const onPointer = e => {
             mx = e.clientX; my = e.clientY;
             if (!follower) return;
-            if (!isVisible) { isVisible = true; follower.style.opacity = "1"; }
+            const overText = !!(cachedKeepText && e.target && e.target.closest && e.target.closest(TEXT_SEL));
+            if (overText !== hiddenForText) {
+                hiddenForText = overText;
+                follower.style.opacity = (!overText && isVisible) ? "1" : "0";
+            }
+            if (!isVisible) {
+                isVisible = true;
+                if (!hiddenForText) follower.style.opacity = "1";
+            }
             if (cachedSmooth === 0) {
                 fx = mx; fy = my;
                 if (placeFn) placeFn();
@@ -59,10 +113,10 @@ window.Skycord.definePlugin({
             }
             if (kick) kick();
         };
-        // Coalesced by Chromium to display refresh rate (e.g. 240Hz) without 1000Hz-8000Hz gaming-mouse floods
+        // Single pointermove listener (no duplicate mousemove) + non-capture mouseleave on documentElement only
         api.on(window, "pointermove", onPointer, { capture: true, passive: true });
-        api.on(window, "mousemove", onPointer, { capture: true, passive: true });
-        api.on(document, "mouseleave", () => { if (follower && isVisible) { isVisible = false; follower.style.opacity = "0"; } }, true);
+        api.on(document.documentElement, "mouseleave", () => { if (follower && isVisible) { isVisible = false; follower.style.opacity = "0"; } }, false);
+        api.on(window, "blur", () => { if (follower && isVisible) { isVisible = false; follower.style.opacity = "0"; } });
 
         const mkFollower = () => {
             stopFollower();
@@ -181,6 +235,7 @@ window.Skycord.definePlugin({
                 ctx.clearRect(0, 0, dw, dh);
                 ctx.drawImage(im, 0, 0, dw, dh);
             };
+            const myGen = followerGen;
             liveResize = () => { curDw = 0; curDh = 0; drawFrame(curIdx); };
             Promise.all(frames.map((src, idx) => new Promise(res => {
                 const im = new Image();
@@ -192,11 +247,11 @@ window.Skycord.definePlugin({
                 im.onerror = () => res();
                 im.src = src;
             }))).then(() => {
-                if (!follower) return;
+                if (!follower || myGen !== followerGen) return;
                 let i = 0;
                 const tick = () => {
-                    if (!follower) return;
-                    if (!document.hidden && isVisible) {
+                    if (!follower || myGen !== followerGen) return;
+                    if (!document.hidden && isVisible && !hiddenForText) {
                         curIdx = i % frames.length;
                         drawFrame(curIdx);
                         i++;
@@ -223,29 +278,31 @@ window.Skycord.definePlugin({
             return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '") ' + Math.round(p.hx * sc) + " " + Math.round(p.hy * sc) + ", auto";
         };
 
+        const CUR_TARGETS = 'html, body, #app-mount, #app-mount a, #app-mount button, #app-mount [role="button"], #app-mount [role="link"], #app-mount [role="tab"], #app-mount [role="menuitem"], #app-mount label, #app-mount select, #app-mount summary, #app-mount [class*="clickable_"], #app-mount [class*="interactive_"], #skycord-panel, #skycord-panel button, #skycord-panel a';
         const refresh = () => {
             const mode = api.settings.get("preset", "arrow-blue");
-            const keepText = api.settings.get("keepText", true);
-            const textCss = keepText ? '\ninput, textarea, [role="textbox"], [contenteditable="true"] { cursor: text !important; }' : "";
+            cachedKeepText = api.settings.get("keepText", true) !== false;
+            const textCss = cachedKeepText ? '\ninput, textarea, [role="textbox"], [contenteditable="true"] { cursor: text !important; }' : "";
             if (mode === "off") { cssStyle.textContent = ""; stopFollower(); return; }
             if (STATIC[mode] || mode === "custom") {
                 stopFollower();
                 const cur = staticValue(mode);
-                cssStyle.textContent = cur ? "html, body, * { cursor: " + cur + " !important; }" + textCss : "";
+                cssStyle.textContent = cur ? CUR_TARGETS + " { cursor: " + cur + " !important; }" + textCss : "";
                 return;
             }
             if (mode === "gif") {
                 const url = String(api.settings.get("url", "")).trim();
                 if (!/^https?:\/\/\S+|^data:image\//i.test(url)) { cssStyle.textContent = textCss; stopFollower(); return; }
-                cssStyle.textContent = "html, body, * { cursor: none !important; }" + textCss;
+                cssStyle.textContent = CUR_TARGETS + " { cursor: none !important; }" + textCss;
                 startFrames([url], [100], Number(api.settings.get("hx", 0)) || 0, Number(api.settings.get("hy", 0)) || 0);
             } else if (mode === "file") {
-                const frames = api.settings.get("fileFrames", null);
+                const stored = readStoredFile();
+                const frames = stored && stored.frames;
                 if (!Array.isArray(frames) || !frames.length) { cssStyle.textContent = textCss; stopFollower(); return; }
-                cssStyle.textContent = "html, body, * { cursor: none !important; }" + textCss;
-                startFrames(frames, api.settings.get("fileDurations", []) || [], Number(api.settings.get("fileHx", 0)) || 0, Number(api.settings.get("fileHy", 0)) || 0);
+                cssStyle.textContent = CUR_TARGETS + " { cursor: none !important; }" + textCss;
+                startFrames(frames, stored.durations || [], Number(stored.hx ?? api.settings.get("fileHx", 0)) || 0, Number(stored.hy ?? api.settings.get("fileHy", 0)) || 0);
             } else if (ANIM[mode]) {
-                cssStyle.textContent = "html, body, * { cursor: none !important; }" + textCss;
+                cssStyle.textContent = CUR_TARGETS + " { cursor: none !important; }" + textCss;
                 startHtml(ANIM[mode], 0, 0, true);
             }
         };
@@ -309,8 +366,7 @@ window.Skycord.definePlugin({
             try {
                 const parsed = await parseCursorFile(await file.arrayBuffer());
                 if (!parsed) { done(false, "Couldn't read that file (need a .ani, .cur or .ico cursor)."); return; }
-                api.settings.set("fileFrames", parsed.frames);
-                api.settings.set("fileDurations", parsed.durations);
+                writeStoredFile({ frames: parsed.frames, durations: parsed.durations, hx: parsed.hx, hy: parsed.hy, name: file.name });
                 api.settings.set("fileHx", parsed.hx); api.settings.set("fileHy", parsed.hy);
                 api.settings.set("fileName", file.name); api.settings.set("preset", "file");
                 refresh();
@@ -339,6 +395,10 @@ window.Skycord.definePlugin({
         sizeSlider.addEventListener("input", () => {
             sizeLabel.textContent = sizeSlider.value + "px";
             const v = Number(sizeSlider.value);
+            if (this.__setSize) this.__setSize(v);
+        });
+        sizeSlider.addEventListener("change", () => {
+            const v = Number(sizeSlider.value);
             api.settings.set("size", v);
             if (this.__setSize) this.__setSize(v); else re();
         });
@@ -350,6 +410,10 @@ window.Skycord.definePlugin({
         slider.addEventListener("input", () => {
             sLabel.textContent = slider.value + "%";
             const v = Number(slider.value);
+            if (this.__setSmooth) this.__setSmooth(v);
+        });
+        slider.addEventListener("change", () => {
+            const v = Number(slider.value);
             api.settings.set("smooth", v);
             if (this.__setSmooth) this.__setSmooth(v);
         });
@@ -357,14 +421,18 @@ window.Skycord.definePlugin({
         const status = api.ui.note(api.settings.get("fileName", "") ? "Loaded file: " + api.settings.get("fileName", "") : "No file loaded.");
         const importBtn = h("button", { type: "button", class: "fc-btn", style: "height:30px" }, "Import .ani / .cur file…");
         importBtn.addEventListener("click", () => {
+            if (!this.__import) { status.textContent = "Enable Custom Cursor first to import a cursor file."; return; }
             const inp = h("input", { type: "file", accept: ".ani,.cur,.ico", style: "display:none" });
+            const cleanInp = () => { try { inp.remove(); } catch { } };
             inp.addEventListener("change", () => {
                 const f = inp.files && inp.files[0];
+                cleanInp();
                 if (!f) return;
                 status.textContent = "Reading " + f.name + "…";
                 if (this.__import) this.__import(f, (ok, msg) => { status.textContent = (ok ? "Loaded: " : "Failed: ") + msg; });
             });
-            document.body.append(inp); inp.click(); setTimeout(() => inp.remove(), 1000);
+            window.addEventListener("focus", () => setTimeout(cleanInp, 500), { once: true });
+            document.body.append(inp); inp.click();
         });
 
         return [

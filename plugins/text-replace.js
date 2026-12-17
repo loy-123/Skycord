@@ -23,7 +23,12 @@ window.Skycord.definePlugin({
                 if (!from) continue;
                 const re = /^\/(.+)\/([gimsuy]*)$/.exec(from);
                 if (re) { try { out.push({ re: new RegExp(re[1], re[2].includes("g") ? re[2] : re[2] + "g"), to }); } catch { } }
-                else out.push({ re: new RegExp(from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"), to: to.replace(/\$/g, "$$$$") });
+                else {
+                    const esc = from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                    const isWord = /^[\p{L}\p{N}_]/u.test(from) && /[\p{L}\p{N}_]$/u.test(from);
+                    const pat = isWord ? "(?<![\\p{L}\\p{N}_])" + esc + "(?![\\p{L}\\p{N}_])" : esc;
+                    out.push({ re: new RegExp(pat, "gu"), to: to.replace(/\$/g, "$$$$") });
+                }
             }
             return out;
         };
@@ -33,21 +38,26 @@ window.Skycord.definePlugin({
             const rules = parse(api.settings.get("rules", ""));
             if (!rules.length) return;
             // leave `code` and ```code blocks``` alone
-            msg.content = msg.content.split(/(```[\s\S]*?```|`[^`\n]*`)/).map((part, i) => {
+            const orig = msg.content;
+            const next = orig.split(/(```[\s\S]*?```|`[^`\n]*`)/).map((part, i) => {
                 if (i % 2) return part;
                 for (const r of rules) part = part.replace(r.re, r.to);
                 return part;
             }).join("");
+            if (next === orig) return;
+            msg.content = next;
             return msg;
         }, 10);
     },
 
     options(api) {
         const raw = String(api.settings.get("rules", "") || "");
+        const comments = raw.split(/\r?\n/).filter(l => /^\s*#/.test(l));
         const pairs = raw.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith("#") && l.includes("=>"))
             .map(l => { const i = l.indexOf("=>"); return [l.slice(0, i).trim(), l.slice(i + 2).trim()]; });
         const builder = api.ui.pairList(pairs, next => {
-            api.settings.set("rules", next.map(([k, v]) => `${k} => ${v}`).join("\n"));
+            const lines = [...comments, ...next.map(([k, v]) => `${k} => ${v}`)];
+            api.settings.set("rules", lines.join("\n"));
         }, {
             leftPlaceholder: "When I type (e.g. ;shrug)",
             rightPlaceholder: "Replace with…",

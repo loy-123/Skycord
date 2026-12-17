@@ -14,19 +14,22 @@ window.Skycord.definePlugin({
         const GS = api.stores.get("GuildStore");
         const SGS = api.stores.get("SelectedGuildStore");
         const GMCS = api.stores.get("GuildMemberCountStore");
+        const GMS = api.stores.get("GuildMemberStore");
         const PS = api.stores.get("PresenceStore");
         if (!GS || !SGS) return false;
 
         api.addStyle(`
             .sc-mc-bar {
+                flex: 0 0 auto;
                 display: flex; align-items: center; justify-content: space-between; gap: 8px;
-                margin: 10px 10px 6px; padding: 7px 11px; border-radius: 10px;
-                background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .09);
+                margin: 10px 10px 4px; padding: 7px 11px; border-radius: 10px;
+                background: var(--background-secondary-alt, rgba(128, 128, 128, .08));
+                border: 1px solid var(--background-modifier-accent, rgba(128, 128, 128, .18));
                 font: 600 11px ui-monospace, "Cascadia Mono", Consolas, monospace;
-                color: #a1a1aa; user-select: none;
+                color: var(--text-muted, #a1a1aa); user-select: none;
             }
             .sc-mc-item { display: inline-flex; align-items: center; gap: 6px; }
-            .sc-mc-item b { color: #ffffff; font-weight: 700; }
+            .sc-mc-item b { color: var(--header-primary, #ffffff); font-weight: 700; }
             .sc-mc-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: #71717a; }
             .sc-mc-dot.on { background: #4ade80; box-shadow: 0 0 7px rgba(74, 222, 128, .7); }
         `);
@@ -49,12 +52,16 @@ window.Skycord.definePlugin({
                     const g = GS.getGuild(guildId);
                     if (g && g.memberCount) total = g.memberCount;
                 }
-                if (!online && PS && typeof PS.getState === "function") {
-                    const st = PS.getState();
-                    if (st && st.statuses) {
-                        // fallback only if store didn't report online count
-                        online = 0;
+                if (!online && GMS && PS && typeof GMS.getMemberIds === "function" && typeof PS.getStatus === "function") {
+                    const ids = GMS.getMemberIds(guildId) || [];
+                    if (!total && ids.length) total = ids.length;
+                    let cnt = 0;
+                    const limit = Math.min(ids.length, 5000);
+                    for (let i = 0; i < limit; i++) {
+                        const st = PS.getStatus(ids[i]);
+                        if (st && st !== "offline" && st !== "invisible") cnt++;
                     }
+                    online = cnt;
                 }
             } catch { }
             return { total, online };
@@ -67,18 +74,23 @@ window.Skycord.definePlugin({
                 for (const el of document.querySelectorAll(".sc-mc-bar")) el.remove();
                 return;
             }
-            const host = document.querySelector('[class*="membersWrap_"] [class*="members_"], aside[class*="membersWrap_"] [class*="scrollerBase_"]');
-            if (!host) return;
+            // Mount outside the virtualized scroller on the outer membersWrap column so rows never shift or overlap
+            const wrap = document.querySelector('aside[class*="membersWrap_"], div[class*="membersWrap_"]');
+            if (!wrap) return;
             const { total, online } = getCounts(gid);
             if (!total && !online) return;
 
-            let bar = host.querySelector(":scope > .sc-mc-bar");
+            // Remove any stray bars in other containers
+            for (const old of document.querySelectorAll(".sc-mc-bar")) {
+                if (old.parentElement !== wrap) old.remove();
+            }
+            let bar = wrap.querySelector(":scope > .sc-mc-bar");
             const sig = gid + ":" + online + ":" + total;
             if (bar && bar.dataset.sig === sig) return;
             if (!bar) {
                 bar = document.createElement("div");
                 bar.className = "sc-mc-bar";
-                host.insertBefore(bar, host.firstChild);
+                wrap.insertBefore(bar, wrap.firstChild);
             }
             bar.dataset.sig = sig;
             bar.textContent = "";

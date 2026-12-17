@@ -95,10 +95,10 @@ window.Skycord.definePlugin({
             diagInfo = "objects with dispatch(): " + sees.length + ", with subscribe()+unsubscribe(): " + subs.length;
             return null;
         }
-        let useTap = true;   // the gateway tap is always on now (v1.4.0)
         const dispatchers = findDispatcher() || [];
+        let useTap = !dispatchers.length;   // only patch global JSON.parse if Flux dispatcher wasn't found
         const startedAt = Date.now();
-        const STORE_NAMES = { msgstore: "MessageStore", userstore: "UserStore", channelstore: "ChannelStore", guildstore: "GuildStore" };
+        const STORE_NAMES = { msgstore: "MessageStore", userstore: "UserStore", channelstore: "ChannelStore", guildstore: "GuildStore", selected: "SelectedChannelStore" };
         const store = (key, needles, pred) => {
             let r;
             try { const s = api.stores && STORE_NAMES[key] ? api.stores.get(STORE_NAMES[key]) : null; if (s && pred(s)) return s; } catch { }
@@ -108,6 +108,7 @@ window.Skycord.definePlugin({
         const users = store("userstore", ["getCurrentUser", "getUser"], o => typeof o.getCurrentUser === "function" && typeof o.getUser === "function");
         const channels = store("channelstore", ["getChannel", "getDMFromUserId"], o => typeof o.getChannel === "function" && typeof o.getDMFromUserId === "function");
         const guilds = store("guildstore", ["getGuild", "getGuilds"], o => typeof o.getGuild === "function" && typeof o.getGuilds === "function");
+        const selectedCh = store("selected", ["getChannelId"], o => typeof o.getChannelId === "function");
         if (!dispatchers.length) {
             const counts = [["_interceptors"], ["_currentDispatchActionType"], ["flushWaitQueue"], ["addInterceptor"], ["Cannot dispatch in the middle"], ["isDispatching"], ["_subscriptions"], ["subscribe", "unsubscribe", "dispatch", "register"]].map(n => n.join("+") + "=" + api.webpack.count(n)).join(", ");
             let st = {}; try { st = api.webpack.stats(); } catch { }
@@ -122,11 +123,13 @@ window.Skycord.definePlugin({
 
         // ---------- media storage (IndexedDB) ----------
         let dbp = null;
+        let dbHandle = null;
+        let pluginStopped = false;
         const idb = () => dbp || (dbp = new Promise((res, rej) => {
             const rq = indexedDB.open("skycord_msglog_media", 1);
             rq.onupgradeneeded = () => { rq.result.createObjectStore("media", { keyPath: "key" }); };
-            rq.onsuccess = () => res(rq.result);
-            rq.onerror = () => rej(rq.error);
+            rq.onsuccess = () => { dbHandle = rq.result; res(dbHandle); };
+            rq.onerror = () => { dbp = null; rej(rq.error); };
         }));
         const idbReq = (mode, fn) => idb().then(db => new Promise((res, rej) => {
             const tx = db.transaction("media", mode);
@@ -219,11 +222,11 @@ window.Skycord.definePlugin({
 
         const objUrls = new Map();   // media key -> blob: URL
         function loadObjUrl(a) {
-            if (!a || !a.key) return Promise.resolve(null);
+            if (!a || !a.key || pluginStopped) return Promise.resolve(null);
             const have = objUrls.get(a.key);
             if (have) return Promise.resolve(have);
             return mediaGet(a.key).then(rec => {
-                if (!rec || !rec.blob) return null;
+                if (pluginStopped || !rec || !rec.blob) return null;
                 const u = URL.createObjectURL(rec.blob);
                 objUrls.set(a.key, u);
                 return u;
@@ -296,8 +299,7 @@ window.Skycord.definePlugin({
                 }));
             } catch { }
         };
-        // Initial sync of existing logs to disk
-        setTimeout(() => { for (const r of log) syncToDisk(r); }, 600);
+        // Only new deletions are synced to disk via syncToDisk(r) in keep() (never replay history on boot!)
 
         const changed = () => { try { api.logs && api.logs.refresh(); } catch { } };
         for (const r of log) for (const a of r.attachments) if (a.key) loadObjUrl(a).then(u => { if (u) changed(); });
@@ -343,6 +345,9 @@ window.Skycord.definePlugin({
         }
         function saveMedia(r, urgent, small) {
             if (!api.settings.get("saveMedia", true)) return;
+            if (r.guild && !api.settings.get("logServers", true)) return;
+            if (!r.guild && !api.settings.get("logDMs", true)) return;
+            if (r.guild && !urgent && api.settings.get("mediaDMsOnly", false)) return;
             r.attachments.forEach((a, i) => {
                 if (a.key) return;
                 if (a.size && a.size > (small ? MEDIA_SMALL : MEDIA_MAX)) return;
@@ -522,9 +527,19 @@ window.Skycord.definePlugin({
                 if (!d || attached.includes(d)) continue;
                 const i = attached.push(d) - 1;
                 hits[i] = 0;
-                const count = () => { hits[i]++; };
-                const seen = () => { stats.msgEvents++; };
-                const pairs = [["MESSAGE_CREATE", count], ["MESSAGE_CREATE", seen], ["MESSAGE_UPDATE", seen], ["MESSAGE_DELETE", seen], ["MESSAGE_DELETE_BULK", seen], ["LOAD_MESSAGES_SUCCESS", seen], ["MESSAGE_CREATE", onCreate], ["LOAD_MESSAGES_SUCCESS", onLoad], ["MESSAGE_UPDATE", onUpdate], ["MESSAGE_DELETE", onDelete], ["MESSAGE_DELETE_BULK", onDelete]];
+                const onCreateWrap = action => { hits[i]++; stats.msgEvents++; onCreate(action); };
+                const onLoadWrap = action => { stats.msgEvents++; onLoad(action); };
+                const onUpdateWrap = action => { stats.msgEvents++; onUpdate(action); };
+                const onDeleteWrap = action => { stats.msgEvents++; onDelete(action); };
+                const onSelectCh = () => { if (log.length) schedule(120); };
+                const pairs = [
+                    ["MESSAGE_CREATE", onCreateWrap],
+                    ["LOAD_MESSAGES_SUCCESS", onLoadWrap],
+                    ["MESSAGE_UPDATE", onUpdateWrap],
+                    ["MESSAGE_DELETE", onDeleteWrap],
+                    ["MESSAGE_DELETE_BULK", onDeleteWrap],
+                    ["CHANNEL_SELECT", onSelectCh]
+                ];
                 let subOk = 0;
                 for (const [t, f] of pairs) { try { d.subscribe(t, f); subOk++; } catch (e) { api.log("subscribe failed: " + (e && e.message || e)); } }
                 api.cleanup(() => { for (const [t, f] of pairs) { try { d.unsubscribe(t, f); } catch { } } });
@@ -583,7 +598,7 @@ window.Skycord.definePlugin({
             else if (t === "MESSAGE_DELETE_BULK") onDelete({ type: "MESSAGE_DELETE_BULK", ids: d.ids, channelId: d.channel_id, guildId: d.guild_id });
         }
         // Only hook global JSON.parse if no Flux dispatcher was found (Discord desktop uses binary ETF anyway)
-        if (useTap || !attached.length) {
+        if (useTap && !attached.length) {
             api.patch(JSON, "parse", orig => function (...a) {
                 const r = orig.apply(this, a);
                 try { if (r && typeof r === "object" && r.op === 0 && typeof r.t === "string") tapHandle(r); } catch { }
@@ -602,7 +617,11 @@ window.Skycord.definePlugin({
         // (v1.5.0 ignored the newest/oldest message, which is exactly what you delete when you test it.)
         // If the same event also arrives through the dispatcher, the duplicate is ignored.
         const diffOn = () => stats.msgEvents === 0;   // status line only: no live events from Discord, this watcher does all the work
-        const openCh = () => { const m = /\/channels\/[^/]+\/(\d+)/.exec(location.pathname); return m ? m[1] : ""; };
+        const openCh = () => {
+            try { if (selectedCh && selectedCh.getChannelId) { const id = selectedCh.getChannelId(); if (id) return String(id); } } catch { }
+            const m = /\/channels\/[^/]+\/(\d+)/.exec(location.pathname);
+            return m ? m[1] : "";
+        };
         const gidOf = ch => {
             try { const c = channels && channels.getChannel(ch); const g = c && (c.guild_id || c.guildId); if (g) return g; } catch { }
             const m = /\/channels\/([^/]+)\/(\d+)/.exec(location.pathname);   // no channel store on this build: the address bar knows
@@ -645,7 +664,9 @@ window.Skycord.definePlugin({
             if (!cm) return;
             const raw = Array.isArray(cm._array) ? cm._array : null;
             const prev = chState.get(ch);
-            if (prev && raw && prev.cm === cm && prev.len === raw.length) return;   // nothing changed in this channel
+            const firstId = raw && raw.length ? String(raw[0] && raw[0].id || "") : "";
+            const lastId = raw && raw.length ? String(raw[raw.length - 1] && raw[raw.length - 1].id || "") : "";
+            if (prev && raw && prev.cm === cm && prev.len === raw.length && prev.firstId === firstId && prev.lastId === lastId) return;   // nothing changed in this channel
             let list;
             try { list = typeof cm.toArray === "function" ? cm.toArray() : (raw || []); } catch { return; }
             const arr = list.filter(sentOnly);
@@ -678,7 +699,7 @@ window.Skycord.definePlugin({
                     for (const id of gone) { stats.viaStore++; onDelete({ type: "MESSAGE_DELETE", id, channelId: ch, guildId: gid }); }
                 }
             }
-            chState.set(ch, { cm, len: raw ? raw.length : -1, ids, ready });
+            chState.set(ch, { cm, len: raw ? raw.length : -1, firstId, lastId, ids, ready });
             if (chState.size > 300) chState.delete(chState.keys().next().value);
         }
         function checkAll() {
@@ -746,7 +767,10 @@ window.Skycord.definePlugin({
         }
 
         function watchTick() {
+            if (pluginStopped) return;
             trimCache();
+            // When Flux is actively delivering real message events, skip the 300-channel fallback scan
+            if (gatewayAlive()) return;
             const oc = openCh();
             if (oc) touchCh(oc);
             if (messages) checkAll();
@@ -754,10 +778,10 @@ window.Skycord.definePlugin({
         }
         let wtimer = 0;
         const scheduleWatch = ms => {
-            if (wtimer) return;
+            if (wtimer || pluginStopped || gatewayAlive()) return;
             wtimer = setTimeout(() => { wtimer = 0; try { watchTick(); } catch (e) { api.log("watch error: " + (e && e.message || e)); } }, ms || 250);
         };
-        const kick = () => scheduleWatch(40);
+        const kick = () => scheduleWatch(60);
         if (messages) {
             try {
                 messages.addChangeListener(kick);
@@ -766,11 +790,11 @@ window.Skycord.definePlugin({
             } catch (e) { api.log("message store change listener failed: " + (e && e.message || e)); }
         }
         const swTimer = setInterval(() => {
-            if (document.hidden) return;
+            if (document.hidden || gatewayAlive()) return;
             try { watchTick(); } catch (e) { api.log("watch error: " + (e && e.message || e)); }
         }, stats.storeListener ? 10000 : 1500);
-        api.cleanup(() => { clearInterval(swTimer); clearTimeout(wtimer); });
-        setTimeout(() => { try { watchTick(); } catch { } }, 300);
+        const initWatchTimer = setTimeout(() => { try { watchTick(); } catch { } }, 300);
+        api.cleanup(() => { clearInterval(swTimer); clearTimeout(wtimer); clearTimeout(initWatchTimer); });
 
         // ---------- ghost entries in the chat ----------
         api.addStyle(`
@@ -881,8 +905,7 @@ window.Skycord.definePlugin({
         function sync() {
             const ol = listEl();
             if (!ol) return;
-            const chm = /\/channels\/[^/]+\/(\d+)/.exec(location.pathname);
-            const ch = chm ? chm[1] : null;
+            const ch = openCh() || null;
 
             const natives = itemsOf(ol).filter(i => !i.ghost);
             const nativeIds = new Set(natives.map(i => i.id));
@@ -920,13 +943,29 @@ window.Skycord.definePlugin({
         }
         api.dom.observe(() => {
             if (document.hidden) return;
-            if (!stats.storeListener) scheduleWatch(350);
+            if (!stats.storeListener && !gatewayAlive()) scheduleWatch(350);
             if (log.length) schedule(250);
         }, { throttle: 750 });
         api.on(window, "popstate", () => schedule(200));
-        const poll = setInterval(() => { if (!document.hidden && log.length) schedule(0); }, 4000);
 
         // ---------- log management ----------
+        function syncDiskLogCache(cat, removeId) {
+            try {
+                const dl = window.__skycordDiskLogs;
+                if (!dl) return;
+                if (removeId) {
+                    if (Array.isArray(dl.servers)) dl.servers = dl.servers.filter(x => String(x && x.id) !== removeId);
+                    if (Array.isArray(dl.dms)) dl.dms = dl.dms.filter(x => String(x && x.id) !== removeId);
+                } else if (!cat || cat === "all") {
+                    dl.servers = [];
+                    dl.dms = [];
+                } else if (cat === "servers") {
+                    dl.servers = [];
+                } else if (cat === "dms") {
+                    dl.dms = [];
+                }
+            } catch { }
+        }
         function removeOne(id) {
             id = String(id);
             const rec = log.find(q => q.id === id);
@@ -938,10 +977,12 @@ window.Skycord.definePlugin({
             log = log.filter(q => q.id !== id);
             logged.delete(id);
             dismissedInChat.delete(id);
+            syncDiskLogCache(null, id);
             save();
             saveDismissed();
             document.querySelectorAll('li.blx-del[data-id="' + id + '"]').forEach(el => el.remove());
             changed();
+            return true;
         }
         function dropAllMedia(list) {
             for (const r of list) for (const a of r.attachments || []) if (a.key) { mediaDel(a.key); const u = objUrls.get(a.key); if (u) { URL.revokeObjectURL(u); objUrls.delete(a.key); } }
@@ -949,13 +990,14 @@ window.Skycord.definePlugin({
         function clearCategory(cat) {
             if (!cat || cat === "all") {
                 clearAll();
-                return;
+                return true;
             }
             if (cat === "servers") {
                 const toDrop = log.filter(r => r.guild);
                 dropAllMedia(toDrop);
                 toDrop.forEach(r => { logged.delete(r.id); dismissedInChat.delete(r.id); });
                 log = log.filter(r => !r.guild);
+                syncDiskLogCache("servers");
                 save();
                 saveDismissed();
                 try { console.log("[skycord] cmd:log-clear:servers"); } catch { }
@@ -963,11 +1005,13 @@ window.Skycord.definePlugin({
                     if (el.getAttribute("data-guild")) el.remove();
                 });
                 changed();
+                return true;
             } else if (cat === "dms") {
                 const toDrop = log.filter(r => !r.guild);
                 dropAllMedia(toDrop);
                 toDrop.forEach(r => { logged.delete(r.id); dismissedInChat.delete(r.id); });
                 log = log.filter(r => r.guild);
+                syncDiskLogCache("dms");
                 save();
                 saveDismissed();
                 try { console.log("[skycord] cmd:log-clear:dms"); } catch { }
@@ -975,11 +1019,14 @@ window.Skycord.definePlugin({
                     if (!el.getAttribute("data-guild")) el.remove();
                 });
                 changed();
+                return true;
             }
+            return false;
         }
         function clearAll() {
             dropAllMedia(log);
             log = []; logged.clear(); dismissedInChat.clear();
+            syncDiskLogCache("all");
             save();
             saveDismissed();
             try { console.log("[skycord] cmd:log-clear:all"); } catch { }
@@ -987,13 +1034,13 @@ window.Skycord.definePlugin({
             changed();
         }
         function clearHere() {
-            const m = /\/channels\/[^/]+\/(\d+)/.exec(location.pathname);
-            if (!m) return;
+            const ch = openCh();
+            if (!ch) return;
             // Dismiss current channel from chat view (keeps safely in logs & PC)
-            for (const r of log) if (r.ch === m[1]) dismissedInChat.add(r.id);
+            for (const r of log) if (r.ch === ch) dismissedInChat.add(r.id);
             saveDismissed();
             document.querySelectorAll("li.blx-del").forEach(el => {
-                if (el.getAttribute("data-ch") === m[1]) el.remove();
+                if (el.getAttribute("data-ch") === ch) el.remove();
             });
             changed();
         }
@@ -1020,19 +1067,21 @@ window.Skycord.definePlugin({
         });
 
         api.cleanup(() => {
-            clearInterval(poll);
+            pluginStopped = true;
             clearTimeout(timer);
             timer = 0;
             queue.length = 0;
             document.querySelectorAll("li.blx-del").forEach(el => el.remove());
             for (const u of objUrls.values()) { try { URL.revokeObjectURL(u); } catch { } }
             objUrls.clear();
+            if (dbHandle) { try { dbHandle.close(); } catch { } dbHandle = null; }
+            dbp = null;
             blxMsgLog = null; blxMsgLogNote = "";
         });
 
         blxMsgLog = {
             count: () => log.length,
-            countHere: () => { const m = /\/channels\/[^/]+\/(\d+)/.exec(location.pathname); return m ? log.filter(r => r.ch === m[1]).length : 0; },
+            countHere: () => { const ch = openCh(); return ch ? log.filter(r => r.ch === ch).length : 0; },
             cached: () => cache.size,
             stats: () => stats,
             mediaMB: () => Math.round(mediaBytes / 1048576),
@@ -1067,6 +1116,7 @@ window.Skycord.definePlugin({
             row("Log direct messages", toggle(api.settings.get("logDMs", true), v => api.settings.set("logDMs", v))),
             row("Log servers", toggle(api.settings.get("logServers", true), v => api.settings.set("logServers", v))),
             row("Save images / videos / files", toggle(api.settings.get("saveMedia", true), v => api.settings.set("saveMedia", v))),
+            row("Pre-cache media in DMs only (saves bandwidth)", toggle(api.settings.get("mediaDMsOnly", false), v => api.settings.set("mediaDMsOnly", v))),
             row("Also log DM deletes that were never seen", toggle(api.settings.get("logUnknown", true), v => api.settings.set("logUnknown", v))),
             row("Do not log my own deleted messages", toggle(api.settings.get("ignoreSelf", false), v => api.settings.set("ignoreSelf", v))),
             row("Clear the log of the open channel", chip("clear channel", () => blxMsgLog.clearHere())),

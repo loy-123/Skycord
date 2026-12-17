@@ -26,22 +26,24 @@ window.Skycord.definePlugin({
             if (mode === "relative" && same(d, y)) return (navigator.language || "").startsWith("pl") ? "wczoraj " + time : "yesterday " + time;
             return date + " " + time;
         };
-        let cachedFs = "";
+        let cachedHeaderFs = "", cachedGutterFs = "";
         const fix = el => {
             const iso = el.getAttribute("datetime");
             if (!iso) return;
             const d = new Date(iso);
             if (isNaN(d)) return;
-            // grouped messages show a small time in the gutter; keep that one short
-            const short = !el.closest("h3"); // the message header (name + time) is an <h3>; gutter times are not
+            // grouped messages show a small time in the gutter; keep that one short with its own font size
+            const short = !el.closest("h3");
             const text = label(d, short);
             if (el.getAttribute("data-bc-ts") === text) return;
             if (!el.style.getPropertyValue("--bc-ts-fs")) {
-                if (!cachedFs) {
+                let fs = short ? cachedGutterFs : cachedHeaderFs;
+                if (!fs) {
                     el.removeAttribute("data-bc-ts");
-                    cachedFs = getComputedStyle(el).fontSize || ".75rem";
+                    fs = getComputedStyle(el).fontSize || (short ? ".6875rem" : ".75rem");
+                    if (short) cachedGutterFs = fs; else cachedHeaderFs = fs;
                 }
-                el.style.setProperty("--bc-ts-fs", cachedFs);
+                el.style.setProperty("--bc-ts-fs", fs);
             }
             el.setAttribute("data-bc-ts", text);
         };

@@ -19,6 +19,10 @@ window.Skycord.definePlugin({
         this.__voice = api.stores && api.stores.get("VoiceStateStore");
         this.__sel = api.stores && api.stores.get("SelectedChannelStore");
         this.__users = api.stores && api.stores.get("UserStore");
+        api.cleanup(() => {
+            this.__setVol = null; this.__getVol = null; this.__media = null;
+            this.__voice = null; this.__sel = null; this.__users = null;
+        });
         return true;
     },
 
@@ -47,7 +51,7 @@ window.Skycord.definePlugin({
                 for (const uid of Object.keys(states)) {
                     if (me && uid === me.id) continue;
                     let name = uid;
-                    try { const u = this.__users.getUser(uid); if (u) name = u.global_name || u.username; } catch { }
+                    try { const u = this.__users.getUser(uid); if (u) name = u.globalName || u.global_name || u.username || uid; } catch { }
                     rows.push(slider(uid, name));
                 }
             }
@@ -56,10 +60,17 @@ window.Skycord.definePlugin({
         // manual: set by user ID
         const idIn = api.ui.input("", () => { }, "user ID"); idIn.style.width = "180px";
         const volIn = api.ui.input(150, () => { }, "150", "number");
+        volIn.min = "0"; volIn.max = "500";
         const applyBtn = h("button", { type: "button", class: "fc-btn", style: "height:30px" }, "Set");
         applyBtn.addEventListener("click", () => {
-            const id = (idIn.value || "").trim(), v = Math.round(Number(volIn.value) || 0);
-            if (/^\d{15,}$/.test(id)) { this.__setVol(id, v); api.toast("Set volume for " + id + " to " + v + "%", "#80d09c", 2000); }
+            const id = (idIn.value || "").trim();
+            const v = Math.max(0, Math.min(500, Math.round(Number(volIn.value) || 0)));
+            volIn.value = String(v);
+            if (/^\d{15,}$/.test(id)) {
+                this.__setVol(id, v);
+                const applied = this.__getVol ? this.__getVol(id) : v;
+                api.toast("Set volume for " + id + " to " + (applied || v) + "%", "#80d09c", 2000);
+            }
             else api.toast("Enter a valid user ID", "#e8c478", 2000);
         });
 

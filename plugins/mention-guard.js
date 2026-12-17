@@ -14,15 +14,19 @@ window.Skycord.definePlugin({
             // ignore mentions inside code
             const text = msg.content.replace(/```[\s\S]*?```|`[^`\n]*`/g, "");
             if (!text.includes("@")) return;
-            const parse = msg.allowed_mentions && Array.isArray(msg.allowed_mentions.parse) ? msg.allowed_mentions.parse : null;
+            const am = msg.allowed_mentions;
+            const parse = am && Array.isArray(am.parse) ? am.parse : null;
+            const allowEveryone = !parse || parse.includes("everyone");
+            const allowRoles = !parse || parse.includes("roles") || (am && Array.isArray(am.roles) && am.roles.length > 0);
+            const allowUsers = !parse || parse.includes("users") || (am && Array.isArray(am.users) && am.users.length > 0);
             const reasons = [];
-            const mass = text.match(/@(everyone|here)\b/g);
-            if (mass && api.settings.get("mass", true) && (!parse || parse.includes("everyone"))) reasons.push([...new Set(mass)].join(" and "));
+            const mass = text.match(/(?<![\w.])@(everyone|here)\b/g);
+            if (mass && api.settings.get("mass", true) && allowEveryone) reasons.push([...new Set(mass)].join(" and "));
             const roles = new Set(text.match(/<@&\d+>/g) || []);
-            if (roles.size && api.settings.get("roles", true)) reasons.push(roles.size + " role ping" + (roles.size > 1 ? "s" : ""));
+            if (roles.size && api.settings.get("roles", true) && allowRoles) reasons.push(roles.size + " role ping" + (roles.size > 1 ? "s" : ""));
             const users = new Set(text.match(/<@!?\d+>/g) || []);
-            const max = Number(api.settings.get("users", 5)) || 5;
-            if (users.size >= max) reasons.push(users.size + " user pings");
+            const max = Math.max(2, Number(api.settings.get("users", 5)) || 5);
+            if (users.size >= max && allowUsers) reasons.push(users.size + " user pings");
             if (!reasons.length) return;
             return api.ui.confirm("Ping " + reasons.join(", ") + "?",
                 "This message will notify: " + reasons.join(", ") + ".\n\n" + msg.content.slice(0, 300) + (msg.content.length > 300 ? "…" : ""),

@@ -21,39 +21,43 @@ window.Skycord.definePlugin({
             } catch { return false; }
         };
 
-        // 1. Unlock EmojiStore usability checks so you can pick any server's / animated emoji in the picker
-        if (api.settings.get("emojis", true) !== false) {
-            const emojiPerms = api.webpack.findByProps(["isEmojiDisabled", "isEmojiFiltered"], "isEmojiDisabled")
-                || api.webpack.findByProps(["getEmojiUnavailableReason"], "getEmojiUnavailableReason");
-            if (emojiPerms) {
-                for (const fn of ["isEmojiDisabled", "isEmojiFiltered", "isEmojiPremiumLocked"]) {
-                    if (typeof emojiPerms[fn] === "function") {
-                        api.patch(emojiPerms, fn, () => () => false);
-                    }
+        // 1. Unlock EmojiStore usability checks dynamically (respects live setting changes!)
+        const emojiPerms = api.webpack.findByProps(["isEmojiDisabled", "isEmojiFiltered"], "isEmojiDisabled")
+            || api.webpack.findByProps(["getEmojiUnavailableReason"], "getEmojiUnavailableReason");
+        if (emojiPerms) {
+            for (const fn of ["isEmojiDisabled", "isEmojiFiltered", "isEmojiPremiumLocked"]) {
+                if (typeof emojiPerms[fn] === "function") {
+                    api.patch(emojiPerms, fn, orig => function (...args) {
+                        if (api.settings.get("emojis", true) !== false) return false;
+                        return orig.apply(this, args);
+                    });
                 }
-                if (typeof emojiPerms.getEmojiUnavailableReason === "function") {
-                    api.patch(emojiPerms, "getEmojiUnavailableReason", orig => function (...args) {
-                        const r = orig.apply(this, args);
-                        // 0=PREMIUM_LOCKED, 2=EXTERNAL_DISALLOWED, 3=DISALLOW_CUSTOM_ANIMATED
-                        if (r === 0 || r === 2 || r === 3) return null;
-                        return r;
+            }
+            if (typeof emojiPerms.getEmojiUnavailableReason === "function") {
+                api.patch(emojiPerms, "getEmojiUnavailableReason", orig => function (...args) {
+                    const r = orig.apply(this, args);
+                    // 0=DISALLOW_EXTERNAL, 2=PREMIUM_LOCKED, 3=DISALLOW_CUSTOM_ANIMATED
+                    if (api.settings.get("emojis", true) !== false && (r === 0 || r === 2 || r === 3)) return null;
+                    return r;
+                });
+            }
+        }
+
+        // 2. Unlock client-side Go Live stream quality checks dynamically (1080p / Source / 60fps)
+        const streamMod = api.webpack.findByProps(["canStreamQuality", "canStreamMidQuality"], "canStreamQuality")
+            || api.webpack.findByProps(["canUseHighVideoUploadQuality"], "canUseHighVideoUploadQuality");
+        if (streamMod) {
+            for (const k of ["canStreamQuality", "canStreamMidQuality", "canStreamHighQuality", "canUseHighVideoUploadQuality"]) {
+                if (typeof streamMod[k] === "function") {
+                    api.patch(streamMod, k, orig => function (...args) {
+                        if (api.settings.get("streamQuality", true) !== false) return true;
+                        return orig.apply(this, args);
                     });
                 }
             }
         }
 
-        // 2. Unlock client-side Go Live stream quality checks (1080p / Source / 60fps)
-        if (api.settings.get("streamQuality", true) !== false) {
-            const streamMod = api.webpack.findByProps(["canStreamQuality", "canStreamMidQuality"], "canStreamQuality")
-                || api.webpack.findByProps(["canUseHighVideoUploadQuality"], "canUseHighVideoUploadQuality");
-            if (streamMod) {
-                for (const k of ["canStreamQuality", "canStreamMidQuality", "canStreamHighQuality", "canUseHighVideoUploadQuality"]) {
-                    if (typeof streamMod[k] === "function") api.patch(streamMod, k, () => () => true);
-                }
-            }
-        }
-
-        // 3. Rewrite unusable <:name:id> / <a:name:id> in sent messages into crisp Discord CDN links
+        // 3. Rewrite unusable <:name:id> / <a:name:id> outside code blocks into crisp Discord CDN links
         api.messages.onSend((msg, ctx) => {
             if (api.settings.get("emojis", true) === false) return;
             if (!msg || typeof msg.content !== "string" || hasRealNitro()) return;
@@ -65,22 +69,24 @@ window.Skycord.definePlugin({
             } catch { }
 
             let changed = false;
-            const out = msg.content.replace(/<(a)?:([a-zA-Z0-9_~]+):(\d{17,20})>/g, (full, anim, name, id) => {
-                // Keep static emoji from the SAME server native
-                let emojiObj = null;
-                try { emojiObj = ES && ES.getCustomEmojiById && ES.getCustomEmojiById(id); } catch { }
-                const sameGuild = emojiObj && curGuildId && String(emojiObj.guildId) === curGuildId;
-                if (!anim && sameGuild) return full;
-                changed = true;
-                const ext = anim ? "gif" : "webp";
-                const q = anim ? `size=${size}` : `size=${size}&quality=lossless`;
-                return `[${name}](https://cdn.discordapp.com/emojis/${id}.${ext}?${q})`;
-            });
+            const out = msg.content.split(/(```[\s\S]*?```|`[^`\n]*`)/).map((part, idx) => {
+                if (idx % 2 === 1) return part; // leave code blocks untouched
+                return part.replace(/<(a)?:([a-zA-Z0-9_~]+):(\d{17,20})>/g, (full, anim, name, id) => {
+                    let emojiObj = null;
+                    try { emojiObj = ES && ES.getCustomEmojiById && ES.getCustomEmojiById(id); } catch { }
+                    const sameGuild = emojiObj && curGuildId && String(emojiObj.guildId) === curGuildId;
+                    if (!anim && sameGuild) return full;
+                    changed = true;
+                    const ext = anim ? "gif" : "webp";
+                    const q = anim ? `size=${size}` : `size=${size}&quality=lossless`;
+                    return `https://cdn.discordapp.com/emojis/${id}.${ext}?${q}`;
+                });
+            }).join("");
             if (changed) {
                 msg.content = out;
                 return msg;
             }
-        }, 35);
+        }, 55);
     },
 
     options(api) {

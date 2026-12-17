@@ -16,9 +16,8 @@ window.Skycord.definePlugin({
             try {
                 if (sel && typeof sel.getVoiceChannelId === "function") return sel.getVoiceChannelId() || null;
             } catch { }
-            return document.querySelector('[aria-label="Disconnect"], button[aria-label*="Disconnect"], section[class*="rtcConnectionStatus"]') ? "dom" : null;
+            return document.querySelector('[class*="rtcConnectionStatus"], [aria-label="Disconnect"], button[aria-label*="Disconnect"], button[aria-label*="Rozłącz" i]') ? "dom" : null;
         };
-        if (!sel && !getVoiceId) return false;
 
         api.addStyle(`
         #skycord-calltimer{display:none;margin:4px 8px 0;padding:0;pointer-events:none;user-select:none}
@@ -52,7 +51,7 @@ window.Skycord.definePlugin({
             const panels = [...document.querySelectorAll('section[class*="panels"], section[aria-label="User status and settings"], [aria-label*="User area"]')]
                 .find(n => !n.closest("#skycord-panel") && !n.closest('[role="dialog"],[aria-modal="true"]'));
             if (!panels) return { panels: null, voiceRow: null };
-            const rtc = panels.querySelector('[class*="rtcConnectionStatus"], [aria-label="Disconnect"], button[aria-label*="Disconnect"]');
+            const rtc = panels.querySelector('[class*="rtcConnectionStatus"], [aria-label="Disconnect"], button[aria-label*="Disconnect"], button[aria-label*="Rozłącz" i]');
             let voiceRow = rtc;
             while (voiceRow && voiceRow.parentElement !== panels) voiceRow = voiceRow.parentElement;
             if (!voiceRow) voiceRow = [...panels.children].find(c => c !== el && !c.classList?.contains("bsp-card")) || null;
@@ -79,11 +78,11 @@ window.Skycord.definePlugin({
         };
 
         const tick = () => {
-            if (document.hidden) return;
             const vid = getVoiceId();
             if (vid) {
                 if (!start || (vid !== curChannel && vid !== "dom" && curChannel !== "dom")) start = Date.now();
                 curChannel = vid;
+                if (document.hidden) return;
                 const s = Math.floor((Date.now() - start) / 1000);
                 const hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60;
                 const p = n => String(n).padStart(2, "0");

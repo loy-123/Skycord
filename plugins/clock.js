@@ -12,12 +12,21 @@ window.Skycord.definePlugin({
     start(api) {
         const { h } = api.ui;
         const el = h("div", { id: "skycord-clock" });
-        const pos = api.settings.get("pos", "br");
-        const edge = { br: "bottom:8px;right:16px", bl: "bottom:8px;left:76px", tr: "top:8px;right:16px", tl: "top:8px;left:76px" }[pos] || "bottom:8px;right:16px";
-        el.style.cssText = "position:fixed;" + edge + ";z-index:1000;pointer-events:none;padding:3px 10px;border-radius:8px;" +
-            "background:rgba(11,16,24,.88);border:1px solid rgba(155,208,255,.14);color:#e8ecf2;font:600 12px var(--ig-font,ui-monospace,monospace);letter-spacing:.02em";
+        const EDGES = {
+            br: "bottom:74px;right:16px",
+            bl: "bottom:74px;left:316px",
+            tr: "top:44px;right:16px",
+            tl: "top:44px;left:84px"
+        };
+        const position = () => {
+            const pos = api.settings.get("pos", "tr");
+            const edge = EDGES[pos] || EDGES.tr;
+            el.style.cssText = "position:fixed;" + edge + ";z-index:1000;pointer-events:none;padding:3px 10px;border-radius:8px;" +
+                "background:rgba(11,16,24,.88);border:1px solid rgba(155,208,255,.14);color:#e8ecf2;font:600 12px var(--ig-font,ui-monospace,monospace);letter-spacing:.02em";
+        };
+        position();
         document.body.append(el);
-        api.cleanup(() => el.remove());
+        api.cleanup(() => { el.remove(); this.__tick = null; this.__position = null; });
 
         let lastTxt = "";
         const tick = () => {
@@ -33,6 +42,7 @@ window.Skycord.definePlugin({
         const t = setInterval(tick, 1000);
         api.cleanup(() => clearInterval(t));
         this.__tick = tick;
+        this.__position = position;
     },
 
     options(api) {
@@ -41,9 +51,8 @@ window.Skycord.definePlugin({
         return [
             api.ui.row("24-hour clock", api.ui.toggle(api.settings.get("h24", true), v => { api.settings.set("h24", v); re(); })),
             api.ui.row("Show seconds", api.ui.toggle(api.settings.get("seconds", false), v => { api.settings.set("seconds", v); re(); })),
-            api.ui.row("Corner", api.ui.select([["br", "Bottom-right"], ["bl", "Bottom-left"], ["tr", "Top-right"], ["tl", "Top-left"]], api.settings.get("pos", "br"), v => api.settings.set("pos", v))),
-            api.ui.row("Second time zone", api.ui.select(zones.map(z => [z, z || "none"]), api.settings.get("tz", ""), v => { api.settings.set("tz", v); re(); })),
-            api.ui.note("Corner change applies after turning the plugin off and on.")
+            api.ui.row("Corner", api.ui.select([["tr", "Top-right"], ["tl", "Top-left"], ["br", "Bottom-right"], ["bl", "Bottom-left"]], api.settings.get("pos", "tr"), v => { api.settings.set("pos", v); if (this.__position) this.__position(); })),
+            api.ui.row("Second time zone", api.ui.select(zones.map(z => [z, z || "none"]), api.settings.get("tz", ""), v => { api.settings.set("tz", v); re(); }))
         ];
     }
 });

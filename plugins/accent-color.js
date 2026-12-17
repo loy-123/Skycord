@@ -64,19 +64,17 @@ window.Skycord.definePlugin({
             nav[class*="guilds_"] [class*="pill_"] span{
                 background-color:${hex}!important
             }
-            [class*="channelTextArea"]>[class*="scrollableContainer"]:focus-within{
+            [class*="channelTextArea"] [class*="scrollableContainer"]:focus-within{
                 border-color:rgba(${r},${g},${b},.58)!important
             }
             [class*="interactiveSelected_"],
-            [class*="modeSelected_"] [class*="link_"],
-            [class*="selected_"][class*="container_"]{
+            [class*="modeSelected_"] [class*="link_"]{
                 background:rgba(${r},${g},${b},.15)!important;
                 border-left:2px solid ${hex}!important
             }
-            [class*="item_"][class*="focused_"],
-            [class*="menu_"] [class*="item_"]:hover{
-                background:rgba(${r},${g},${b},.18)!important;
-                color:#f3f7ff!important
+            [class*="menu_"] [class*="item_"][class*="focused_"]:not([class*="colorDanger_"]),
+            [class*="menu_"] [class*="item_"]:not([class*="colorDanger_"]):hover{
+                background:rgba(${r},${g},${b},.18)!important
             }
             [class*="numberBadge_"]{
                 background:${hex}!important;
@@ -105,39 +103,57 @@ window.Skycord.definePlugin({
             ["#e8c478", "Gold"], ["#e53935", "Crimson"], ["#f0888a", "Coral"], ["#76d0d0", "Teal"], ["#e8ecf2", "White"]
         ];
         const current = () => String(api.settings.get("color", "#9dbfea")).toLowerCase();
-        const set = hex => { api.settings.set("color", hex); if (applyAccent) applyAccent(); draw(); };
+        const cur0 = current();
+        const syncDiscord = api.settings.get("syncDiscord", true) !== false;
 
-        const view = h("div");
-        const draw = () => {
-            const cur = current();
-            const syncDiscord = api.settings.get("syncDiscord", true) !== false;
-            const swatches = h("div", { style: "display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 10px" },
-                ...PRESETS.map(([hex, name]) => {
-                    const on = hex === cur;
-                    const sw = h("div", {
-                        title: name + " " + hex,
-                        style: "width:30px;height:30px;border-radius:8px;cursor:pointer;background:" + hex + ";" +
-                            "box-shadow:" + (on ? "0 0 0 2px #0c0c0c,0 0 0 4px " + hex : "inset 0 0 0 1px rgba(255,255,255,.15)") + ";transition:transform .12s"
-                    });
-                    sw.addEventListener("mouseenter", () => sw.style.transform = "scale(1.12)");
-                    sw.addEventListener("mouseleave", () => sw.style.transform = "");
-                    sw.addEventListener("click", () => set(hex));
-                    return sw;
-                }));
-            const picker = h("input", { type: "color", value: /^#[0-9a-f]{6}$/i.test(cur) ? cur : "#9dbfea", style: "width:40px;height:32px;padding:0;border:1px solid var(--bc-line);border-radius:8px;background:transparent;cursor:pointer" });
-            picker.addEventListener("input", () => set(picker.value));
-            const hexIn = api.ui.input(cur, v => { const n = /^#?[0-9a-f]{6}$/i.test(String(v).trim()); if (n) set(String(v).trim().replace(/^#?/, "#")); }, "#9dbfea");
-            hexIn.style.width = "110px";
-            view.replaceChildren(
-                api.ui.note("Recolors Skycord and harmonizes your active Discord theme, server rail, folders, Spotify & HUDs cleanly with one accent."),
-                h("div", { style: "font-size:10.5px;font-weight:700;letter-spacing:.04em;color:var(--ig-accent,#9dbfea);text-transform:uppercase;margin-bottom:6px" }, "Presets"),
-                swatches,
-                api.ui.row("Custom color", h("div", { style: "display:flex;gap:8px;align-items:center" }, picker, hexIn)),
-                api.ui.row("Apply accent to active Discord theme, servers & widgets",
-                    api.ui.toggle(syncDiscord, v => { api.settings.set("syncDiscord", v); if (applyAccent) applyAccent(); }))
-            );
+        const swMap = new Map();
+        const syncActive = hex => {
+            const low = String(hex || "").toLowerCase();
+            for (const [hVal, sw] of swMap) {
+                const on = hVal === low;
+                sw.style.boxShadow = on ? ("0 0 0 2px #0c0c0c,0 0 0 4px " + hVal) : "inset 0 0 0 1px rgba(255,255,255,.15)";
+            }
+            if (/^#[0-9a-f]{6}$/i.test(low)) picker.value = low;
+            if (document.activeElement !== hexIn) hexIn.value = low;
         };
-        draw();
-        return [view];
+        let saveDeb = 0;
+        const set = (hex, immediate) => {
+            syncActive(hex);
+            clearTimeout(saveDeb);
+            const commit = () => { api.settings.set("color", hex); if (applyAccent) applyAccent(); };
+            if (immediate) commit();
+            else saveDeb = setTimeout(commit, 90);
+        };
+
+        const swatches = h("div", { style: "display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 10px" },
+            ...PRESETS.map(([hex, name]) => {
+                const sw = h("div", {
+                    title: name + " " + hex,
+                    style: "width:30px;height:30px;border-radius:8px;cursor:pointer;background:" + hex + ";transition:transform .12s"
+                });
+                sw.addEventListener("mouseenter", () => sw.style.transform = "scale(1.12)");
+                sw.addEventListener("mouseleave", () => sw.style.transform = "");
+                sw.addEventListener("click", () => set(hex, true));
+                swMap.set(hex, sw);
+                return sw;
+            }));
+        const picker = h("input", { type: "color", value: /^#[0-9a-f]{6}$/i.test(cur0) ? cur0 : "#9dbfea", style: "width:40px;height:32px;padding:0;border:1px solid var(--bc-line);border-radius:8px;background:transparent;cursor:pointer" });
+        picker.addEventListener("input", () => set(picker.value, false));
+        picker.addEventListener("change", () => set(picker.value, true));
+        const hexIn = api.ui.input(cur0, v => {
+            const n = /^#?[0-9a-f]{6}$/i.test(String(v).trim());
+            if (n) set(String(v).trim().replace(/^#?/, "#").toLowerCase(), true);
+        }, "#9dbfea");
+        hexIn.style.width = "110px";
+        syncActive(cur0);
+
+        return [
+            api.ui.note("Recolors Skycord and harmonizes your active Discord theme, server rail, folders, Spotify & HUDs cleanly with one accent."),
+            h("div", { style: "font-size:10.5px;font-weight:700;letter-spacing:.04em;color:var(--ig-accent,#9dbfea);text-transform:uppercase;margin-bottom:6px" }, "Presets"),
+            swatches,
+            api.ui.row("Custom color", h("div", { style: "display:flex;gap:8px;align-items:center" }, picker, hexIn)),
+            api.ui.row("Apply accent to active Discord theme, servers & widgets",
+                api.ui.toggle(syncDiscord, v => { api.settings.set("syncDiscord", v); if (applyAccent) applyAccent(); }))
+        ];
     }
 });

@@ -13,10 +13,10 @@ window.Skycord.definePlugin({
     start(api) {
         const RULES = [
             { key: "twitter", re: /https?:\/\/(?:www\.|mobile\.)?(?:twitter\.com|x\.com)(\/[^\s<>]*\/status\/\d+[^\s<>]*)/gi, rep: "https://fxtwitter.com$1" },
-            { key: "tiktok", re: /https?:\/\/(?:www\.|vm\.|vt\.|m\.)?tiktok\.com(\/[^\s<>]+)/gi, rep: "https://tnktok.com$1" },
-            { key: "instagram", re: /https?:\/\/(?:www\.)?instagram\.com(\/(?:p|reel|reels|stories)\/[^\s<>]+)/gi, rep: "https://kkinstagram.com$1" },
-            { key: "reddit", re: /https?:\/\/(?:www\.|old\.|new\.)?reddit\.com(\/r\/[^\s<>]+)/gi, rep: "https://rxddit.com$1" },
-            { key: "bluesky", re: /https?:\/\/(?:www\.)?bsky\.app(\/profile\/[^\s<>]+)/gi, rep: "https://bskx.app$1" }
+            { key: "tiktok", re: /https?:\/\/(?:www\.|m\.)?(vm\.|vt\.)?tiktok\.com(\/[^\s<>]+)/gi, rep: "https://$1tnktok.com$2" },
+            { key: "instagram", re: /https?:\/\/(?:www\.)?instagram\.com(\/(?:(?:p|reel|reels|stories)|share\/(?:reel|p))\/[^\s<>]+)/gi, rep: "https://kkinstagram.com$1" },
+            { key: "reddit", re: /https?:\/\/(?:www\.|old\.|new\.)?reddit\.com(\/r\/[^/\s<>]+\/(?:comments|s)\/[^\s<>]+)/gi, rep: "https://rxddit.com$1" },
+            { key: "bluesky", re: /https?:\/\/(?:www\.)?bsky\.app(\/profile\/[^/\s<>]+\/post\/[^\s<>]+)/gi, rep: "https://bskx.app$1" }
         ];
 
         api.messages.onSend(msg => {
@@ -26,16 +26,21 @@ window.Skycord.definePlugin({
                 msg.content = raw.slice(5);
                 return msg;
             }
-            let out = raw;
-            for (const r of RULES) {
-                if (api.settings.get(r.key, true) === false) continue;
-                out = out.replace(r.re, r.rep);
-            }
+            // Skip code blocks and <suppressed> links
+            const out = raw.split(/(```[\s\S]*?```|`[^`\n]*`|<https?:\/\/[^\s<>]+>)/).map((part, i) => {
+                if (i % 2 === 1) return part;
+                let s = part;
+                for (const r of RULES) {
+                    if (api.settings.get(r.key, true) === false) continue;
+                    s = s.replace(r.re, r.rep);
+                }
+                return s;
+            }).join("");
             if (out !== raw) {
                 msg.content = out;
                 return msg;
             }
-        }, 42);
+        }, 54);
     },
 
     options(api) {

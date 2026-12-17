@@ -10,14 +10,20 @@ window.Skycord.definePlugin({
 
     start(api) {
         const SUPPRESS = 1 << 2;
-        const isGifUrl = u => {
+        const isExcludedUrl = (u, keepGifs) => {
             try {
                 const url = new URL(u);
-                if (/(^|\.)(tenor\.com|giphy\.com|gph\.is|klipy\.com)$/i.test(url.hostname)) return true;
-                if (/\.(gif|gifv)$/i.test(url.pathname)) return true;
-                if (/^gif$/i.test(url.searchParams.get("format") || "")) return true;
+                const h = url.hostname.toLowerCase();
+                // Preserve Fake Nitro emoji links and Fix Social Embeds rewritten links
+                if ((h === "cdn.discordapp.com" || h === "media.discordapp.net") && url.pathname.startsWith("/emojis/")) return true;
+                if (/(^|\.)(fxtwitter\.com|vxtwitter\.com|fixupx\.com|tnktok\.com|vxtiktok\.com|kkinstagram\.com|ddinstagram\.com|rxddit\.com|vxreddit\.com|bskx\.app|fxbsky\.app)$/i.test(h)) return true;
+                if (keepGifs) {
+                    if (/(^|\.)(tenor\.com|giphy\.com|gph\.is|klipy\.com)$/i.test(h)) return true;
+                    if (/\.(gif|gifv)$/i.test(url.pathname)) return true;
+                    if (/^gif$/i.test(url.searchParams.get("format") || "")) return true;
+                }
             } catch {
-                if (/\.(gif|gifv)(?:[?#]|$)/i.test(u)) return true;
+                if (keepGifs && /\.(gif|gifv)(?:[?#]|$)/i.test(u)) return true;
             }
             return false;
         };
@@ -27,12 +33,17 @@ window.Skycord.definePlugin({
                 msg.content = msg.content.replace(/^@embed\s+/i, "");
                 return msg;
             }
-            const rawLinks = msg.content.match(/https?:\/\/\S+/gi) || [];
-            const links = api.settings.get("keepGifs", true) ? rawLinks.filter(u => !isGifUrl(u)) : rawLinks;
+            // Strip code blocks and already angle-bracketed <https://...> links before counting
+            const cleaned = msg.content
+                .replace(/```[\s\S]*?```|`[^`\n]*`/g, " ")
+                .replace(/<https?:\/\/[^>\s]+>/gi, " ");
+            const rawLinks = cleaned.match(/https?:\/\/[^\s<>)]+/gi) || [];
+            const keepGifs = api.settings.get("keepGifs", true);
+            const links = rawLinks.filter(u => !isExcludedUrl(u, keepGifs));
             if (links.length < Math.max(1, Number(api.settings.get("min", 1)) || 1)) return;
             msg.flags = (Number(msg.flags) || 0) | SUPPRESS;
             return msg;
-        }, 50);
+        }, 48);
     },
 
     options(api) {

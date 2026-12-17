@@ -30,6 +30,7 @@ window.Skycord.definePlugin({
         let stopped = false;
         let lastWs = null;               // the gateway socket
         let lastRaw = null;              // last op-4 packet exactly as Discord sent it (Uint8Array)
+        let lastJson = null;             // last JSON op-4 packet (if gateway uses JSON instead of ETF)
         let lastInChannel = false;       // false when the last op-4 was "leave voice" (channel_id = nil)
         const real = { mute: false, deaf: false };
         let seenOp4 = 0, logged = 0;
@@ -92,9 +93,21 @@ window.Skycord.definePlugin({
             return out;
         }
 
+        // O(1) ASCII byte pre-scan for "self_mute" so 99.9% of non-voice ETF frames skip decoding entirely
+        const SELF_MUTE_BYTES = [115, 101, 108, 102, 95, 109, 117, 116, 101];
+        function hasSelfMuteBytes(b) {
+            const limit = b.length - 9;
+            outer: for (let i = 1; i <= limit; i++) {
+                if (b[i] !== 115) continue;
+                for (let j = 1; j < 9; j++) if (b[i + j] !== SELF_MUTE_BYTES[j]) continue outer;
+                return true;
+            }
+            return false;
+        }
+
         // looks at a binary frame; returns info if it is the voice state (op 4), otherwise null
         function parseOp4(b) {
-            if (b.length < 20 || b.length > 2048 || b[0] !== 131) return null;
+            if (b.length < 20 || b.length > 2048 || b[0] !== 131 || !hasSelfMuteBytes(b)) return null;
             const top = mapEntries(b, 1);
             if (!top) return null;
             const op = top.find(e => e.key === "op");
@@ -169,8 +182,12 @@ window.Skycord.definePlugin({
                     const p = JSON.parse(data);
                     if (p && p.op === 4 && p.d && "self_mute" in p.d) {
                         lastWs = this;
-                        real.mute = !!p.d.self_mute; real.deaf = !!p.d.self_deaf;
-                        if (!stopped) {
+                        lastRaw = null;
+                        lastJson = data;
+                        lastInChannel = !!p.d.channel_id;
+                        seenOp4++;
+                        if (!protoActive) { real.mute = !!p.d.self_mute; real.deaf = !!p.d.self_deaf; }
+                        if (!stopped && !protoActive) {
                             if (isOn("mute")) p.d.self_mute = true;
                             if (isOn("deaf")) p.d.self_deaf = true;
                             data = JSON.stringify(p);
@@ -229,11 +246,23 @@ window.Skycord.definePlugin({
                     lastProto.self.voiceStateUpdate({ ...lastProto.arg });
                     return true;
                 }
-                if (!lastWs || lastWs.readyState !== 1 || !lastRaw || !lastInChannel) return false;
-                const info = parseOp4(lastRaw);
-                if (!info) return false;
-                lastWs.send(withValues(lastRaw, info, real.mute, real.deaf).buffer);
-                return true;
+                if (!lastWs || lastWs.readyState !== 1 || !lastInChannel) return false;
+                if (lastRaw) {
+                    const info = parseOp4(lastRaw);
+                    if (!info) return false;
+                    lastWs.send(withValues(lastRaw, info, real.mute, real.deaf).buffer);
+                    return true;
+                }
+                if (lastJson) {
+                    const p = JSON.parse(lastJson);
+                    if (p && p.d) {
+                        p.d.self_mute = real.mute;
+                        p.d.self_deaf = real.deaf;
+                        lastWs.send(JSON.stringify(p));
+                        return true;
+                    }
+                }
+                return false;
             } catch (e) { api.log("push failed: " + (e && e.message || e)); return false; }
         }
 
@@ -326,22 +355,7 @@ window.Skycord.definePlugin({
 
             const isValidGroup = group => group && group !== panels && usable(group) && !group.querySelector('[class*="avatar_"]');
 
-            // 1. Find mic button first (most accurate — always lives in the user area action row)
-            const allBtns = [...panels.querySelectorAll("button, [role='button'], [role='switch']")].filter(usable);
-            const micBtn = allBtns.find(e => MUTE_RE.test((e.getAttribute("aria-label") || e.getAttribute("data-tooltip-content") || "").trim()));
-            if (micBtn) {
-                const group = micBtn.closest('div[class*="buttons_"], [class*="buttonsContainer_"]') || micBtn.parentElement;
-                if (isValidGroup(group)) return group;
-            }
-
-            // 2. Find settings button and its parent buttons group
-            const settingsBtn = allBtns.find(e => /(?:settings|ustawienia)/i.test((e.getAttribute("aria-label") || e.getAttribute("data-tooltip-content") || "").trim()));
-            if (settingsBtn) {
-                const group = settingsBtn.closest('div[class*="buttons_"], [class*="buttonsContainer_"]') || settingsBtn.parentElement;
-                if (isValidGroup(group)) return group;
-            }
-
-            // 3. Look inside the account container (the one holding the user's avatar)
+            // 1. Prefer the bottom-most account container (the one holding the user's avatar, below any RTC voice panel)
             const accountRows = [...panels.querySelectorAll('div[class*="container_"]')].filter(c => usable(c) && c.querySelector('[class*="avatar_"]'));
             const accountRow = accountRows[accountRows.length - 1];
             if (accountRow) {
@@ -349,7 +363,21 @@ window.Skycord.definePlugin({
                 if (isValidGroup(group)) return group;
             }
 
-            // 4. Last buttons_ group in panels (User area sits at the bottom of section.panels)
+            // 2. Search buttons bottom-up for mic / settings (user area is always the bottom row in section.panels)
+            const allBtns = [...panels.querySelectorAll("button, [role='button'], [role='switch']")].filter(usable).reverse();
+            const micBtn = allBtns.find(e => MUTE_RE.test((e.getAttribute("aria-label") || e.getAttribute("data-tooltip-content") || "").trim()));
+            if (micBtn) {
+                const group = micBtn.closest('div[class*="buttons_"], [class*="buttonsContainer_"]') || micBtn.parentElement;
+                if (isValidGroup(group)) return group;
+            }
+
+            const settingsBtn = allBtns.find(e => /(?:settings|ustawienia)/i.test((e.getAttribute("aria-label") || e.getAttribute("data-tooltip-content") || "").trim()));
+            if (settingsBtn) {
+                const group = settingsBtn.closest('div[class*="buttons_"], [class*="buttonsContainer_"]') || settingsBtn.parentElement;
+                if (isValidGroup(group)) return group;
+            }
+
+            // 3. Last buttons_ group in panels
             const groups = [...panels.querySelectorAll('div[class*="buttons_"], [class*="buttonsContainer_"]')].filter(isValidGroup);
             return groups.length ? groups[groups.length - 1] : null;
         }
@@ -374,15 +402,12 @@ window.Skycord.definePlugin({
 
         let placed = false;
         function ensureButtons() {
-            if (btn && btn.isConnected && btn.parentElement && btn.nextElementSibling) {
-                return;
-            }
             const row = findButtonsRow();
             if (!row) return;
 
             const mUnit = findMicUnit(row);
 
-            // If already correctly placed before mUnit (or as first child) in row, do nothing
+            // If already correctly placed before mUnit (or as first child) in the bottom user bar row, do nothing
             if (btn && btn.isConnected && btn.parentElement === row) {
                 if (mUnit && btn.nextElementSibling === mUnit) return;
                 if (!mUnit && row.firstElementChild === btn) return;

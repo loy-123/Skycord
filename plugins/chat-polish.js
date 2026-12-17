@@ -73,10 +73,27 @@ window.Skycord.definePlugin({
             const box = activeBox;
             const delLen = curTriggerLen;
             closePop();
-            if (!box) return;
+            if (!box || !box.isConnected) return;
             const out = typeof macro.val === "function" ? macro.val() : String(macro.val || "");
             try {
                 box.focus();
+                const selObj = window.getSelection();
+                if (selObj && selObj.rangeCount && selObj.isCollapsed) {
+                    const r = selObj.getRangeAt(0);
+                    if (r.startContainer && r.startContainer.nodeType === 3 && r.startOffset >= delLen) {
+                        r.setStart(r.startContainer, r.startOffset - delLen);
+                        selObj.removeAllRanges();
+                        selObj.addRange(r);
+                        try {
+                            const dt = new DataTransfer();
+                            dt.setData("text/plain", out);
+                            if (box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }))) {
+                                document.execCommand("insertText", false, out);
+                            }
+                            return;
+                        } catch { }
+                    }
+                }
                 for (let i = 0; i < delLen; i++) document.execCommand("delete", false);
                 document.execCommand("insertText", false, out);
             } catch { }
@@ -119,8 +136,8 @@ window.Skycord.definePlugin({
             const t = e.target;
             const box = t && t.closest ? t.closest('[role="textbox"][contenteditable="true"]') : null;
             if (!box || box.closest("#skycord-panel")) { closePop(); return; }
-            const txt = (box.innerText || box.textContent || "").replace(/\uFEFF/g, "");
-            const m = /(?:^|\s)\/\/([a-z0-9_-]{0,20})$/i.exec(txt.trimEnd());
+            const txt = (box.textContent || "").replace(/[\uFEFF\u200B]/g, "");
+            const m = /(?:^|\s)\/\/([a-z0-9_-]{0,20})$/i.exec(txt);
             if (!m) { closePop(); return; }
             renderPop(box, m[1], m[1].length + 2);
         }, true);
@@ -144,6 +161,8 @@ window.Skycord.definePlugin({
         api.on(document, "mousedown", e => {
             if (pop && !pop.contains(e.target)) closePop();
         }, true);
+        api.on(window, "popstate", closePop);
+        try { if (api.flux && api.flux.subscribe) api.flux.subscribe("CHANNEL_SELECT", closePop); } catch { }
 
         api.cleanup(() => closePop());
     },

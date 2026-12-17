@@ -183,30 +183,39 @@ export default {
             let body; try { body = await req.json(); } catch { return json({ error: "bad json" }, 400); }
             const id = String(body.userId || "").trim();
             if (!/^\d{15,22}$/.test(id)) return json({ error: "invalid userId" }, 400);
-            try { await env.RANKS.put("p:" + id, "1", { expirationTtl: 1209600, metadata: { t: Date.now() } }); } catch { }
-            try { await env.RANKS.put("a:" + id, "1"); } catch { }
             const prof = {};
             if (body.username) prof.username = String(body.username).slice(0, 40);
             if (body.globalName) prof.globalName = String(body.globalName).slice(0, 40);
             if (body.avatar) prof.avatar = String(body.avatar).slice(0, 64);
-            if (Object.keys(prof).length) { try { await env.RANKS.put("u:" + id, JSON.stringify(prof)); } catch { } }
-            // optional HWID (hashed on the client): map userId<->hwid so the owner can ban a user's device.
-            // Never allow overwriting an already-banned HWID mapping for this userId (prevents poisoning/evasion).
+            const profJson = Object.keys(prof).length ? JSON.stringify(prof) : "";
             const hwid = String(body.hwid || "").toLowerCase();
-            if (/^[a-f0-9]{16,64}$/.test(hwid)) {
-                let existingHw = null, existingBanned = false;
-                try { existingHw = await env.RANKS.get("hw:" + id); } catch { }
+            const validHwid = /^[a-f0-9]{16,64}$/.test(hwid);
+
+            // Read existing metadata once in parallel and only write keys that changed (cuts KV writes ~80%)
+            const [hasA, prevU, existingHw] = await Promise.all([
+                env.RANKS.get("a:" + id).catch(() => null),
+                profJson ? env.RANKS.get("u:" + id).catch(() => null) : Promise.resolve(null),
+                validHwid ? env.RANKS.get("hw:" + id).catch(() => null) : Promise.resolve(null)
+            ]);
+            const writes = [env.RANKS.put("p:" + id, "1", { expirationTtl: 1209600, metadata: { t: Date.now() } }).catch(() => { })];
+            if (!hasA) writes.push(env.RANKS.put("a:" + id, "1").catch(() => { }));
+            if (profJson && prevU !== profJson) writes.push(env.RANKS.put("u:" + id, profJson).catch(() => { }));
+
+            if (validHwid) {
+                let existingBanned = false;
                 if (existingHw && existingHw !== hwid) {
                     try { existingBanned = (await env.RANKS.get("ban:" + existingHw)) !== null; } catch { }
                 }
-                if (!existingBanned) {
-                    try { await env.RANKS.put("hw:" + id, hwid); } catch { }
-                    try { await env.RANKS.put("hu:" + hwid, id); } catch { }
+                if (!existingBanned && existingHw !== hwid) {
+                    writes.push(env.RANKS.put("hw:" + id, hwid).catch(() => { }));
+                    writes.push(env.RANKS.put("hu:" + hwid, id).catch(() => { }));
                 }
+                await Promise.all(writes);
                 let banned = existingBanned;
                 if (!banned) { try { banned = (await env.RANKS.get("ban:" + hwid)) !== null; } catch { } }
                 return json({ ok: true, banned });
             }
+            await Promise.all(writes);
             return json({ ok: true });
         }
 
@@ -226,8 +235,8 @@ export default {
             const s = await env.RANKS.get("poll"); if (!s) return json({ error: "no poll" }, 404);
             const poll = JSON.parse(s);
             if (!poll.open || (poll.endsAt && Date.now() >= Number(poll.endsAt))) {
-                if (poll.open) { poll.open = false; try { await env.RANKS.put("poll", JSON.stringify(poll)); } catch { } }
-                return json({ error: "closed" }, 409);
+                if (poll.open) { poll.open = false; poll.rev = nextRev(poll); try { await env.RANKS.put("poll", JSON.stringify(poll)); } catch { } }
+                return json({ error: "closed", poll: publicPoll(recountPoll(poll)) }, 409);
             }
             if (!Number.isInteger(opt) || opt < 0 || opt >= poll.opts.length) return json({ error: "bad option" }, 400);
             if (!poll.votes || typeof poll.votes !== "object") poll.votes = {};
@@ -250,7 +259,7 @@ export default {
                 poll.rev = nextRev(poll);
                 await env.RANKS.put("poll", JSON.stringify(poll));
             }
-            return json({ ok: true, poll: publicPoll(poll) });
+            return json({ ok: true, poll: publicPoll(recountPoll(poll)) });
         }
         if (req.method === "POST" && url.pathname === "/giveaway/join") {
             let b; try { b = await req.json(); } catch { return json({ error: "bad json" }, 400); }
@@ -261,7 +270,7 @@ export default {
             if (!g.open) return json({ error: "closed" }, 409);
             const jk = "gj:" + g.id + ":" + uid;
             const prev = await env.RANKS.get(jk);
-            if (prev === null) { g.entries = (g.entries || 0) + 1; await env.RANKS.put(jk, "1", { expirationTtl: 604800 }); await env.RANKS.put("giveaway", JSON.stringify(g)); }
+            if (prev === null) { g.entries = (g.entries || 0) + 1; await env.RANKS.put(jk, "1", { expirationTtl: 2592000 }); await env.RANKS.put("giveaway", JSON.stringify(g)); }
             return json({ ok: true, entries: g.entries || 0 });
         }
 
@@ -401,9 +410,10 @@ export default {
                 return json({ ok: true, hwid });
             }
             if (url.pathname === "/hwid/list") {
-                const out = [];
-                try { let c; do { const l = await env.RANKS.list({ prefix: "ban:", cursor: c }); for (const k of (l.keys || [])) { try { const s = await env.RANKS.get(k.name); if (s) out.push(JSON.parse(s)); } catch { } } c = l.list_complete ? null : l.cursor; } while (c); } catch { }
-                out.sort((a, b) => (b.at || 0) - (a.at || 0));
+                const keys = [];
+                try { let c; do { const l = await env.RANKS.list({ prefix: "ban:", cursor: c }); for (const k of (l.keys || [])) keys.push(k.name); c = l.list_complete ? null : l.cursor; } while (c); } catch { }
+                const vals = await Promise.all(keys.map(k => env.RANKS.get(k).then(s => s ? JSON.parse(s) : null).catch(() => null)));
+                const out = vals.filter(Boolean).sort((a, b) => (b.at || 0) - (a.at || 0));
                 return json({ bans: out });
             }
             if (url.pathname === "/motd") {

@@ -17,12 +17,12 @@ window.Skycord.definePlugin({
         if (!MessageActions || !UserStore || !MessageStore) return false;
 
         api.on(document, "click", async e => {
-            if (!e.shiftKey || e.altKey || e.ctrlKey) return;
-            const li = e.target.closest && e.target.closest('li[id^="chat-messages-"]');
+            if (e.button !== 0 || !e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
+            const li = e.target && e.target.closest && e.target.closest('li[id^="chat-messages-"]');
             if (!li) return;
-            // don't fire on links, buttons, images, the reactions row, or selected text
-            if (e.target.closest('a,button,[role="button"],img,video,[class*="reaction"]')) return;
-            if (window.getSelection && String(window.getSelection())) return;
+            // don't fire on links, buttons, images, embeds, spoilers, edit boxes, reactions, or selected text
+            if (e.target.closest('a,button,[role="button"],img,video,input,textarea,[contenteditable="true"],[data-slate-editor],[class*="reaction"],[class*="spoiler"],[class*="obscured"],[class*="embed"],[class*="attachment"]')) return;
+            if (window.getSelection && String(window.getSelection()).trim()) return;
             const m = /chat-messages-(\d+)-(\d+)/.exec(li.id);
             if (!m) return;
             let msg; try { msg = MessageStore.getMessage(m[1], m[2]); } catch { }
@@ -33,8 +33,12 @@ window.Skycord.definePlugin({
                 const ok = await api.ui.confirm("Delete this message?", (msg.content || "[no text]").slice(0, 200), "Delete", "Keep");
                 if (!ok) return;
             }
-            try { MessageActions.deleteMessage(m[1], m[2]); this.__n = (this.__n || 0) + 1; }
-            catch (err) { api.toast("Couldn't delete: " + (err && err.message || err), "#e88080", 3000); }
+            try {
+                await Promise.resolve(MessageActions.deleteMessage(m[1], m[2]));
+                this.__n = (this.__n || 0) + 1;
+            } catch (err) {
+                api.toast("Couldn't delete: " + (err && err.message || err), "#e88080", 3000);
+            }
         }, true);
         return true;
     },

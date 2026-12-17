@@ -72,7 +72,10 @@ window.Skycord.definePlugin({
             try {
                 const x = due[0];
                 const res = await fetch("/api/v9/channels/" + x.c + "/messages/" + x.m, { method: "DELETE", headers: { Authorization: tok } });
-                if (res.status === 429) {
+                if (res.status === 401) {
+                    token = null;
+                    saveQ(queue().map(y => y.m === x.m ? Object.assign({}, y, { at: Date.now() + 5000 }) : y));
+                } else if (res.status === 429) {
                     let wait = 5000; try { wait = Math.ceil((await res.json()).retry_after * 1000) + 250; } catch { }
                     saveQ(queue().map(y => y.m === x.m ? Object.assign({}, y, { at: Date.now() + wait }) : y));
                 } else {
@@ -87,7 +90,16 @@ window.Skycord.definePlugin({
             finally { busy = false; }
         };
         const timer = setInterval(tick, 1200);
-        api.cleanup(() => { clearInterval(timer); for (const li of document.querySelectorAll("li[data-bc-burn]")) li.removeAttribute("data-bc-burn"); });
+        api.cleanup(() => {
+            clearInterval(timer);
+            for (const li of document.querySelectorAll("li[data-bc-burn]")) {
+                li.removeAttribute("data-bc-burn");
+                li.querySelector('[id^="message-content-"]')?.removeAttribute("data-bc-burn-left");
+            }
+            for (const el of document.querySelectorAll("[data-bc-burn-left]")) el.removeAttribute("data-bc-burn-left");
+            this.__queue = null;
+            this.__clear = null;
+        });
 
         api.messages.onSend((msg, ctx) => {
             if (ctx.edit) return;
@@ -114,9 +126,14 @@ window.Skycord.definePlugin({
     },
 
     options(api) {
-        const n = this.__queue ? this.__queue().length : 0;
+        const q = api.settings.get("queue", []);
+        const n = Array.isArray(q) ? q.length : 0;
         const clearBtn = api.ui.h("button", { type: "button", class: "fc-btn sec", style: "height:32px" }, "Cancel all timers");
-        clearBtn.addEventListener("click", () => { if (this.__clear) this.__clear(); clearBtn.textContent = "Cancelled"; });
+        clearBtn.addEventListener("click", () => {
+            if (this.__clear) this.__clear();
+            else api.settings.set("queue", []);
+            clearBtn.textContent = "Cancelled";
+        });
         return [
             api.ui.row("Automatic timer for all my messages", api.ui.select([["off", "Off (only !burn)"], ["dms", "In DMs"], ["all", "Everywhere"]],
                 api.settings.get("auto", "off"), v => api.settings.set("auto", v))),

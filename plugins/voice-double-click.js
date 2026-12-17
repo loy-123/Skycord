@@ -16,6 +16,16 @@ window.Skycord.definePlugin({
         const SCS = api.stores.get("SelectedChannelStore");
         const VSS = api.stores.get("VoiceStateStore");
         const CS = api.stores.get("ChannelStore");
+        if (!SCS || !VSS || !CS) return false;
+
+        const getRowChannelId = row => {
+            const attr = row.getAttribute("data-list-item-id") || "";
+            const m = /channels___(\d+)/.exec(attr);
+            if (m) return m[1];
+            const a = row.tagName === "A" ? row : row.querySelector('a[href*="/channels/"]');
+            const hm = a && /\/channels\/\d+\/(\d+)/.exec(a.getAttribute("href") || "");
+            return hm ? hm[1] : null;
+        };
 
         // 1. Double-click guard on voice channel links
         let lastVcEl = null, lastVcAt = 0;
@@ -27,9 +37,15 @@ window.Skycord.definePlugin({
             // Only guard voice channel rows in the server channel list
             const row = t.closest('[data-list-item-id^="channels___"]');
             if (!row) return;
-            const isVoice = !!row.querySelector('svg path[d*="M11.383"], [aria-label*="voice" i], [aria-label*="głosow" i]')
-                || /voice|głosow/i.test(row.getAttribute("aria-label") || "");
+            const cid = getRowChannelId(row);
+            const ch = cid && CS.getChannel ? CS.getChannel(cid) : null;
+            const isVoice = ch
+                ? (ch.type === 2 || ch.type === 13)
+                : (!!row.querySelector('[aria-label*="voice" i], [aria-label*="głosow" i]') || /voice|głosow/i.test(row.getAttribute("aria-label") || ""));
             if (!isVoice) return;
+            // Allow single-clicking the voice channel you are ALREADY connected to (to open its video/chat view)
+            const curVc = SCS.getVoiceChannelId && SCS.getVoiceChannelId();
+            if (cid && curVc && String(curVc) === String(cid)) return;
             // Allow clicking action buttons inside the row (invite, settings, open chat)
             if (t.closest('button, [role="button"][aria-label]')) {
                 const btn = t.closest('button, [role="button"][aria-label]');
@@ -107,7 +123,6 @@ window.Skycord.definePlugin({
         };
 
         const onVoiceUpdate = () => {
-            if (api.settings.get("alerts", true) === false) return;
             const myVc = SCS && SCS.getVoiceChannelId && SCS.getVoiceChannelId();
             if (!myVc) {
                 trackedVcId = null;
@@ -121,21 +136,31 @@ window.Skycord.definePlugin({
                 return;
             }
             const me = myId();
-            let chName = "";
-            try { const c = CS && CS.getChannel && CS.getChannel(myVc); chName = c && c.name ? " #" + c.name : ""; } catch { }
-            for (const uid of cur) {
-                if (!prevMembers.has(uid) && uid !== me) {
-                    api.toast(nameOf(uid) + " joined" + chName, "#4ade80");
-                    playChime("join");
-                }
-            }
-            for (const uid of prevMembers) {
-                if (!cur.has(uid) && uid !== me) {
-                    api.toast(nameOf(uid) + " left" + chName, "#a1a1aa");
-                    playChime("leave");
-                }
-            }
+            const joined = [], left = [];
+            for (const uid of cur) if (!prevMembers.has(uid) && uid !== me) joined.push(nameOf(uid));
+            for (const uid of prevMembers) if (!cur.has(uid) && uid !== me) left.push(nameOf(uid));
             prevMembers = cur;
+
+            if (!joined.length && !left.length) return;
+            const showAlerts = api.settings.get("alerts", true) !== false;
+            let chName = "";
+            if (showAlerts) {
+                try { const c = CS && CS.getChannel && CS.getChannel(myVc); chName = c && c.name ? " #" + c.name : ""; } catch { }
+            }
+            if (joined.length) {
+                if (showAlerts) {
+                    const who = joined.length <= 2 ? joined.join(" & ") : (joined.slice(0, 2).join(", ") + " +" + (joined.length - 2));
+                    api.toast(who + " joined" + chName, "#4ade80");
+                }
+                playChime("join");
+            }
+            if (left.length) {
+                if (showAlerts) {
+                    const who = left.length <= 2 ? left.join(" & ") : (left.slice(0, 2).join(", ") + " +" + (left.length - 2));
+                    api.toast(who + " left" + chName, "#a1a1aa");
+                }
+                if (!joined.length) playChime("leave");
+            }
         };
 
         api.flux.subscribe("VOICE_STATE_UPDATES", onVoiceUpdate);
@@ -146,6 +171,7 @@ window.Skycord.definePlugin({
             try { if (audioCtx) audioCtx.close(); } catch { }
             audioCtx = null;
         });
+        return true;
     },
 
     options(api) {

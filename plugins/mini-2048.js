@@ -67,7 +67,6 @@ window.Skycord.definePlugin({
                 t.style.background = v ? bg : "rgba(255,255,255,.035)";
                 t.style.color = fg;
                 t.style.fontSize = v >= 1024 ? "18px" : v >= 128 ? "22px" : "26px";
-                t.style.transform = v ? "scale(1)" : "scale(1)";
             }
             scoreEl.textContent = String(score);
             bestEl.textContent = String(best);
@@ -106,13 +105,14 @@ window.Skycord.definePlugin({
 
         const KEYS = { ArrowLeft: 0, ArrowRight: 1, ArrowUp: 2, ArrowDown: 3, a: 0, d: 1, w: 2, s: 3 };
         api.on(window, "keydown", e => {
-            if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === "g") { e.preventDefault(); e.stopPropagation(); wrap ? close() : open(); return; }
+            if (!e.repeat && e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === "g") { e.preventDefault(); e.stopPropagation(); wrap ? close() : open(); return; }
             if (!wrap) return;
             if (e.target && e.target.closest && e.target.closest('input, textarea, [contenteditable="true"]')) return; // don't hijack typing
+            if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); return; }
+            if (e.ctrlKey || e.altKey || e.metaKey) return;
             const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
             if (k in KEYS) { e.preventDefault(); e.stopPropagation(); move(KEYS[k]); }
-            else if (k === "r") { e.preventDefault(); reset(); }
-            else if (k === "Escape") { e.preventDefault(); close(); }
+            else if (k === "r") { e.preventDefault(); e.stopPropagation(); reset(); }
         }, true);
         api.cleanup(close);
     },

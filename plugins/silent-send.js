@@ -18,7 +18,12 @@ window.Skycord.definePlugin({
                 return msg;
             }
             const where = api.settings.get("where", "all");
-            const isDm = /^\/channels\/@me\//.test(location.pathname);
+            let isDm = /^\/channels\/@me\//.test(location.pathname);
+            try {
+                const CS = api.stores.get("ChannelStore");
+                const ch = CS && ctx.channelId && CS.getChannel && CS.getChannel(ctx.channelId);
+                if (ch) isDm = ch.type === 1 || ch.type === 3 || !ch.guild_id;
+            } catch { }
             if (where === "dms" && !isDm) return;
             if (where === "servers" && isDm) return;
             msg.flags = (Number(msg.flags) || 0) | SILENT;

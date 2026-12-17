@@ -11,7 +11,8 @@ window.Skycord.definePlugin({
     webpack: true,
 
     start(api) {
-        const Rx = api.webpack.findByProps(["addReaction"], "addReaction");
+        const Rx = api.webpack.findByProps(["addReaction", "removeReaction"], "addReaction")
+            || api.webpack.findByProps(["addReaction"], "addReaction");
         if (!Rx) return false;
         const { h } = api.ui;
         const favs = () => { const v = api.settings.get("favs", "👍 ❤️ 😂 🔥 👀"); return String(v).trim().split(/\s+/).filter(Boolean).slice(0, 8); };
@@ -19,8 +20,8 @@ window.Skycord.definePlugin({
         const bar = h("div", { id: "skycord-quickreact" });
         bar.style.cssText = "position:fixed;z-index:9999;display:none;gap:2px;padding:3px;border-radius:8px;background:var(--ig-popup,#141414);border:1px solid var(--ig-border,#202020);box-shadow:0 4px 16px rgba(0,0,0,.4)";
         document.body.append(bar);
-        api.cleanup(() => bar.remove());
         let cur = null, hideT = null;
+        api.cleanup(() => { clearTimeout(hideT); hideT = null; bar.remove(); });
 
         const render = () => {
             bar.replaceChildren();
@@ -30,7 +31,11 @@ window.Skycord.definePlugin({
                 b.addEventListener("mouseleave", () => b.style.background = "");
                 b.addEventListener("click", () => {
                     if (!cur) return;
-                    try { Rx.addReaction(cur[0], cur[1], { name: emo }); } catch (e) { api.toast("Couldn't react: " + (e && e.message || e), "#e88080", 2500); }
+                    const [cid, mid] = cur;
+                    try {
+                        const res = Rx.addReaction(cid, mid, { id: null, name: emo, animated: false });
+                        if (res && typeof res.catch === "function") res.catch(err => api.toast("Couldn't react: " + (err && err.message || "blocked"), "#e88080", 2500));
+                    } catch (e) { api.toast("Couldn't react: " + (e && e.message || e), "#e88080", 2500); }
                     hide();
                 });
                 bar.append(b);
@@ -44,7 +49,19 @@ window.Skycord.definePlugin({
             const r = li.getBoundingClientRect();
             bar.style.display = "flex";
             const w = bar.offsetWidth || 160;
-            bar.style.left = Math.min(innerWidth - w - 8, r.right - w - 8) + "px";
+            // Anchor left of Discord's native message hover toolbar so buttons never overlap
+            let rightEdge = r.right - 16;
+            const hoverBar = li.querySelector('[class*="buttonsInner_"], [class*="buttonContainer_"] [class*="wrapper_"]');
+            if (hoverBar) {
+                const hr = hoverBar.getBoundingClientRect();
+                if (hr.width > 0 && hr.left > r.left + w + 12) rightEdge = hr.left - 8;
+            }
+            const bmFloat = document.querySelector(".sc-bm-float");
+            if (bmFloat && bmFloat.style.display !== "none") {
+                const br = bmFloat.getBoundingClientRect();
+                if (br.width > 0 && Math.abs(br.top - r.top) < 40 && br.left > r.left + w + 12) rightEdge = Math.min(rightEdge, br.left - 6);
+            }
+            bar.style.left = Math.max(8, Math.min(innerWidth - w - 8, rightEdge - w)) + "px";
             bar.style.top = Math.max(6, r.top - 16) + "px";
         };
         api.on(document, "mouseover", e => {

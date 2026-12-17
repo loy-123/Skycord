@@ -1,62 +1,110 @@
 // Persistent Drafts Vault: automatically remembers unsent messages per channel across reloads & crashes,
-// and lets you view, jump to, or copy every unfinished draft in one clean drawer (Ctrl+Shift+M).
+// and lets you view, jump to, or copy every unfinished draft in one clean drawer (Alt+Shift+D).
 window.Skycord.definePlugin({
     id: "draft-vault",
     name: "Persistent Drafts",
-    description: "Auto-saves unfinished chat drafts per channel across reloads/crashes with a searchable Drafts Manager (Ctrl+Shift+M).",
+    description: "Auto-saves unfinished chat drafts per channel across reloads/crashes with a searchable Drafts Manager (Alt+Shift+D).",
     author: "Skycord",
-    version: "1.0.0",
+    version: "1.1.0",
     category: "Chat",
     enabledByDefault: true,
     webpack: false,
 
     start(api) {
+        const DRAFT_LS_KEY = "skycord_drafts_v1";
+        // Seamless one-time migration out of config.json into dedicated localStorage key
         const loadMap = () => {
-            const o = api.settings.get("drafts", {});
-            return (o && typeof o === "object" && !Array.isArray(o)) ? Object.assign({}, o) : {};
+            try {
+                const raw = localStorage.getItem(DRAFT_LS_KEY);
+                if (raw !== null) {
+                    const parsed = JSON.parse(raw);
+                    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+                }
+            } catch { }
+            const legacy = api.settings.get("drafts", {});
+            const obj = (legacy && typeof legacy === "object" && !Array.isArray(legacy)) ? Object.assign({}, legacy) : {};
+            if (Object.keys(obj).length) {
+                try {
+                    localStorage.setItem(DRAFT_LS_KEY, JSON.stringify(obj));
+                    api.settings.set("drafts", null);
+                } catch { }
+            }
+            return obj;
         };
         const saveMap = o => {
             const entries = Object.entries(o).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 60);
-            api.settings.set("drafts", Object.fromEntries(entries));
+            const clean = Object.fromEntries(entries);
+            try { localStorage.setItem(DRAFT_LS_KEY, JSON.stringify(clean)); }
+            catch { api.settings.set("drafts", clean); }
         };
 
         const currentRoute = () => {
-            const p = location.pathname.split("/");
-            if (p[1] !== "channels" || !p[3]) return null;
-            const h1 = document.querySelector('h1[class*="title_"], [class*="titleWrapper_"] h1');
-            return { guildId: p[2], channelId: p[3], url: "/channels/" + p[2] + "/" + p[3], where: (h1 && h1.textContent.trim()) || ("Channel " + p[3].slice(-4)) };
+            let guildId = "@me", channelId = "", where = "", isDm = true;
+            try {
+                const sc = api.stores && api.stores.get("SelectedChannelStore");
+                const cs = api.stores && api.stores.get("ChannelStore");
+                channelId = (sc && sc.getChannelId && sc.getChannelId()) || "";
+                if (channelId && cs && cs.getChannel) {
+                    const ch = cs.getChannel(channelId);
+                    if (ch) {
+                        const gid = ch.guild_id || ch.guildId;
+                        guildId = gid ? String(gid) : "@me";
+                        isDm = !gid;
+                        if (ch.name) where = isDm ? ch.name : ("#" + ch.name);
+                        else if (isDm && Array.isArray(ch.recipients) && ch.recipients.length) {
+                            const us = api.stores.get("UserStore");
+                            const u = us && us.getUser && us.getUser(ch.recipients[0]);
+                            where = u ? ("@" + (u.globalName || u.username)) : "Direct Message";
+                        }
+                    }
+                }
+            } catch { }
+            if (!channelId) {
+                const p = location.pathname.split("/");
+                if (p[1] !== "channels" || !p[3]) return null;
+                guildId = p[2]; channelId = p[3]; isDm = guildId === "@me";
+            }
+            if (!where) {
+                const h1 = document.querySelector('h1[class*="title_"], [class*="titleWrapper_"] h1');
+                const t = h1 && h1.textContent.trim();
+                where = t ? (isDm ? t : ("#" + t.replace(/^#/, ""))) : (isDm ? "Direct Message" : ("Channel " + String(channelId).slice(-4)));
+            }
+            return { guildId, channelId: String(channelId), isDm, url: "/channels/" + guildId + "/" + channelId, where };
         };
 
         let saveTimer = 0;
         const captureDraft = box => {
             const r = currentRoute();
             if (!r) return;
-            const text = (box.innerText || box.textContent || "").replace(/\uFEFF/g, "").trim();
+            const text = (box.textContent || "").replace(/[\uFEFF\u200B]/g, "").trim();
             const map = loadMap();
             if (!text) {
                 if (map[r.channelId]) { delete map[r.channelId]; saveMap(map); }
             } else {
-                map[r.channelId] = { url: r.url, where: r.where, text: text.slice(0, 4000), at: Date.now() };
+                map[r.channelId] = { url: r.url, where: r.where, isDm: r.isDm, text: text.slice(0, 4000), at: Date.now() };
                 saveMap(map);
             }
         };
 
         api.on(document, "input", e => {
             const t = e.target;
-            const box = t && t.closest ? t.closest('[role="textbox"][contenteditable="true"]') : null;
-            if (!box || box.closest("#skycord-panel")) return;
+            const box = t && t.closest ? t.closest('[role="textbox"][data-slate-editor="true"]') : null;
+            if (!box || !box.closest('[class*="channelTextArea"]') || box.closest('#skycord-panel, [role="dialog"], li[id^="chat-messages-"]')) return;
             clearTimeout(saveTimer);
-            saveTimer = setTimeout(() => captureDraft(box), 350);
+            saveTimer = setTimeout(() => captureDraft(box), 450);
         }, true);
 
-        // Clear channel draft cleanly when a message is sent
+        // Clear channel draft ONLY after the message is actually sent (preserves draft if undo-send cancels or HTTP fails)
         api.messages.onSend((msg, ctx) => {
             if (!ctx || ctx.edit || !ctx.channelId) return;
-            const map = loadMap();
-            if (map[ctx.channelId]) {
-                delete map[ctx.channelId];
-                saveMap(map);
-            }
+            const cid = String(ctx.channelId);
+            ctx.onSent(() => {
+                const map = loadMap();
+                if (map[cid]) {
+                    delete map[cid];
+                    saveMap(map);
+                }
+            });
         }, 90);
 
         api.addStyle(`
@@ -92,10 +140,11 @@ window.Skycord.definePlugin({
             .sc-dv-btn.pri:hover { background: #e4e4e7; }
         `);
 
+        let cachedNav = undefined;
         const jumpTo = url => {
             try {
-                const nav = api.webpack.findByProps(["transitionTo"], "transitionTo");
-                if (nav && typeof nav.transitionTo === "function") { nav.transitionTo(url); return; }
+                if (cachedNav === undefined) cachedNav = api.webpack.findByProps(["transitionTo"], "transitionTo") || null;
+                if (cachedNav && typeof cachedNav.transitionTo === "function") { cachedNav.transitionTo(url); return; }
             } catch { }
             try { history.pushState({}, "", url); window.dispatchEvent(new PopStateEvent("popstate")); } catch { }
         };
@@ -115,12 +164,14 @@ window.Skycord.definePlugin({
                     return;
                 }
                 for (const [cid, it] of entries) {
+                    const whereLabel = (it.where && (it.where.startsWith("#") || it.where.startsWith("@") || it.isDm || (it.url && it.url.includes("/@me/"))))
+                        ? it.where : ("#" + (it.where || "channel"));
                     const jumpBtn = api.ui.h("button", { type: "button", class: "sc-dv-btn pri" }, "Jump & Copy");
                     jumpBtn.addEventListener("click", () => {
                         try { navigator.clipboard.writeText(it.text); } catch { }
                         closeModal();
                         jumpTo(it.url);
-                        api.toast("Jumped to #" + it.where + " — draft copied to clipboard (Ctrl+V to paste)", "#4ade80");
+                        api.toast("Jumped to " + whereLabel + " — draft copied to clipboard (Ctrl+V to paste)", "#4ade80");
                     });
                     const copyBtn = api.ui.h("button", { type: "button", class: "sc-dv-btn" }, "Copy");
                     copyBtn.addEventListener("click", () => {
@@ -135,7 +186,7 @@ window.Skycord.definePlugin({
                     });
                     listEl.append(api.ui.h("div", { class: "sc-dv-card" },
                         api.ui.h("div", { class: "sc-dv-meta" },
-                            api.ui.h("b", null, "#" + it.where),
+                            api.ui.h("b", null, whereLabel),
                             api.ui.h("span", null, new Date(it.at || Date.now()).toLocaleString())),
                         api.ui.h("div", { class: "sc-dv-txt" }, it.text),
                         api.ui.h("div", { class: "sc-dv-acts" }, jumpBtn, copyBtn, delBtn)));
@@ -160,12 +211,16 @@ window.Skycord.definePlugin({
 
         api.on(window, "keydown", e => {
             if (e.repeat) return;
-            if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "m") {
-                e.preventDefault(); e.stopPropagation();
-                openModal();
-            } else if (e.key === "Escape" && modal) {
+            if (e.key === "Escape" && modal) {
                 e.preventDefault(); e.stopPropagation();
                 closeModal();
+                return;
+            }
+            if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "d") {
+                const ae = document.activeElement;
+                if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.isContentEditable)) return;
+                e.preventDefault(); e.stopPropagation();
+                openModal();
             }
         }, true);
 
@@ -173,16 +228,21 @@ window.Skycord.definePlugin({
         api.cleanup(() => {
             clearTimeout(saveTimer);
             closeModal();
+            this.__openModal = null;
         });
     },
 
     options(api) {
         const self = this;
-        const cnt = Object.keys(api.settings.get("drafts", {}) || {}).length;
-        const b = api.ui.h("button", { type: "button", class: "fc-btn" }, "Open Drafts Vault (Ctrl+Shift+M)");
-        b.addEventListener("click", () => { if (self.__openModal) self.__openModal(); });
+        let cnt = 0;
+        try {
+            const raw = localStorage.getItem("skycord_drafts_v1");
+            cnt = raw ? Object.keys(JSON.parse(raw) || {}).length : Object.keys(api.settings.get("drafts", {}) || {}).length;
+        } catch { cnt = Object.keys(api.settings.get("drafts", {}) || {}).length; }
+        const b = api.ui.h("button", { type: "button", class: "fc-btn" }, "Open Drafts Vault (Alt+Shift+D)");
+        b.addEventListener("click", () => { if (self.__openModal) self.__openModal(); else api.toast("Enable Persistent Drafts first", "#e8c478"); });
         return [
-            api.ui.note("Never lose a half-written message after a reload or crash. Press Ctrl+Shift+M anytime to view all unfinished drafts across your servers and DMs."),
+            api.ui.note("Never lose a half-written message after a reload or crash. Press Alt+Shift+D anytime to view all unfinished drafts across your servers and DMs."),
             api.ui.row("Unfinished drafts (" + cnt + ")", b)
         ];
     }

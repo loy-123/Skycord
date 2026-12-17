@@ -15,16 +15,20 @@ window.Skycord.definePlugin({
         btn.style.cssText = "position:fixed;z-index:9999;display:none;height:22px;padding:0 9px;border:1px solid #262626;border-radius:4px;" +
             "background:#181818;color:#aab1bd;font:600 11px var(--ig-font,ui-monospace,monospace);cursor:pointer";
         document.body.append(btn);
-        api.cleanup(() => btn.remove());
-        let current = null, hideT = null;
+        let current = null, hideT = 0, copyT = 0;
+        api.cleanup(() => { clearTimeout(hideT); clearTimeout(copyT); btn.remove(); });
+
+        const hasNativeCopy = pre => !!(pre.querySelector('[class*="codeActions"], button[aria-label*="Copy" i], button[aria-label*="Kopiuj" i]') ||
+            (pre.parentElement && pre.parentElement.querySelector('[class*="codeActions"]')));
 
         const place = pre => {
             const r = pre.getBoundingClientRect();
-            if (r.bottom < 0 || r.top > innerHeight) { hide(); return; }
-            btn.style.top = Math.max(r.top + 6, 4) + "px";
-            btn.style.left = (r.right - btn.offsetWidth - 8) + "px";
+            if (r.bottom < 48 || r.top > innerHeight) { hide(); return; }
+            btn.style.top = Math.max(r.top + 6, 48) + "px";
+            btn.style.left = Math.max(8, r.right - btn.offsetWidth - 8) + "px";
         };
         const show = pre => {
+            if (hasNativeCopy(pre)) { hide(); return; }
             clearTimeout(hideT);
             if (current !== pre) { current = pre; btn.textContent = "Copy"; }
             btn.style.display = "block";
@@ -45,14 +49,15 @@ window.Skycord.definePlugin({
         btn.addEventListener("click", async () => {
             if (!current) return;
             const code = current.querySelector("code");
-            const text = (code ? code.innerText : current.innerText).replace(/\n$/, "");
+            const text = (code ? code.textContent : current.textContent || "").replace(/\n$/, "");
             let ok = false;
             try { await navigator.clipboard.writeText(text); ok = true; }
             catch {
                 try { const ta = h("textarea"); ta.value = text; document.body.append(ta); ta.select(); ok = document.execCommand("copy"); ta.remove(); } catch { }
             }
             btn.textContent = ok ? "Copied!" : "Failed";
-            setTimeout(() => { if (btn.textContent !== "Copy") btn.textContent = "Copy"; }, 1500);
+            clearTimeout(copyT);
+            copyT = setTimeout(() => { copyT = 0; if (btn.textContent !== "Copy") btn.textContent = "Copy"; }, 1500);
         });
     }
 });

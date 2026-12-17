@@ -11,27 +11,32 @@ window.Skycord.definePlugin({
     webpack: false,
 
     start(api) {
+        const SKIP_RE = /(```[\s\S]*?```|`[^`\n]*`|<t:-?\d+(?::[tTdDfFR])?>|<a?:\w+:\d+>|<@[!&]?\d+>|<#\d+>|<\/[\w -]+:\d+>|https?:\/\/\S+)/;
+        const SKIP_G = new RegExp(SKIP_RE.source, "g");
         api.messages.onSend((msg, ctx) => {
             if (ctx.edit || typeof msg.content !== "string") return;
             if (/^@caps\s/i.test(msg.content)) { msg.content = msg.content.replace(/^@caps\s+/i, ""); return msg; }
-            // measure only the parts that aren't code / mentions / links / emoji
-            const bare = msg.content.replace(/```[\s\S]*?```|`[^`\n]*`|<a?:\w+:\d+>|<@[!&]?\d+>|<#\d+>|https?:\/\/\S+/g, "");
-            const letters = bare.replace(/[^a-zA-Z]/g, "");
+            // measure only the parts that aren't code / timestamps / mentions / links / emoji
+            const bare = msg.content.replace(SKIP_G, "");
+            const letters = bare.match(/\p{L}/gu) || [];
             if (letters.length < Math.max(5, Number(api.settings.get("minLetters", 6)) || 6)) return;
-            const upper = (bare.match(/[A-Z]/g) || []).length;
+            const upper = (bare.match(/\p{Lu}/gu) || []).length;
             const ratio = upper / letters.length;
             if (ratio < (Number(api.settings.get("threshold", 60)) || 60) / 100) return;
-            // lower-case everything except inside code/mentions/links/emoji; optionally capitalise sentence starts
+            // lower-case everything except inside code/timestamps/mentions/links/emoji; optionally capitalise sentence starts
             const sentence = api.settings.get("sentence", true);
-            msg.content = msg.content.split(/(```[\s\S]*?```|`[^`\n]*`|<a?:\w+:\d+>|<@[!&]?\d+>|<#\d+>|https?:\/\/\S+)/).map((part, i) => {
+            msg.content = msg.content.split(SKIP_RE).map((part, i) => {
                 if (i % 2) return part;
                 let t = part.toLowerCase();
-                if (sentence) t = t.replace(/(^\s*|[.!?]\s+)([a-z])/g, (m, pre, c) => pre + c.toUpperCase());
+                if (sentence) {
+                    if (i === 0) t = t.replace(/^(\s*)(\p{Ll})/u, (m, pre, c) => pre + c.toUpperCase());
+                    t = t.replace(/([.!?]\s+)(\p{Ll})/gu, (m, pre, c) => pre + c.toUpperCase());
+                }
                 return t;
             }).join("");
             this.__n = (this.__n || 0) + 1;
             return msg;
-        }, 25);
+        }, 28);
     },
 
     options(api) {

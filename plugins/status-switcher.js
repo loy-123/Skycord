@@ -20,8 +20,27 @@ window.Skycord.definePlugin({
             { id: "invisible", label: "Invisible", color: "#80848e" }
         ];
 
-        // find Discord's own status setter (name has varied across builds, so try a few shapes)
-        const setStatus = (() => {
+        // Find Discord's status setter: modern Protobuf PreloadedUserSettings first, legacy fallbacks second
+        const resolveSetter = () => {
+            try {
+                const protoMod = api.webpack.find(m => m && typeof m.updateAsync === "function" && (
+                    (m.ProtoClass && String(m.ProtoClass.typeName || "").includes("PreloadedUserSettings")) ||
+                    m.type === 1
+                )) || api.webpack.find(m => m && m.PreloadedUserSettingsActionCreators && typeof m.PreloadedUserSettingsActionCreators.updateAsync === "function");
+                const creator = protoMod && (protoMod.PreloadedUserSettingsActionCreators || protoMod);
+                if (creator && typeof creator.updateAsync === "function") {
+                    return s => {
+                        try {
+                            const res = creator.updateAsync("status", settings => {
+                                if (!settings.status) settings.status = { value: s };
+                                else settings.status.value = s;
+                            }, 0);
+                            if (res && typeof res.catch === "function") res.catch(() => { });
+                            return true;
+                        } catch { return false; }
+                    };
+                }
+            } catch { }
             const cands = [
                 [api.webpack.findByProps(["updateStatus"], "updateStatus"), "updateStatus"],
                 [api.webpack.findByProps(["setStatus"], "setStatus"), "setStatus"],
@@ -29,7 +48,8 @@ window.Skycord.definePlugin({
             ];
             for (const [mod, fn] of cands) if (mod && typeof mod[fn] === "function") return s => { try { mod[fn](s); return true; } catch { return false; } };
             return null;
-        })();
+        };
+        let setStatus = resolveSetter();
 
         const curStatus = () => {
             try {
@@ -40,12 +60,18 @@ window.Skycord.definePlugin({
         };
 
         const apply = s => {
+            if (!setStatus) setStatus = resolveSetter();
             if (!setStatus) { api.toast("Couldn't find Discord's status control", "#f23f43", 2200); return; }
             if (setStatus(s)) api.toast("Status: " + (STATUSES.find(x => x.id === s) || {}).label, "#9dbfea", 1400);
+            else api.toast("Couldn't update status", "#f23f43", 2200);
         };
 
-        // auto-invisible on startup (once per Discord launch)
-        if (api.settings.get("autoInvisible", false)) setTimeout(() => apply("invisible"), 3500);
+        // auto-invisible on startup (strictly once per Discord session, not on hot-reload)
+        let autoTimer = null;
+        if (api.settings.get("autoInvisible", false) && !window.__skycordStatusAutoInited) {
+            window.__skycordStatusAutoInited = true;
+            autoTimer = setTimeout(() => { autoTimer = null; apply("invisible"); }, 3500);
+        }
 
         let menu = null;
         const close = () => { if (menu) { menu.remove(); menu = null; } };
@@ -74,11 +100,15 @@ window.Skycord.definePlugin({
         };
 
         api.on(window, "keydown", e => {
-            if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") { e.preventDefault(); e.stopPropagation(); menu ? close() : open(); return; }
-            if (menu && /^[1-4]$/.test(e.key)) { const s = STATUSES[Number(e.key) - 1]; if (s) { e.preventDefault(); close(); apply(s.id); } }
-            if (menu && e.key === "Escape") { e.preventDefault(); close(); }
+            if (!e.repeat && e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") { e.preventDefault(); e.stopPropagation(); menu ? close() : open(); return; }
+            if (!menu) return;
+            if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); return; }
+            if (!e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && /^[1-4]$/.test(e.key)) {
+                const s = STATUSES[Number(e.key) - 1];
+                if (s) { e.preventDefault(); e.stopPropagation(); close(); apply(s.id); }
+            }
         }, true);
-        api.cleanup(close);
+        api.cleanup(() => { if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; } close(); });
         return true;
     },
 

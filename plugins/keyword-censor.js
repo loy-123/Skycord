@@ -26,8 +26,11 @@ window.Skycord.definePlugin({
             const words = String(api.settings.get("words", "")).split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
             if (!words.length) { cache.re = null; return null; }
             const whole = api.settings.get("wholeWord", true);
-            const parts = words.map(w => { const e = w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); return whole ? "\\b" + e + "\\b" : e; });
-            try { cache.re = new RegExp("(" + parts.join("|") + ")", api.settings.get("caseSensitive", false) ? "" : "i"); } catch { cache.re = null; }
+            const parts = words.map(w => {
+                const e = w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                return whole ? "(?<![\\p{L}\\p{N}_])" + e + "(?![\\p{L}\\p{N}_])" : e;
+            });
+            try { cache.re = new RegExp("(" + parts.join("|") + ")", api.settings.get("caseSensitive", false) ? "u" : "iu"); } catch { cache.re = null; }
             return cache.re;
         };
 
@@ -44,17 +47,19 @@ window.Skycord.definePlugin({
                 row.classList.toggle("bc-censor-hide", hit && hide);
             }
         };
+        this.__scan = scan;
         api.dom.observe(scan, { throttle: 300 });
 
         // reset marks when the plugin is turned off
         api.cleanup(() => {
+            this.__scan = null;
             for (const el of document.querySelectorAll(".bc-censor-blur")) el.classList.remove("bc-censor-blur", "bc-reveal");
             for (const el of document.querySelectorAll(".bc-censor-hide")) el.classList.remove("bc-censor-hide");
         });
     },
 
     options(api) {
-        const set = (k, v) => api.settings.set(k, v);
+        const set = (k, v) => { api.settings.set(k, v); if (this.__scan) this.__scan(); };
         return [
             api.ui.note("Add any sensitive words or phrases below. Matching messages are blurred (hover to reveal) or hidden locally."),
             api.ui.tagList(api.settings.get("words", ""), v => set("words", v), "Add sensitive word (e.g. real name, address) and press Enter…"),

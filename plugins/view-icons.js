@@ -12,9 +12,18 @@ window.Skycord.definePlugin({
     start(api) {
         const h = api.ui.h;
         const fullSize = src => {
-            let s = src.replace(/([?&])size=\d+/, "$1size=4096");
-            if (!/[?&]size=/.test(s)) s += (s.includes("?") ? "&" : "?") + "size=4096";
-            return s.replace(/\.(webp|jpg|jpeg)(\?|$)/, ".png$2");
+            try {
+                const u = new URL(src);
+                u.searchParams.set("size", "4096");
+                const isAnim = /\/a_/.test(u.pathname) || /\.gif$/i.test(u.pathname) || u.searchParams.get("animated") === "true";
+                if (!isAnim) u.pathname = u.pathname.replace(/\.(webp|jpe?g)$/i, ".png");
+                else if (/\/a_/.test(u.pathname) && !/\.gif$/i.test(u.pathname)) u.pathname = u.pathname.replace(/\.(webp|png|jpe?g)$/i, ".gif");
+                return u.toString();
+            } catch {
+                let s = src.replace(/([?&])size=\d+/, "$1size=4096");
+                if (!/[?&]size=/.test(s)) s += (s.includes("?") ? "&" : "?") + "size=4096";
+                return /\/a_|\.gif/i.test(s) ? s : s.replace(/\.(webp|jpg|jpeg)(\?|$)/, ".png$2");
+            }
         };
         const bgUrl = el => { const m = /url\("?([^")]+)"?\)/.exec(getComputedStyle(el).backgroundImage || ""); return m ? m[1] : ""; };
 
@@ -32,18 +41,21 @@ window.Skycord.definePlugin({
             document.body.append(overlay);
         };
 
-        api.on(document, "keydown", e => { if (e.key === "Escape" && overlay) { e.preventDefault(); close(); } }, true);
+        api.on(document, "keydown", e => { if (e.key === "Escape" && overlay) { e.preventDefault(); e.stopPropagation(); close(); } }, true);
 
         api.on(document, "click", e => {
-            if (!api.settings.get("on", true)) return;
+            if (e.button !== 0 || !api.settings.get("on", true)) return;
+            if (e.ctrlKey || e.metaKey || e.shiftKey) return;
             const t = e.target;
-            if (!t || !t.closest) return;
+            if (!t || !t.closest || t.closest("#skycord-panel")) return;
             let src = "";
-            const inProfile = el => el && el.closest('[class*="userPopout"],[class*="userProfile"],[class*="outer_"],[class*="modal"],[class*="profileBanner"]');
-            if (t.tagName === "IMG" && /\/(avatars|icons|guilds|users)\//.test(t.src || "")) {
-                if (inProfile(t) || t.closest('[data-list-item-id^="guildsnav"],[class*="listItem"]')) src = t.src;
-            } else {
-                const banner = t.closest('[class*="banner"]:not(img),[class*="bannerImage"]');
+            const inProfile = el => el && el.closest('[class*="userPopout"],[class*="userProfileModal"],[class*="userProfileOuter"],[class*="profileBanner"]');
+            const inServerRail = el => el && el.closest('nav[class*="guilds_"] [data-list-item-id^="guildsnav"]');
+            if (t.tagName === "IMG" && /\/(avatars|icons|guilds|users|banners)\//.test(t.src || "")) {
+                if (inProfile(t) && !e.altKey) src = t.src;
+                else if (e.altKey && inServerRail(t)) src = t.src; // Alt+click on server rail so normal click still switches servers
+            } else if (!e.altKey) {
+                const banner = t.closest('[class*="banner_"]:not(img),[class*="bannerImage"],[class*="profileBanner"]');
                 if (banner && inProfile(banner)) src = bgUrl(banner) || (banner.querySelector("img") && banner.querySelector("img").src) || "";
             }
             if (src && /^https?:\/\//.test(src)) { e.preventDefault(); e.stopPropagation(); view(src); }
@@ -54,7 +66,7 @@ window.Skycord.definePlugin({
     options(api) {
         return [
             api.ui.row("Enable", api.ui.toggle(api.settings.get("on", true), v => api.settings.set("on", v))),
-            api.ui.note("Click an avatar or banner in a profile popout (or a server icon) to view it full-size. Press Esc to close.")
+            api.ui.note("Click an avatar or banner inside a profile popout/modal (or Alt+click a server icon in the left rail) to view it full-size. Press Esc to close.")
         ];
     }
 });

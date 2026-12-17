@@ -16,6 +16,11 @@ window.Skycord.definePlugin({
     start(api) {
         const STYLES = "tTdDfFR";
         const at = (d, h, m) => { const x = new Date(d); x.setHours(h, m, 0, 0); return x; };
+        const validYMD = (y, m, d) => {
+            if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+            const dt = new Date(y, m - 1, d);
+            return (dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d) ? dt : null;
+        };
         const parse = raw => {
             let s = raw.trim().toLowerCase(), style = null;
             const st = /\|\s*([tTdDfFR])$/.exec(raw.trim());
@@ -24,22 +29,34 @@ window.Skycord.definePlugin({
             if ((m = /^(?:in|za)\s+((?:\d+\s*(?:d|h|m|min|s)\s*)+)$/.exec(s))) {
                 let ms = 0;
                 for (const [, n, u] of m[1].matchAll(/(\d+)\s*(d|h|min|m|s)/g)) ms += Number(n) * ({ d: 864e5, h: 36e5, min: 6e4, m: 6e4, s: 1e3 })[u];
+                if (ms <= 0) return null;
                 return { date: new Date(Date.now() + ms), style: style || "R" };
             }
-            const time = /(\d{1,2})[:.](\d{2})$/.exec(s);
+            const time = /(\d{1,2})([:.])(\d{2})$/.exec(s);
             if (!time) return null;
-            const hh = Number(time[1]), mm = Number(time[2]);
+            const hh = Number(time[1]), sep = time[2], mm = Number(time[3]);
             if (hh > 23 || mm > 59) return null;
             const day = s.slice(0, time.index).trim();
+            // Bare decimal numbers like {12.30} without a colon or date prefix are NOT times
+            if (!day && sep === ".") return null;
             const now = new Date();
             if (!day || day === "today" || day === "dzis" || day === "dziś") return { date: at(now, hh, mm), style: style || "t" };
             if (day === "tomorrow" || day === "jutro") { const d = new Date(now); d.setDate(d.getDate() + 1); return { date: at(d, hh, mm), style: style || "f" }; }
-            if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(day))) return { date: at(new Date(+m[1], +m[2] - 1, +m[3]), hh, mm), style: style || "f" };
+            if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(day))) {
+                const base = validYMD(+m[1], +m[2], +m[3]);
+                return base ? { date: at(base, hh, mm), style: style || "f" } : null;
+            }
             if ((m = /^(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?$/.exec(day))) {
                 let y = m[3] ? Number(m[3]) : now.getFullYear();
                 if (y < 100) y += 2000;
-                let d = at(new Date(y, +m[2] - 1, +m[1]), hh, mm);
-                if (!m[3] && d < now - 864e5) d = at(new Date(y + 1, +m[2] - 1, +m[1]), hh, mm); // date without year that already passed -> next year
+                const dd = +m[1], mo = +m[2];
+                const base = validYMD(y, mo, dd);
+                if (!base) return null;
+                let d = at(base, hh, mm);
+                if (!m[3] && d < now - 864e5) {
+                    const nextBase = validYMD(y + 1, mo, dd);
+                    if (nextBase) d = at(nextBase, hh, mm);
+                }
                 return { date: d, style: style || "f" };
             }
             return null;
@@ -55,7 +72,7 @@ window.Skycord.definePlugin({
                     return "<t:" + Math.floor(r.date.getTime() / 1000) + ":" + r.style + ">";
                 })).join("");
             return n ? msg : undefined;
-        }, 20);
+        }, 14);
     },
 
     options(api) {

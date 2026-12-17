@@ -57,14 +57,18 @@ window.Skycord.definePlugin({
             if (anchor) ro.observe(anchor);
         };
 
+        const isComposerBox = el => !!(el && el.matches && el.matches('[role="textbox"][data-slate-editor="true"]') &&
+            el.closest('[class*="channelTextArea"]') &&
+            !el.closest('#skycord-panel, [role="dialog"], [aria-modal="true"], li[id^="chat-messages-"]'));
+
         const getBoxAndAnchor = () => {
-            if (cachedBox && cachedBox.isConnected && cachedAnchor && cachedAnchor.isConnected) {
+            if (cachedBox && cachedBox.isConnected && isComposerBox(cachedBox) && cachedAnchor && cachedAnchor.isConnected) {
                 return { box: cachedBox, anchor: cachedAnchor };
             }
             const act = document.activeElement;
-            const isBox = act && act.matches && act.matches('[role="textbox"]');
-            const box = isBox ? act
-                : (document.querySelector('[role="textbox"][data-slate-editor="true"]') || document.querySelector('[role="textbox"]'));
+            const box = isComposerBox(act)
+                ? act
+                : [...document.querySelectorAll('[class*="channelTextArea"] [role="textbox"][data-slate-editor="true"]')].find(isComposerBox) || null;
             if (!box) { cachedBox = null; cachedAnchor = null; return { box: null, anchor: null }; }
             const anchor = (box.closest && (box.closest('[class*="channelTextArea"]') || box.closest('[class*="scrollableContainer"]'))) || box;
             cachedBox = box;
@@ -106,15 +110,30 @@ window.Skycord.definePlugin({
             }, 45);
         };
 
-        const update = () => {
-            if (document.hidden) return;
-            const { box } = getBoxAndAnchor();
-            const raw = box ? (box.textContent || "") : "";
+        const countComposerChars = box => {
+            if (!box) return 0;
+            const raw = box.textContent || "";
             let n = 0;
             for (let i = 0; i < raw.length; i++) {
                 const c = raw.charCodeAt(i);
                 if (c !== 0xFEFF && c !== 0x200B && c !== 10) n++;
             }
+            // Count multi-line breaks (Slate blocks) & custom emoji markup (<:name:123456789012345678>)
+            const blocks = box.querySelectorAll('[data-slate-node="element"]').length;
+            if (blocks > 1) n += blocks - 1;
+            for (const em of box.querySelectorAll('img[data-name], img[class*="emoji"]')) {
+                const nm = em.getAttribute("data-name") || em.getAttribute("alt") || "";
+                const id = em.getAttribute("data-id") || "";
+                if (id) n += nm.replace(/:/g, "").length + id.length + 4;
+                else if (nm) n += nm.length;
+            }
+            return n;
+        };
+
+        const update = () => {
+            if (document.hidden) return;
+            const { box } = getBoxAndAnchor();
+            const n = countComposerChars(box);
             if (!n) {
                 if (lastN !== 0) {
                     lastN = 0;
@@ -143,14 +162,22 @@ window.Skycord.definePlugin({
             }
         };
 
+        let postEnterTimer = 0;
         api.on(document, "input", scheduleUpdate, true);
+        api.on(document, "keydown", e => {
+            if (e.key === "Enter" && !e.shiftKey && lastN > 0) {
+                clearTimeout(postEnterTimer);
+                postEnterTimer = setTimeout(scheduleUpdate, 90);
+            }
+        }, true);
         api.on(document, "focusin", () => { cachedBox = null; cachedAnchor = null; scheduleUpdate(); }, true);
         api.on(window, "resize", () => { if (lastN > 0) position(true); });
-        const t = setInterval(() => { if (!document.hidden && document.hasFocus()) scheduleUpdate(); }, 5000);
+        const t = setInterval(() => { if (lastN > 0 && !document.hidden && document.hasFocus()) scheduleUpdate(); }, 2500);
 
         api.cleanup(() => {
             clearInterval(t);
             clearTimeout(updateTimer);
+            clearTimeout(postEnterTimer);
             if (updateRaf) cancelAnimationFrame(updateRaf);
             if (ro) ro.disconnect();
             el.remove();

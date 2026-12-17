@@ -20,11 +20,43 @@ const pluginsDir = fs.existsSync(path.join(skycordDir, "plugins"))
     : path.join(__dirname, "plugins");
 try { fs.writeFileSync(logFile, ""); } catch { }
 let logStream = null;
-try { logStream = fs.createWriteStream(logFile, { flags: "a" }); } catch { }
+try {
+    logStream = fs.createWriteStream(logFile, { flags: "a" });
+    logStream.on("error", () => { try { logStream.destroy(); } catch { } logStream = null; });
+} catch { }
 const log = m => {
     const line = new Date().toLocaleTimeString() + "  " + m + "\n";
     try { if (logStream && !logStream.destroyed) logStream.write(line); else fs.appendFile(logFile, line, () => { }); } catch { }
 };
+
+// Serialized atomic file writes (write .tmp then rename so crashes/taskkill never corrupt JSON files)
+const atomicQueues = new Map();
+function atomicWriteFile(filePath, content) {
+    const prev = atomicQueues.get(filePath) || Promise.resolve();
+    const next = prev.catch(() => { }).then(async () => {
+        const tmp = filePath + ".tmp." + process.pid + "." + Math.random().toString(36).slice(2, 7);
+        try {
+            await fs.promises.writeFile(tmp, content, "utf8");
+            await fs.promises.rename(tmp, filePath);
+        } catch (e) {
+            try { await fs.promises.unlink(tmp); } catch { }
+            await fs.promises.writeFile(filePath, content, "utf8");
+        }
+    });
+    atomicQueues.set(filePath, next);
+    next.finally(() => { if (atomicQueues.get(filePath) === next) atomicQueues.delete(filePath); });
+    return next;
+}
+function atomicWriteFileSync(filePath, content) {
+    const tmp = filePath + ".tmp." + process.pid;
+    try {
+        fs.writeFileSync(tmp, content, "utf8");
+        fs.renameSync(tmp, filePath);
+    } catch {
+        try { fs.unlinkSync(tmp); } catch { }
+        fs.writeFileSync(filePath, content, "utf8");
+    }
+}
 try { fs.mkdirSync(pluginsDir, { recursive: true }); } catch { }
 log("loader started");
 
@@ -87,7 +119,7 @@ function loadResources() {
 
 function saveResources(cfg) {
     const clean = normalizeResources(cfg);
-    try { fs.writeFileSync(resourcesFile, JSON.stringify(clean, null, 2), "utf8"); }
+    try { atomicWriteFileSync(resourcesFile, JSON.stringify(clean, null, 2)); }
     catch (e) { log("resources save error: " + e.message); }
     return clean;
 }
@@ -194,19 +226,39 @@ function resourcesNeedRestart(a, b) {
         || a.diskCacheMb !== b.diskCacheMb || a.noBgThrottle !== b.noBgThrottle || a.v8OptimizeSize !== b.v8OptimizeSize;
 }
 
-const MANAGED_CLI_RE = /^--(?:js-flags|num-raster-threads|disk-cache-size|enable-gpu-rasterization|disable-gpu-rasterization|enable-zero-copy|ignore-gpu-blocklist|disable-smooth-scrolling|disable-gpu|disable-renderer-backgrounding|disable-background-timer-throttling|disable-backgrounding-occluded-windows|disable-features=UseEcoQoSForBackgroundProcess)(?:=|$)/i;
+const MANAGED_CLI_RE = /^--(?:js-flags|num-raster-threads|disk-cache-size|enable-gpu-rasterization|disable-gpu-rasterization|enable-zero-copy|ignore-gpu-blocklist|disable-smooth-scrolling|disable-gpu|disable-renderer-backgrounding|disable-background-timer-throttling|disable-backgrounding-occluded-windows)(?:=|$)/i;
 
 function relaunchDiscordWithResources(cfg) {
     try {
         const clean = saveResources(cfg || activeResources);
         activeResources = clean;
-        const kept = process.argv.slice(1).filter(a => !MANAGED_CLI_RE.test(String(a || "")));
-        const extra = buildResourceSwitches(clean).map(([k, v]) => v != null ? "--" + k + "=" + v : "--" + k);
+        const kept = [];
+        const extraDisabledFeatures = new Set();
+        for (const rawArg of process.argv.slice(1)) {
+            const a = String(rawArg || "");
+            if (MANAGED_CLI_RE.test(a)) continue;
+            if (/^--disable-features=/i.test(a)) {
+                for (const f of a.slice("--disable-features=".length).split(",").map(s => s.trim()).filter(Boolean)) {
+                    if (f !== "UseEcoQoSForBackgroundProcess") extraDisabledFeatures.add(f);
+                }
+                continue;
+            }
+            kept.push(a);
+        }
+        const extra = [];
+        for (const [k, v] of buildResourceSwitches(clean)) {
+            if (k === "disable-features" && v) { extraDisabledFeatures.add(v); continue; }
+            extra.push(v != null ? "--" + k + "=" + v : "--" + k);
+        }
+        if (extraDisabledFeatures.size) extra.push("--disable-features=" + [...extraDisabledFeatures].join(","));
         const args = kept.concat(extra);
         log("resources: relaunching Discord with args: " + (extra.join(" ") || "(default)"));
         mediaStopProc();
         flushPendingDiskWrites();
         app.relaunch({ args });
+        if (logStream && !logStream.destroyed) {
+            try { logStream.end(() => app.exit(0)); setTimeout(() => app.exit(0), 250); return; } catch { }
+        }
         app.exit(0);
     } catch (e) {
         log("resources: relaunch failed: " + (e && e.message || e));
@@ -240,8 +292,9 @@ function listPlugins(dir = pluginsDir, prefix = "") {
     }
 }
 
-// Runs every plugin file inside the page in parallel-read batches. A broken plugin can't break the others.
-let scanning = false;
+// Runs every plugin file inside the page in parallel-read batches. Per-wc cancel tokens prevent fast reloads from dropping plugins.
+const scanGen = new WeakMap();
+const scanActive = new WeakSet();
 function wrapPluginCode(f, code) {
     const name = JSON.stringify(f);
     return `(function(){\n` +
@@ -256,8 +309,11 @@ function wrapPluginCode(f, code) {
         `})();`;
 }
 async function injectPlugins(wc) {
-    if (scanning || wc.isDestroyed()) return;
-    scanning = true;
+    if (!wc || wc.isDestroyed()) return;
+    const gen = (scanGen.get(wc) || 0) + 1;
+    scanGen.set(wc, gen);
+    scanActive.add(wc);
+    const stale = () => wc.isDestroyed() || scanGen.get(wc) !== gen;
     try {
         const files = listPlugins();
         log("plugin files found: " + (files.join(", ") || "none"));
@@ -265,10 +321,11 @@ async function injectPlugins(wc) {
             try { return { f, code: await fs.promises.readFile(path.join(pluginsDir, f), "utf8") }; }
             catch (e) { log("cannot read " + f + ": " + e); return null; }
         }));
+        if (stale()) return;
         const valid = entries.filter(Boolean);
         const BATCH = 10;
         for (let i = 0; i < valid.length; i += BATCH) {
-            if (wc.isDestroyed()) return;
+            if (stale()) return;
             const chunk = valid.slice(i, i + BATCH);
             const joined = chunk.map(x => wrapPluginCode(x.f, x.code)).join("\n");
             try {
@@ -276,7 +333,7 @@ async function injectPlugins(wc) {
             } catch {
                 // fallback to per-file execution if one file in the batch has a parse error
                 for (const item of chunk) {
-                    if (wc.isDestroyed()) return;
+                    if (stale()) return;
                     try {
                         await wc.executeJavaScript(wrapPluginCode(item.f, item.code));
                     } catch (e) {
@@ -287,13 +344,13 @@ async function injectPlugins(wc) {
             }
             if (i + BATCH < valid.length) await new Promise(r => setTimeout(r, 16));
         }
-        if (!wc.isDestroyed()) {
+        if (!stale()) {
             await wc.executeJavaScript(`(window.Skycord||window.skycord)&&(window.Skycord||window.skycord).__finishScan(${JSON.stringify(files)},${JSON.stringify(pluginsDir)})`);
         }
     } catch (e) {
         log("plugin injection error: " + e);
     } finally {
-        scanning = false;
+        if (scanGen.get(wc) === gen) scanActive.delete(wc);
     }
 }
 
@@ -306,7 +363,6 @@ function hotReload() {
     hotTimer = setTimeout(async () => {
         for (const wc of [...pages]) {
             if (wc.isDestroyed()) { pages.delete(wc); continue; }
-            if (scanning) { hotReload(); return; }
             await injectPlugins(wc);
         }
     }, 800);
@@ -353,7 +409,18 @@ function mediaOnLine(line) {
     try { o = JSON.parse(line); } catch { log("media: unreadable output: " + line.slice(0, 120)); return; }
     mediaRestarts = 0;
     if (o.error) log("media: " + o.error);
-    if (typeof o.art === "string") { mediaArt = o.art; mediaArtKey = o.key; mediaArtVer++; }
+    if (!o.title && !o.playing) {
+        if (mediaArt || mediaArtKey !== null) { mediaArt = ""; mediaArtKey = null; mediaArtVer++; }
+    } else if (typeof o.art === "string") {
+        mediaArt = o.art;
+        mediaArtKey = o.key || null;
+        mediaArtVer++;
+    } else if (o.key && mediaArtKey && o.key !== mediaArtKey) {
+        // Track changed and new art hasn't arrived yet: clear stale cover art
+        mediaArt = "";
+        mediaArtKey = null;
+        mediaArtVer++;
+    }
     mediaLast = o;
     for (const wc of mediaClients) mediaSend(wc, o);
 }
@@ -361,14 +428,15 @@ function mediaOnLine(line) {
 function mediaStart() {
     if (mediaProc) return;
     if (!fs.existsSync(mediaScript)) { log("media: media.ps1 is missing in " + __dirname); return; }
-    try { for (const f of fs.readdirSync(__dirname).filter(f => /^media-.*\.cmd$/.test(f))) fs.unlinkSync(path.join(__dirname, f)); } catch { }
+    try { for (const f of fs.readdirSync(__dirname).filter(f => /^media-.*\.cmd(\.tmp)?$/.test(f))) fs.unlinkSync(path.join(__dirname, f)); } catch { }
     mediaBuf = "";
     let p;
     try {
         p = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", mediaScript,
-            "-CmdDir", __dirname, "-ParentPid", String(process.pid)], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+            "-CmdDir", __dirname, "-ParentPid", String(process.pid)], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
     } catch (e) { log("media: cannot start PowerShell: " + e.message); return; }
     mediaProc = p;
+    if (p.stdin) p.stdin.on("error", () => { });
     p.stdout.setEncoding("utf8");
     p.stdout.on("data", d => {
         mediaBuf += d;
@@ -409,8 +477,14 @@ function mediaCommand(wc, msg) {
         return;
     }
     if (!mediaClients.has(wc) || !/^(toggle|next|prev|seek:\d{1,9}|shuffle:(on|off)|repeat:(none|track|list)|volume:\d{1,3}|mute:(on|off))$/.test(c)) return;
-    try { fs.writeFileSync(path.join(__dirname, "media-" + Date.now() + "-" + String(mediaCmdN++ % 1000).padStart(3, "0") + ".cmd"), c); }
-    catch (e) { log("media: cannot write command: " + e.message); }
+    if (mediaProc && mediaProc.stdin && !mediaProc.stdin.destroyed && mediaProc.stdin.writable) {
+        try { mediaProc.stdin.write(c + "\n"); return; } catch { }
+    }
+    try {
+        const base = path.join(__dirname, "media-" + Date.now() + "-" + String(mediaCmdN++ % 1000).padStart(3, "0"));
+        fs.writeFileSync(base + ".cmd.tmp", c);
+        fs.renameSync(base + ".cmd.tmp", base + ".cmd");
+    } catch (e) { log("media: cannot write command: " + e.message); }
 }
 
 // ---------- disk log persistence (cached + debounced async writes) ----------
@@ -445,6 +519,7 @@ function getCategoryList(category) {
     return list;
 }
 
+const MAX_HUMAN_LOG_BYTES = 512 * 1024;
 function scheduleLogJsonWrite(category) {
     const prev = logWriteTimers.get(category);
     if (prev) clearTimeout(prev);
@@ -452,20 +527,29 @@ function scheduleLogJsonWrite(category) {
         logWriteTimers.delete(category);
         const { jsonFile } = getCategoryFiles(category);
         const list = logsCache[category] || [];
-        fs.promises.writeFile(jsonFile, JSON.stringify(list), "utf8").catch(e => log("disk log json error: " + e.message));
+        atomicWriteFile(jsonFile, JSON.stringify(list)).catch(e => log("disk log json error: " + e.message));
     }, 500));
 }
 
 function queueLogTextAppend(category, text) {
     logTextQueues.set(category, (logTextQueues.get(category) || "") + text);
     if (logTextTimers.has(category)) return;
-    logTextTimers.set(category, setTimeout(() => {
+    logTextTimers.set(category, setTimeout(async () => {
         logTextTimers.delete(category);
         const buf = logTextQueues.get(category);
         logTextQueues.delete(category);
         if (!buf) return;
         const { humanLogFile } = getCategoryFiles(category);
-        fs.promises.appendFile(humanLogFile, buf, "utf8").catch(e => log("disk log text error: " + e.message));
+        try {
+            await fs.promises.appendFile(humanLogFile, buf, "utf8");
+            const st = await fs.promises.stat(humanLogFile).catch(() => null);
+            if (st && st.size > MAX_HUMAN_LOG_BYTES) {
+                const raw = await fs.promises.readFile(humanLogFile, "utf8");
+                const trimmed = raw.slice(-Math.floor(MAX_HUMAN_LOG_BYTES / 2));
+                const nl = trimmed.indexOf("\n");
+                await atomicWriteFile(humanLogFile, nl >= 0 ? trimmed.slice(nl + 1) : trimmed);
+            }
+        } catch (e) { log("disk log text error: " + e.message); }
     }, 400));
 }
 
@@ -481,13 +565,15 @@ function saveLogEntryToDisk(item) {
     const { category } = getCategoryFiles(item.category || (item.guild ? "servers" : (item.kind ? "friends" : "dms")));
     item.category = category;
 
-    // 1. JSON database (in-memory update + debounced async write)
+    // 1. JSON database (in-memory update + debounced atomic async write)
+    let isNew = false;
     try {
         const list = getCategoryList(category);
         const idx = list.findIndex(x => x.id === item.id);
         if (idx >= 0) {
             list[idx] = Object.assign({}, list[idx], item);
         } else {
+            isNew = true;
             list.unshift(item);
             if (list.length > 2500) list.pop();
         }
@@ -496,7 +582,8 @@ function saveLogEntryToDisk(item) {
         log("disk log json error: " + e.message);
     }
 
-    // 2. Human-readable text log (queued async append)
+    // 2. Human-readable text log (only append genuinely new entries — prevents replay bloat)
+    if (!isNew) return;
     try {
         const timeStr = new Date(item.deleted || item.ts || Date.now()).toLocaleString();
         let text = "";
@@ -572,7 +659,7 @@ function saveDiskConfig(data) {
     configWriteTimer = setTimeout(() => {
         configWriteTimer = null;
         const snap = pendingConfigData;
-        if (snap) fs.promises.writeFile(configFile, JSON.stringify(snap, null, 2), "utf8").catch(e => log("cannot write config.json: " + e));
+        if (snap) atomicWriteFile(configFile, JSON.stringify(snap, null, 2)).catch(e => log("cannot write config.json: " + e));
     }, 200);
 }
 
@@ -590,14 +677,14 @@ function saveDiskFolders(data) {
     foldersWriteTimer = setTimeout(() => {
         foldersWriteTimer = null;
         const snap = pendingFoldersData;
-        if (snap) fs.promises.writeFile(foldersFile, JSON.stringify(snap, null, 2), "utf8").catch(e => log("cannot write folders.json: " + e));
+        if (snap) atomicWriteFile(foldersFile, JSON.stringify(snap, null, 2)).catch(e => log("cannot write folders.json: " + e));
     }, 200);
 }
 
 function flushPendingDiskWrites() {
     for (const [cat, t] of logWriteTimers) {
         clearTimeout(t);
-        try { fs.writeFileSync(getCategoryFiles(cat).jsonFile, JSON.stringify(logsCache[cat] || []), "utf8"); } catch { }
+        try { atomicWriteFileSync(getCategoryFiles(cat).jsonFile, JSON.stringify(logsCache[cat] || [])); } catch { }
     }
     logWriteTimers.clear();
     for (const [cat, t] of logTextTimers) {
@@ -609,11 +696,11 @@ function flushPendingDiskWrites() {
     logTextQueues.clear();
     if (configWriteTimer && pendingConfigData) {
         clearTimeout(configWriteTimer); configWriteTimer = null;
-        try { fs.writeFileSync(configFile, JSON.stringify(pendingConfigData, null, 2), "utf8"); } catch { }
+        try { atomicWriteFileSync(configFile, JSON.stringify(pendingConfigData, null, 2)); } catch { }
     }
     if (foldersWriteTimer && pendingFoldersData) {
         clearTimeout(foldersWriteTimer); foldersWriteTimer = null;
-        try { fs.writeFileSync(foldersFile, JSON.stringify(pendingFoldersData, null, 2), "utf8"); } catch { }
+        try { atomicWriteFileSync(foldersFile, JSON.stringify(pendingFoldersData, null, 2)); } catch { }
     }
 }
 
@@ -647,42 +734,62 @@ function ranksServerUrl() {
 // A stable, hashed id for this machine. Seeded from the Windows MachineGuid (falls back to
 // hostname + non-internal MAC addresses). Only the SHA-256 hash ever leaves the machine — the raw
 // MachineGuid is never sent or stored — so it bans a device without being a reversible fingerprint.
-let cachedHwid = null;
-function machineHwid() {
-    if (cachedHwid) return cachedHwid;
-    let seed = "";
-    try {
-        const out = require("child_process").execSync('reg query "HKLM\\SOFTWARE\\Microsoft\\Cryptography" /v MachineGuid', { windowsHide: true, timeout: 4000 }).toString();
-        const m = out.match(/MachineGuid\s+REG_SZ\s+([A-Fa-f0-9-]+)/i);
-        if (m) seed = m[1];
-    } catch { }
+let cachedHwid = null, hwidPromise = null, banCheckPromise = null;
+function hwidFromSeed(seed) {
     if (!seed) {
         try {
-            const os = require("os");
             const ifs = os.networkInterfaces(); const macs = [];
             for (const k of Object.keys(ifs || {})) for (const ni of (ifs[k] || [])) if (ni.mac && ni.mac !== "00:00:00:00:00:00" && !ni.internal) macs.push(ni.mac);
             seed = os.hostname() + "|" + macs.sort().join(",");
         } catch { }
     }
     if (!seed) seed = "unknown";
-    try { cachedHwid = crypto.createHash("sha256").update("skycord-hwid:" + seed).digest("hex").slice(0, 32); } catch { cachedHwid = ""; }
-    return cachedHwid;
+    try { return crypto.createHash("sha256").update("skycord-hwid:" + seed).digest("hex").slice(0, 32); } catch { return ""; }
 }
-// Ask the server whether THIS machine's HWID is banned. Returns {banned:true,reason} or null.
-// Fail-open (returns null) on any error or timeout so a network hiccup or an offline user never
-// loses Skycord — or gets Discord closed — by accident.
-async function checkHwidBan() {
-    const base = ranksServerUrl();
-    const hwid = machineHwid();
-    if (!base || !hwid || typeof fetch !== "function") return null;
-    try {
-        const opts = { cache: "no-store" };
-        try { opts.signal = AbortSignal.timeout(5000); } catch { }
-        const res = await fetch(base + "/banned?hwid=" + encodeURIComponent(hwid), opts);
-        if (!res.ok) return null;
-        const d = await res.json();
-        return (d && d.banned) ? { banned: true, reason: String(d.reason || "") } : null;
-    } catch { return null; }
+function machineHwidAsync() {
+    if (cachedHwid) return Promise.resolve(cachedHwid);
+    if (hwidPromise) return hwidPromise;
+    hwidPromise = new Promise(resolve => {
+        try {
+            require("child_process").execFile("reg", ["query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography", "/v", "MachineGuid"],
+                { windowsHide: true, timeout: 4000 }, (_err, stdout) => {
+                    let seed = "";
+                    try {
+                        const m = String(stdout || "").match(/MachineGuid\s+REG_SZ\s+([A-Fa-f0-9-]+)/i);
+                        if (m) seed = m[1];
+                    } catch { }
+                    cachedHwid = hwidFromSeed(seed);
+                    resolve(cachedHwid);
+                });
+        } catch {
+            cachedHwid = hwidFromSeed("");
+            resolve(cachedHwid);
+        }
+    });
+    return hwidPromise;
+}
+function machineHwid() {
+    if (cachedHwid) return cachedHwid;
+    machineHwidAsync();
+    return hwidFromSeed("");
+}
+// Ask the server whether THIS machine's HWID is banned. Cached per Electron process; fail-open on error/timeout.
+function checkHwidBan() {
+    if (banCheckPromise) return banCheckPromise;
+    banCheckPromise = (async () => {
+        const base = ranksServerUrl();
+        const hwid = await machineHwidAsync();
+        if (!base || !hwid || typeof fetch !== "function") return null;
+        try {
+            const opts = { cache: "no-store" };
+            try { opts.signal = AbortSignal.timeout(5000); } catch { }
+            const res = await fetch(base + "/banned?hwid=" + encodeURIComponent(hwid), opts);
+            if (!res.ok) return null;
+            const d = await res.json();
+            return (d && d.banned) ? { banned: true, reason: String(d.reason || "") } : null;
+        } catch { return null; }
+    })();
+    return banCheckPromise;
 }
 // Full-screen "access blocked" screen with a live countdown, injected into the page. After it
 // finishes the loader closes Discord (see dom-ready). secs = countdown length; reason = owner's note.
@@ -702,11 +809,30 @@ function banScreenJs(secs, reason) {
         var t=setInterval(function(){left--;if(left<=0){clearInterval(t);n.textContent='0';lbl.textContent='Zamykanie…';}else{n.textContent=left;}},1000);
     }catch(e){}})();`;
 }
+function livePages(extraWc) {
+    const out = new Set();
+    for (const wc of [...pages]) {
+        if (!wc || wc.isDestroyed()) pages.delete(wc);
+        else out.add(wc);
+    }
+    if (extraWc && !extraWc.isDestroyed()) out.add(extraWc);
+    return out;
+}
+function broadcastJs(js, extraWc) {
+    const targets = livePages(extraWc);
+    return Promise.all([...targets].map(t => t.executeJavaScript(js).catch(() => { })));
+}
+function fetchOpts(extra) {
+    const o = Object.assign({ cache: "no-store" }, extra || {});
+    try { if (!o.signal && typeof AbortSignal !== "undefined" && AbortSignal.timeout) o.signal = AbortSignal.timeout(10000); } catch { }
+    return o;
+}
 async function syncRanksFromServer(wc) {
     const base = ranksServerUrl();
     if (!base || typeof fetch !== "function") return;
+    if (!livePages(wc).size) return;
     try {
-        const res = await fetch(base + "/ranks", { cache: "no-store" });
+        const res = await fetch(base + "/ranks", fetchOpts());
         if (!res.ok) throw new Error("HTTP " + res.status);
         const data = await res.json();
         if (!data || typeof data !== "object" || !data.ranks) return;
@@ -716,42 +842,44 @@ async function syncRanksFromServer(wc) {
         if (ranksRetryTimer) { clearTimeout(ranksRetryTimer); ranksRetryTimer = null; }
         const payload = JSON.stringify(data);
         const js = `window.__skycordRanks = Object.assign({}, window.__skycordRanks, ${payload}); window.dispatchEvent(new CustomEvent("skycord-ranks"));`;
-        const targets = new Set(pages);
-        if (wc) targets.add(wc);
-        for (const t of targets) {
-            if (t && !t.isDestroyed()) {
-                await t.executeJavaScript(js).catch(() => { });
-            }
-        }
+        await broadcastJs(js, wc);
     } catch (e) {
         if (ranksRetryCount < 4) {
             const delay = [4000, 8000, 15000, 30000][ranksRetryCount++];
             log("ranks sync failed (" + (e && e.message || e) + "), retrying in " + (delay / 1000) + "s");
             if (ranksRetryTimer) clearTimeout(ranksRetryTimer);
-            ranksRetryTimer = setTimeout(() => { ranksRetryTimer = null; syncRanksFromServer(ranksSyncWC); }, delay);
+            ranksRetryTimer = setTimeout(() => { ranksRetryTimer = null; syncRanksFromServer(null); }, delay);
         }
     }
 }
 function startRanksSync(wc) {
     ranksSyncWC = wc;
     syncRanksFromServer(wc);
-    if (!ranksSyncTimer) ranksSyncTimer = setInterval(() => syncRanksFromServer(ranksSyncWC), 3 * 60 * 1000);
+    if (!ranksSyncTimer) ranksSyncTimer = setInterval(() => syncRanksFromServer(null), 3 * 60 * 1000);
 }
 
 // ---- live broadcast events (confetti / announcements / …) pushed by the owner via the server ----
-// Polled more often than ranks so an event shows within ~15s. De-duped by id in the page (localStorage),
-// so restarting Discord within the event's TTL doesn't replay it.
-let eventPollWC = null, eventPollTimer = null, lastEventId = 0;
+// Polled adaptively (30s active, 120s when hidden) across all live windows to protect Cloudflare KV quota.
+let eventPollWC = null, eventPollTimer = null, lastEventId = 0, lastEventPollAt = 0;
+function hasVisiblePage() {
+    for (const wc of livePages()) {
+        try {
+            const w = electron.BrowserWindow.fromWebContents(wc);
+            if (w && !w.isDestroyed() && w.isVisible() && !w.isMinimized()) return true;
+        } catch { }
+    }
+    return false;
+}
 async function pollEvent(wc) {
     const base = ranksServerUrl();
-    if (!base || typeof fetch !== "function" || !wc || wc.isDestroyed()) return;
+    if (!base || typeof fetch !== "function" || !livePages(wc).size) return;
     try {
-        const res = await fetch(base + "/event?_=" + Date.now(), { cache: "no-store" });
+        const res = await fetch(base + "/event?_=" + Date.now(), fetchOpts());
         if (!res.ok) return;
         const e = await res.json();
         if (!e || !e.id || e.id === lastEventId) return;
         lastEventId = e.id;
-        await wc.executeJavaScript(`window.dispatchEvent(new CustomEvent("skycord-event",{detail:${JSON.stringify(e)}}));`).catch(() => { });
+        await broadcastJs(`window.dispatchEvent(new CustomEvent("skycord-event",{detail:${JSON.stringify(e)}}));`, wc);
     } catch { /* offline / no event endpoint yet: ignore */ }
 }
 // persistent owner-controlled state (message of the day, poll, giveaway, countdown, accent) — polled
@@ -759,10 +887,10 @@ async function pollEvent(wc) {
 let lastStateJson = "", pollSeq = 0, lastVotedPoll = null;
 async function pollState(wc) {
     const base = ranksServerUrl();
-    if (!base || typeof fetch !== "function" || !wc || wc.isDestroyed()) return;
+    if (!base || typeof fetch !== "function" || !livePages(wc).size) return;
     const seqAtStart = pollSeq;
     try {
-        const res = await fetch(base + "/state?_=" + Date.now(), { cache: "no-store" });
+        const res = await fetch(base + "/state?_=" + Date.now(), fetchOpts());
         if (!res.ok) return;
         const data = (await res.json()) || {};
         if (seqAtStart !== pollSeq) return; // a newer POST /poll/vote just completed while GET /state was in flight
@@ -774,7 +902,7 @@ async function pollState(wc) {
         const js = JSON.stringify(data);
         if (js === lastStateJson) return;
         lastStateJson = js;
-        await wc.executeJavaScript(`window.__skycordState=${js};window.dispatchEvent(new CustomEvent("skycord-state"));`).catch(() => { });
+        await broadcastJs(`window.__skycordState=${js};window.dispatchEvent(new CustomEvent("skycord-state"));`, wc);
     } catch { /* offline / no /state endpoint yet: ignore */ }
 }
 let voteChain = Promise.resolve();
@@ -785,10 +913,10 @@ function skycordInteract(path, payload) {
     if (path === "/poll/vote") pollSeq++;
     const run = async () => {
         try {
-            const res = await fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+            const res = await fetch(base + path, fetchOpts({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }));
             let d = null;
             try { d = await res.json(); } catch { }
-            if (res.ok && d && d.poll && eventPollWC && !eventPollWC.isDestroyed()) {
+            if (res.ok && d && d.poll && livePages().size) {
                 pollSeq++;
                 lastVotedPoll = d.poll;
                 const pJs = JSON.stringify(d.poll);
@@ -797,11 +925,11 @@ function skycordInteract(path, payload) {
                     prev.poll = d.poll;
                     lastStateJson = JSON.stringify(prev);
                 } catch { lastStateJson = ""; }
-                await eventPollWC.executeJavaScript(`window.__skycordState=Object.assign({},window.__skycordState||{},{poll:${pJs}});window.dispatchEvent(new CustomEvent("skycord-state"));`).catch(() => { });
+                await broadcastJs(`window.__skycordState=Object.assign({},window.__skycordState||{},{poll:${pJs}});window.dispatchEvent(new CustomEvent("skycord-state"));`);
                 return;
             }
             lastStateJson = "";
-            pollState(eventPollWC);
+            pollState(null);
         } catch { }
     };
     if (path === "/poll/vote") voteChain = voteChain.then(run, run);
@@ -809,7 +937,7 @@ function skycordInteract(path, payload) {
 }
 function skycordProfileSave(payload, targetWc) {
     const base = ranksServerUrl();
-    const wc = (targetWc && !targetWc.isDestroyed()) ? targetWc : (eventPollWC || ranksSyncWC);
+    const wc = (targetWc && !targetWc.isDestroyed()) ? targetWc : ([...livePages()][0] || null);
     const reqId = payload && payload.reqId ? String(payload.reqId) : "";
     const emit = detail => {
         if (wc && !wc.isDestroyed()) {
@@ -819,12 +947,13 @@ function skycordProfileSave(payload, targetWc) {
     if (!base || typeof fetch !== "function") { emit({ reqId, ok: false, error: "Ranks server not configured" }); return; }
     (async () => {
         try {
-            const res = await fetch(base + "/profile/save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+            const res = await fetch(base + "/profile/save", fetchOpts({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }));
             let d = {};
             try { d = await res.json(); } catch { }
             if (res.ok && d && d.ok) {
-                if (d.customProfiles && wc && !wc.isDestroyed()) {
-                    await wc.executeJavaScript(`window.__skycordRanks=Object.assign({},window.__skycordRanks,{customProfiles:${JSON.stringify(d.customProfiles)}});window.dispatchEvent(new CustomEvent("skycord-ranks"));`).catch(() => { });
+                if (d.customProfiles) {
+                    if (liveRanksCache) liveRanksCache = Object.assign({}, liveRanksCache, { customProfiles: d.customProfiles });
+                    await broadcastJs(`window.__skycordRanks=Object.assign({},window.__skycordRanks,{customProfiles:${JSON.stringify(d.customProfiles)}});window.dispatchEvent(new CustomEvent("skycord-ranks"));`, wc);
                 }
                 emit({ reqId, ok: true, profile: d.profile || null });
             } else {
@@ -835,7 +964,7 @@ function skycordProfileSave(payload, targetWc) {
 }
 function skycordHandleCheck(payload, targetWc) {
     const base = ranksServerUrl();
-    const wc = (targetWc && !targetWc.isDestroyed()) ? targetWc : (eventPollWC || ranksSyncWC);
+    const wc = (targetWc && !targetWc.isDestroyed()) ? targetWc : ([...livePages()][0] || null);
     const reqId = payload && payload.reqId ? String(payload.reqId) : "";
     const emit = detail => {
         if (wc && !wc.isDestroyed()) {
@@ -846,7 +975,7 @@ function skycordHandleCheck(payload, targetWc) {
     (async () => {
         try {
             const qs = "handle=" + encodeURIComponent(String(payload.handle || "")) + "&userId=" + encodeURIComponent(String(payload.userId || ""));
-            const res = await fetch(base + "/handle/check?" + qs, { cache: "no-store" });
+            const res = await fetch(base + "/handle/check?" + qs, fetchOpts());
             let d = {};
             try { d = await res.json(); } catch { }
             emit(Object.assign({ reqId, ok: res.ok, status: res.status }, d));
@@ -862,14 +991,15 @@ function skycordMaskSpellTags(rawText, spellHtml) {
     for (let i = 0; i < rawParts.length; i++) {
         if (rawParts[i] && !/^\s+$/.test(rawParts[i])) qWordIdx.push(i);
     }
-    const cleanWord = w => w.toLowerCase().replace(/^[^\p{L}\p{N}_]+|[^\p{L}\p{N}_]+$/gu, "");
+    const decodeHtml = s => String(s || "").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+    const cleanWord = w => decodeHtml(w).toLowerCase().replace(/^[^\p{L}\p{N}_]+|[^\p{L}\p{N}_]+$/gu, "");
     const corrTokens = [];
     const tagRe = /<b><i>([\s\S]*?)<\/i><\/b>|([^<\s]+)/gi;
     let m;
     while ((m = tagRe.exec(spellHtml)) !== null) {
         if (m[1] !== undefined) {
             for (const sub of m[1].trim().split(/\s+/)) {
-                if (sub) corrTokens.push({ w: cleanWord(sub.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&")), b: true });
+                if (sub) corrTokens.push({ w: cleanWord(sub), b: true });
             }
         } else if (m[2]) {
             const cleaned = m[2].replace(/<\/?[^>]+>/g, "");
@@ -983,14 +1113,16 @@ function skycordTranslate(payload, targetWc) {
                     const maskedObj = skycordMaskSpellTags(q, spellHtml);
                     if (maskedObj && maskedObj.maskMap.size) {
                         const effectiveSrc = (detectedSrc && detectedSrc !== "auto") ? detectedSrc : sl;
-                        const data2 = await fetchGoogleSingle(maskedObj.masked, effectiveSrc, tl);
-                        if (Array.isArray(data2) && Array.isArray(data2[0])) {
-                            let t2 = data2[0].map(s => (s && s[0]) || "").join("");
-                            for (const [k, orig] of maskedObj.maskMap.entries()) {
-                                t2 = t2.replace(new RegExp(k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), orig);
+                        try {
+                            const data2 = await fetchGoogleSingle(maskedObj.masked, effectiveSrc, tl);
+                            if (Array.isArray(data2) && Array.isArray(data2[0])) {
+                                let t2 = data2[0].map(s => (s && s[0]) || "").join("");
+                                for (const [k, orig] of maskedObj.maskMap.entries()) {
+                                    t2 = t2.replace(new RegExp(k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), orig);
+                                }
+                                if (t2) { emit({ reqId, ok: true, text: t2, detectedSrc, preservedSpell: maskedObj.maskMap.size, engine: "google-dce" }); return; }
                             }
-                            if (t2) { emit({ reqId, ok: true, text: t2, detectedSrc, preservedSpell: maskedObj.maskMap.size, engine: "google-dce" }); return; }
-                        }
+                        } catch { /* fall back to already-valid primary translation */ }
                     }
                 }
                 if (text) { emit({ reqId, ok: true, text, detectedSrc, engine: "google-dce" }); return; }
@@ -1043,8 +1175,19 @@ function startEventPoll(wc) {
     lastEventId = 0;
     lastStateJson = "";
     lastVotedPoll = null;
+    lastEventPollAt = Date.now();
     pollEvent(wc); pollState(wc);
-    if (!eventPollTimer) eventPollTimer = setInterval(() => { pollEvent(eventPollWC); pollState(eventPollWC); }, 8 * 1000);
+    if (!eventPollTimer) {
+        eventPollTimer = setInterval(() => {
+            if (!livePages().size) return;
+            const gap = hasVisiblePage() ? 30 * 1000 : 120 * 1000;
+            const now = Date.now();
+            if (now - lastEventPollAt < gap) return;
+            lastEventPollAt = now;
+            pollEvent(null);
+            pollState(null);
+        }, 15 * 1000);
+    }
 }
 
 // ---------- themes (Themes plugin) ----------
@@ -1069,7 +1212,7 @@ function readUrlThemes() {
     try { const v = JSON.parse(fs.readFileSync(urlsFile, "utf8")); return Array.isArray(v) ? v : []; } catch { return []; }
 }
 function writeUrlThemes(list) {
-    try { fs.writeFileSync(urlsFile, JSON.stringify(list, null, 2), "utf8"); } catch (e) { log("themes: cannot write urls.json: " + e.message); }
+    try { atomicWriteFileSync(urlsFile, JSON.stringify(list, null, 2)); } catch (e) { log("themes: cannot write urls.json: " + e.message); }
 }
 
 function readHeadUtf8(filePath, maxBytes = 4096) {
@@ -1122,19 +1265,20 @@ async function httpGet(url, maxBytes, asText) {
 const MIME = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml",
     avif: "image/avif", woff: "font/woff", woff2: "font/woff2", ttf: "font/ttf", otf: "font/otf", eot: "application/vnd.ms-fontobject", mp4: "video/mp4", webm: "video/webm" };
 
-// Inlines @import (recursively, depth 4) and http(s) url() assets of a stylesheet.
+// Inlines @import (recursively, depth 4; skips CSS comments) and http(s) url() assets with bounded 6x concurrency.
 async function bundleCss(css, baseUrl, state, depth) {
     state = state || { total: 0, cache: new Map(), failed: 0 };
     depth = depth || 0;
     const abs = u => { try { return new URL(u, baseUrl).href; } catch { return null; } };
-    // 1. @import url("x") / @import "x";  (media queries after the url are kept by wrapping in @media)
-    const importRe = /@import\s+(?:url\(\s*(['"]?)([^'")]+)\1\s*\)|(['"])([^'"]+)\3)\s*([^;]*);/gi;
+    // 1. @import url("x") / @import "x"; skipping commented-out rules
+    const importRe = /(\/\*[\s\S]*?\*\/)|@import\s+(?:url\(\s*(['"]?)([^'")]+)\2\s*\)|(['"])([^'"]+)\4)\s*([^;]*);/gi;
     let out = "", last = 0, m;
     while ((m = importRe.exec(css))) {
         out += css.slice(last, m.index);
         last = importRe.lastIndex;
-        const target = abs(m[2] || m[4]);
-        const media = (m[5] || "").trim();
+        if (m[1]) { out += m[1]; continue; }
+        const target = abs(m[3] || m[5]);
+        const media = (m[6] || "").trim();
         if (!target || depth >= 4 || !/^https?:/i.test(target)) { out += m[0]; continue; }
         try {
             let sub = await httpGet(target, MAX_CSS, true);
@@ -1144,29 +1288,34 @@ async function bundleCss(css, baseUrl, state, depth) {
     }
     out += css.slice(last);
     css = out;
-    // 2. url(...) assets  (Google Fonts css @imports already inlined above; fonts/images become data: URIs)
+    // 2. url(...) assets keyed by resolved absolute URL (prevents relative-path cache collisions)
     const urlRe = /url\(\s*(['"]?)([^'")]+)\1\s*\)/gi;
-    const targets = new Set();
+    const resolvedTargets = new Set();
     while ((m = urlRe.exec(css))) {
         const raw = m[2].trim();
         if (/^(data:|#|blob:)/i.test(raw)) continue;
         const t = abs(raw);
-        if (t && /^https?:/i.test(t)) targets.add(raw);
+        if (t && /^https?:/i.test(t) && !state.cache.has(t)) resolvedTargets.add(t);
     }
-    for (const raw of targets) {
-        if (state.cache.has(raw)) continue;
-        const t = abs(raw);
-        if (state.total >= MAX_TOTAL_ASSETS) { state.cache.set(raw, t); continue; }
-        try {
-            const { buf, type } = await httpGet(t, MAX_ASSET, false);
-            const ext = (/\.([a-z0-9]{2,5})(?:[?#]|$)/i.exec(t) || [])[1];
-            const mime = (type && type !== "application/octet-stream" && type !== "text/plain") ? type : (MIME[(ext || "").toLowerCase()] || "application/octet-stream");
-            state.total += buf.length;
-            state.cache.set(raw, "data:" + mime + ";base64," + buf.toString("base64"));
-        } catch (e) { state.failed++; state.cache.set(raw, t); log("themes: asset failed " + t + ": " + e.message); }
-    }
+    const queue = [...resolvedTargets];
+    const worker = async () => {
+        while (queue.length) {
+            const t = queue.shift();
+            if (!t || state.cache.has(t)) continue;
+            if (state.total >= MAX_TOTAL_ASSETS) { state.cache.set(t, t); continue; }
+            try {
+                const { buf, type } = await httpGet(t, MAX_ASSET, false);
+                const ext = (/\.([a-z0-9]{2,5})(?:[?#]|$)/i.exec(t) || [])[1];
+                const mime = (type && type !== "application/octet-stream" && type !== "text/plain") ? type : (MIME[(ext || "").toLowerCase()] || "application/octet-stream");
+                state.total += buf.length;
+                state.cache.set(t, "data:" + mime + ";base64," + buf.toString("base64"));
+            } catch (e) { state.failed++; state.cache.set(t, t); log("themes: asset failed " + t + ": " + e.message); }
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(6, queue.length) }, worker));
     return css.replace(urlRe, (all, q, raw) => {
-        const v = state.cache.get(raw.trim());
+        const t = abs(raw.trim());
+        const v = t ? state.cache.get(t) : null;
         return v ? 'url("' + v + '")' : all;
     });
 }
@@ -1177,8 +1326,11 @@ async function downloadUrlTheme(url) {
     if (/^\s*<(!doctype|html)/i.test(raw)) throw new Error("this link is a web page, not a .css file (use the raw link)");
     const state = { total: 0, cache: new Map(), failed: 0 };
     const css = await bundleCss(raw, url, state, 0);
-    fs.writeFileSync(path.join(remoteDir, key + ".css"), css, "utf8");
-    const meta = themeMeta(raw, decodeURIComponent(url.split(/[?#]/)[0].split("/").pop() || url).replace(/(\.theme)?\.css$/i, ""));
+    atomicWriteFileSync(path.join(remoteDir, key + ".css"), css);
+    const rawName = url.split(/[?#]/)[0].split("/").pop() || url;
+    let decodedName = rawName;
+    try { decodedName = decodeURIComponent(rawName); } catch { }
+    const meta = themeMeta(raw, decodedName.replace(/(\.theme)?\.css$/i, ""));
     const list = readUrlThemes().filter(t => t.key !== key && t.url !== url);
     list.push(Object.assign({ key, url, updated: Date.now() }, meta));
     writeUrlThemes(list);
@@ -1292,13 +1444,18 @@ async function themesCommand(wc, msg) {
 }
 
 let themesTimer = null;
+const themesChangedFiles = new Set();
 try {
     fs.watch(themesDir, (ev, f) => {
-        if (f && (String(f).startsWith(".") || String(f) === "urls.json")) return;
+        const name = f ? String(f) : "";
+        if (name && (name.startsWith(".") || name === "urls.json")) return;
+        if (name) themesChangedFiles.add(name);
         clearTimeout(themesTimer);
         themesTimer = setTimeout(() => {
+            const batch = [...themesChangedFiles];
+            themesChangedFiles.clear();
             themesBroadcastList();
-            if (f) for (const p of pages) themesSend(p, { type: "css-changed", id: "file:" + f });
+            for (const fn of batch) for (const p of pages) themesSend(p, { type: "css-changed", id: "file:" + fn });
         }, 300);
     });
 } catch (e) { log("themes: cannot watch folder: " + e.message); }
@@ -1325,24 +1482,52 @@ function readSkycordVersion() {
 // already running, so a changed Node path self-heals. (Discord's own Electron can't stand in as the Node
 // runtime: Discord ships with the runAsNode fuse disabled, so ELECTRON_RUN_AS_NODE is ignored.)
 let watcherEnsured = false;
-function findNodeExe() {
-    const found = [];
-    try { require("child_process").execFileSync("where", ["node"], { encoding: "utf8", windowsHide: true }).split(/\r?\n/).forEach(l => { l = l.trim(); if (l) found.push(l); }); } catch { }
-    found.push("C:\\Program Files\\nodejs\\node.exe", "C:\\Program Files (x86)\\nodejs\\node.exe");
-    try { const pf = process.env.ProgramW6432; if (pf) found.push(path.join(pf, "nodejs", "node.exe")); } catch { }
-    for (const c of found) { try { if (c && fs.existsSync(c)) return c; } catch { } }
-    return null;
+function findNodeExeAsync() {
+    return new Promise(resolve => {
+        const fallback = [
+            "C:\\Program Files\\nodejs\\node.exe",
+            "C:\\Program Files (x86)\\nodejs\\node.exe"
+        ];
+        try { const pf = process.env.ProgramW6432; if (pf) fallback.push(path.join(pf, "nodejs", "node.exe")); } catch { }
+        try {
+            require("child_process").execFile("where", ["node"], { encoding: "utf8", windowsHide: true, timeout: 3000 }, (_err, stdout) => {
+                const found = String(stdout || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean).concat(fallback);
+                for (const c of found) { try { if (c && fs.existsSync(c)) { resolve(c); return; } } catch { } }
+                resolve(null);
+            });
+        } catch {
+            for (const c of fallback) { try { if (c && fs.existsSync(c)) { resolve(c); return; } } catch { } }
+            resolve(null);
+        }
+    });
 }
-function ensureWatcher() {
+function isWatcherPidAlive(pid) {
+    return new Promise(resolve => {
+        if (!pid || !Number.isInteger(pid) || pid <= 0) { resolve(false); return; }
+        let exists = false;
+        try { process.kill(pid, 0); exists = true; } catch (e) { exists = !!(e && e.code === "EPERM"); }
+        if (!exists) { resolve(false); return; }
+        // Verify the PID is actually running watcher.js (prevents Windows PID reuse false positives)
+        try {
+            require("child_process").execFile("powershell.exe", [
+                "-NoProfile", "-NonInteractive", "-Command",
+                `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" -ErrorAction SilentlyContinue; if ($p -and $p.CommandLine -match 'watcher\\.js') { 'YES' }`
+            ], { windowsHide: true, timeout: 4000 }, (err, stdout) => {
+                if (err) { resolve(true); return; } // fail-safe: don't spawn duplicate if CIM unavailable
+                resolve(String(stdout || "").includes("YES"));
+            });
+        } catch { resolve(true); }
+    });
+}
+async function ensureWatcher() {
     if (watcherEnsured) return; watcherEnsured = true;
     try {
         const watcherPath = path.join(skycordDir, "data", "watcher.js");
         if (!fs.existsSync(watcherPath)) return;
-        try {   // already running? (pid file holds a live process) -> leave it alone
-            const pid = parseInt(fs.readFileSync(path.join(logsDir, "watcher.pid"), "utf8"), 10);
-            if (pid) { try { process.kill(pid, 0); return; } catch (e) { if (e && e.code === "EPERM") return; } }
-        } catch { }
-        const node = findNodeExe();
+        let pid = 0;
+        try { pid = parseInt(fs.readFileSync(path.join(logsDir, "watcher.pid"), "utf8"), 10) || 0; } catch { }
+        if (pid && await isWatcherPidAlive(pid)) return;
+        const node = await findNodeExeAsync();
         if (!node) { log("ensureWatcher: no node.exe found — auto-update depends on the Startup entry / system Node"); return; }
         spawn(node, [watcherPath], { detached: true, stdio: "ignore", windowsHide: true }).unref();
         log("watcher ensured via " + node);
@@ -1356,8 +1541,8 @@ function ensureWatcher() {
 const safeFile = path.join(skycordDir, "safe-mode");
 const bootFile = path.join(logsDir, "boot.json");
 const readBoot = () => { try { return JSON.parse(fs.readFileSync(bootFile, "utf8")) || {}; } catch { return {}; } };
-const writeBoot = o => { try { fs.writeFileSync(bootFile, JSON.stringify(o)); } catch { } };
-let safeModeReason = null;
+const writeBoot = o => { try { atomicWriteFileSync(bootFile, JSON.stringify(o)); } catch { } };
+let safeModeReason = null, bootCountedThisProcess = false;
 function checkSafeMode() {
     if (fs.existsSync(safeFile)) return (safeModeReason = "manual");
     if ((readBoot().pending || 0) >= 3) { writeBoot({ pending: 0, at: Date.now() }); return (safeModeReason = "crash"); }
@@ -1366,13 +1551,15 @@ function checkSafeMode() {
 
 // ---------- settings export / import ----------
 async function exportSettings(wc) {
+    flushPendingDiskWrites();
     const win = electron.BrowserWindow.fromWebContents(wc);
     const stamp = new Date().toISOString().slice(0, 10);
     const res = await electron.dialog.showSaveDialog(win, { title: "Export Skycord settings", defaultPath: "skycord-settings-" + stamp + ".json",
         filters: [{ name: "Skycord settings", extensions: ["json"] }] });
     if (res.canceled || !res.filePath) return { ok: false, msg: "Cancelled." };
-    const data = { skycord: 1, exported: new Date().toISOString(), config: loadDiskConfig(), folders: loadDiskFolders(), urlThemes: readUrlThemes() };
-    fs.writeFileSync(res.filePath, JSON.stringify(data, null, 2), "utf8");
+    const cfg = loadDiskConfig() || { enabled: {}, settings: {}, themes: [], flags: {} };
+    const data = { skycord: 1, exported: new Date().toISOString(), config: cfg, folders: loadDiskFolders(), urlThemes: readUrlThemes() };
+    atomicWriteFileSync(res.filePath, JSON.stringify(data, null, 2));
     return { ok: true, msg: "Exported to " + res.filePath };
 }
 async function importSettings(wc) {
@@ -1386,16 +1573,24 @@ async function importSettings(wc) {
     if (!data || (data.skycord !== 1 && data.beecord !== 1) || !c || typeof c !== "object" || typeof (c.enabled || {}) !== "object" || typeof (c.settings || {}) !== "object") {
         return { ok: false, msg: "This is not a Skycord settings export." };
     }
+    flushPendingDiskWrites();
     // keep a backup of the current settings next to config.json
     try { if (fs.existsSync(configFile)) fs.copyFileSync(configFile, path.join(skycordDir, "config.backup-" + Date.now() + ".json")); } catch { }
-    saveDiskConfig({ enabled: c.enabled || {}, settings: c.settings || {}, themes: Array.isArray(c.themes) ? c.themes : [], flags: c.flags || {} });
-    if (data.folders) saveDiskFolders(data.folders);
+    const importedCfg = { enabled: c.enabled || {}, settings: c.settings || {}, themes: Array.isArray(c.themes) ? c.themes : [], flags: c.flags || {} };
+    pendingConfigData = importedCfg;
+    if (configWriteTimer) { clearTimeout(configWriteTimer); configWriteTimer = null; }
+    atomicWriteFileSync(configFile, JSON.stringify(importedCfg, null, 2));
+    if (data.folders) {
+        pendingFoldersData = data.folders;
+        if (foldersWriteTimer) { clearTimeout(foldersWriteTimer); foldersWriteTimer = null; }
+        atomicWriteFileSync(foldersFile, JSON.stringify(data.folders, null, 2));
+    }
     if (Array.isArray(data.urlThemes)) {
         const have = readUrlThemes();
         for (const t of data.urlThemes) if (t && t.key && t.url && !have.some(x => x.key === t.key)) have.push(t);
         writeUrlThemes(have);
     }
-    setTimeout(() => { if (!wc.isDestroyed()) wc.reload(); }, 400);
+    setTimeout(() => { if (!wc.isDestroyed()) wc.reload(); }, 250);
     return { ok: true, msg: "Imported. Reloading Discord…" };
 }
 function replyTo(wc, detail) {
@@ -1449,6 +1644,9 @@ function applyWindowIcon(win) {
         const origSetImage = Tray.prototype.setImage;
         if (typeof origSetImage === "function") {
             Tray.prototype.setImage = function (image) {
+                if (typeof image === "string" && /(unread|muted|deaf|speaking|ping|badge|dot)/i.test(image)) {
+                    return origSetImage.call(this, image);
+                }
                 const sky = getSkycordIcon();
                 return origSetImage.call(this, sky || image);
             };
@@ -1466,6 +1664,16 @@ function applyWindowIcon(win) {
         }
     } catch (e) { log("tray hook skipped: " + (e && e.message || e)); }
 })();
+
+let cachedRenderer = { mtime: 0, code: "" };
+function readRendererCode() {
+    const p = path.join(__dirname, "renderer.js");
+    const st = fs.statSync(p);
+    if (cachedRenderer.mtime === st.mtimeMs && cachedRenderer.code) return cachedRenderer.code;
+    const code = fs.readFileSync(p, "utf8");
+    cachedRenderer = { mtime: st.mtimeMs, code };
+    return code;
+}
 
 app.on("browser-window-created", (_event, win) => {
     const wc = safeCall(() => win && win.webContents);
@@ -1664,10 +1872,13 @@ app.on("browser-window-created", (_event, win) => {
             const winKey = safeCall(() => win.windowKey) || "";
             if (overlayWindows.has(win) || overlayWebContents.has(wc)
                 || /(^|\/|\.|_)overlay(\/|$|\?|#|_|\.)/i.test(url)
+                || /\/popout(\/|$|\?|#)/i.test(url)
                 || /overlay/i.test(initialTitle) || /overlay/i.test(winTitle) || /overlay/i.test(winKey)) {
-                overlayWindows.add(win);
-                overlayWebContents.add(wc);
-                log("skipping Discord overlay: " + url + (winKey ? " [" + winKey + "]" : ""));
+                if (!/\/popout(\/|$|\?|#)/i.test(url)) {
+                    overlayWindows.add(win);
+                    overlayWebContents.add(wc);
+                }
+                log("skipping secondary/overlay window: " + url + (winKey ? " [" + winKey + "]" : ""));
                 return;
             }
             const overlayProbe = await wc.executeJavaScript(
@@ -1682,21 +1893,19 @@ app.on("browser-window-created", (_event, win) => {
                 return;
             }
             pages.add(wc);
-            ensureWatcher();   // make sure the auto-updater is running (independent of system Node)
-            // HWID ban: if this machine is banned by the owner, show a full-screen notice with a countdown,
-            // inject nothing, and CLOSE Discord when the countdown ends. Fail-open on network error (checkHwidBan).
-            const ban = await checkHwidBan();
-            if (win.isDestroyed() || wc.isDestroyed()) return;
-            if (ban && ban.banned) {
+            ensureWatcher().catch(() => { });   // make sure the auto-updater is running (non-blocking)
+            // Start HWID ban check in parallel with injection (never blocks startup for 5s!)
+            const banPending = checkHwidBan();
+            banPending.then(ban => {
+                if (!ban || !ban.banned) return;
                 const secs = 10;
                 log("HWID banned — showing countdown, Discord will close in " + secs + "s");
-                try { await wc.executeJavaScript(banScreenJs(secs, ban.reason)).catch(() => { }); } catch { }
+                broadcastJs(banScreenJs(secs, ban.reason), wc);
                 setTimeout(() => {
                     try { app.quit(); } catch { }
-                    setTimeout(() => { try { app.exit(0); } catch { } }, 1500);   // force-close if Discord traps quit
+                    setTimeout(() => { try { app.exit(0); } catch { } }, 1500);
                 }, secs * 1000 + 700);
-                return;
-            }
+            }).catch(() => { });
             log("injecting into " + url);
             // UI font (JetBrains Mono, OFL) is handed over as base64 and loaded with the FontFace API
             // (binary source -> not affected by Discord's font-src CSP)
@@ -1730,15 +1939,18 @@ app.on("browser-window-created", (_event, win) => {
             startRanksSync(wc);   // pull live ranks from the server + keep them fresh
             startEventPoll(wc);   // pull live broadcast events (confetti / announcements / …)
             applyWindowIcon(win);
-            const code = fs.readFileSync(path.join(__dirname, "renderer.js"), "utf8");
+            const code = readRendererCode();
             await wc.executeJavaScript(code);
             if (wc.isDestroyed()) return;
             if (safe) {
                 log("SAFE MODE (" + safe + "): plugins and themes are not loaded");
                 await wc.executeJavaScript(`(window.Skycord||window.skycord)&&(window.Skycord||window.skycord).__finishScan([],${JSON.stringify(pluginsDir)})`).catch(() => { });
             } else {
-                // counted as a failed start until the page reports "boot-ok" (after the plugins ran for 20 s)
-                writeBoot({ pending: (readBoot().pending || 0) + 1, at: Date.now() });
+                // Count at most once per Electron process boot so fast Ctrl+R reloads never falsely trip Crash Safe Mode
+                if (!bootCountedThisProcess) {
+                    bootCountedThisProcess = true;
+                    writeBoot({ pending: (readBoot().pending || 0) + 1, at: Date.now() });
+                }
                 await injectPlugins(wc);
             }
         } catch (e) {

@@ -74,7 +74,8 @@ window.Skycord.definePlugin({
             ${insetRail ? `
             nav[class*="guilds_"] [class*="tree_"]{
                 width:100%!important;
-                height:100%!important;
+                flex:1 1 auto!important;
+                min-height:0!important;
                 box-sizing:border-box!important
             }
             nav[class*="guilds_"] [class*="scroller_"]{
@@ -173,21 +174,21 @@ window.Skycord.definePlugin({
                 box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--bsr-ac) 78%,transparent)!important
             }
 
-            /* Keep Skycord Home cloud & rail DM call/text avatars clean: NO white side pill bar */
+            /* Keep Skycord Home cloud & rail DM avatars clean (scoped strictly to Home & /channels/@me/ links — never hides server pills!) */
             nav[class*="guilds_"] [class*="listItem_"]:has([data-list-item-id="guildsnav___home"]) > [class*="wrapper_"][class*="overlay_"],
             nav[class*="guilds_"] [class*="listItem_"]:has([data-list-item-id="guildsnav___home"]) > [class*="pill_"],
             nav[class*="guilds_"] [class*="listItem_"]:has([data-list-item-id="guildsnav___home"]) [class*="pill_"] span,
-            nav[class*="guilds_"] [class*="listItem_"]:has([class*="listItemWrapper_"] :is(img,image)) > [class*="wrapper_"][class*="overlay_"],
-            nav[class*="guilds_"] [class*="listItem_"]:has([class*="listItemWrapper_"] :is(img,image)) > [class*="pill_"],
-            nav[class*="guilds_"] [class*="listItem_"]:has([class*="listItemWrapper_"] :is(img,image)) [class*="pill_"] span{
+            nav[class*="guilds_"] [class*="listItem_"]:has(a[href^="/channels/@me/"]) > [class*="wrapper_"][class*="overlay_"],
+            nav[class*="guilds_"] [class*="listItem_"]:has(a[href^="/channels/@me/"]) > [class*="pill_"],
+            nav[class*="guilds_"] [class*="listItem_"]:has(a[href^="/channels/@me/"]) [class*="pill_"] span{
                 display:none!important
             }
-            /* Subtle plugin-accent glow around DM avatars in the rail when calling or texting you */
-            nav[class*="guilds_"] [class*="listItemWrapper_"]:has(:is(img,image)):has([class*="upperBadge_"],[class*="lowerBadge_"]) > [class*="wrapper_"]{
+            /* Subtle plugin-accent glow around active DM avatars in the rail (scoped strictly to DM links) */
+            nav[class*="guilds_"] [class*="listItemWrapper_"]:has(a[href^="/channels/@me/"]) > [class*="wrapper_"]{
                 border-radius:50%!important;
-                box-shadow:0 0 0 1.5px color-mix(in srgb,var(--bsr-ac) 80%,transparent),0 0 10px color-mix(in srgb,var(--bsr-ac) 52%,transparent)!important
+                box-shadow:0 0 0 1.5px color-mix(in srgb,var(--bsr-ac) 80%,transparent),0 0 8px color-mix(in srgb,var(--bsr-ac) 42%,transparent)!important
             }
-            nav[class*="guilds_"] [class*="listItemWrapper_"]:has(:is(img,image)):has([class*="upperBadge_"],[class*="lowerBadge_"]) img[class*="icon_"]{
+            nav[class*="guilds_"] [class*="listItemWrapper_"]:has(a[href^="/channels/@me/"]) img[class*="icon_"]{
                 border-radius:50%!important
             }
             nav[class*="guilds_"] [data-list-item-id="guildsnav___home"],
@@ -198,21 +199,18 @@ window.Skycord.definePlugin({
                 border-radius:0!important
             }
             nav[class*="guilds_"] [data-list-item-id="guildsnav___home"] #bc-home-cloud{
-                transition:filter .18s ease,transform .16s cubic-bezier(.22,1,.36,1)!important;
-                filter:drop-shadow(0 1px 3px rgba(0,0,0,.45))!important
+                transition:filter .16s ease,transform .16s cubic-bezier(.22,1,.36,1)!important
             }
-            nav[class*="guilds_"] [class*="listItem_"]:has([data-list-item-id="guildsnav___home"]):hover #bc-home-cloud{
+            nav[class*="guilds_"] [data-list-item-id="guildsnav___home"]:hover #bc-home-cloud{
                 transform:scale(1.07)!important;
-                filter:drop-shadow(0 0 8px rgba(255,255,255,.55)) drop-shadow(0 0 16px color-mix(in srgb,var(--bsr-ac) 65%,transparent))!important
+                filter:drop-shadow(0 0 10px color-mix(in srgb,var(--bsr-ac) 75%,transparent))!important
             }
-            nav[class*="guilds_"] [data-list-item-id="guildsnav___home"][class*="selected_"] #bc-home-cloud,
-            nav[class*="guilds_"] [class*="listItem_"]:has([data-list-item-id="guildsnav___home"] [class*="selected_"]) #bc-home-cloud{
-                filter:drop-shadow(0 0 10px rgba(255,255,255,.72)) drop-shadow(0 0 22px color-mix(in srgb,var(--bsr-ac) 85%,transparent))!important
+            nav[class*="guilds_"] [data-list-item-id="guildsnav___home"][class*="selected_"] #bc-home-cloud{
+                filter:drop-shadow(0 0 12px color-mix(in srgb,var(--bsr-ac) 85%,transparent))!important
             }
-            nav[class*="guilds_"] [data-list-item-id="guildsnav___home"]:active #bc-home-cloud,
-            nav[class*="guilds_"] [class*="listItem_"]:has([data-list-item-id="guildsnav___home"]):active #bc-home-cloud{
+            nav[class*="guilds_"] [data-list-item-id="guildsnav___home"]:active #bc-home-cloud{
                 transform:scale(.95)!important;
-                filter:drop-shadow(0 0 14px rgba(255,255,255,.95)) drop-shadow(0 0 28px var(--bsr-ac))!important
+                filter:drop-shadow(0 0 14px var(--bsr-ac))!important
             }
 
             /* Expanded Server Folder capsule: perfectly centered & matching DM Folders glass card aesthetic */
@@ -324,10 +322,16 @@ window.Skycord.definePlugin({
             const box = h("div", { style: "display:flex;align-items:center;gap:10px;min-width:175px" });
             const rng = h("input", { type: "range", min: String(min), max: String(max), step: String(step), value: String(val), style: "flex:1;accent-color:var(--ig-accent,#9dbfea);cursor:pointer" });
             const lbl = h("span", { style: "min-width:36px;text-align:right;font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--ig-bright,#f1f6ff)" }, val + unit);
+            let deb = 0;
             rng.addEventListener("input", () => {
                 const n = Number(rng.value);
                 lbl.textContent = n + unit;
-                onChange(n);
+                clearTimeout(deb);
+                deb = setTimeout(() => { deb = 0; onChange(n); }, 120);
+            });
+            rng.addEventListener("change", () => {
+                clearTimeout(deb); deb = 0;
+                onChange(Number(rng.value));
             });
             box.append(rng, lbl);
             return box;

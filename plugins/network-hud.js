@@ -8,7 +8,7 @@ window.Skycord.definePlugin({
     version: "1.0.0",
     category: "Tools",
     enabledByDefault: false,
-    webpack: false,
+    webpack: true,
 
     start(api) {
         api.addStyle(`
@@ -34,14 +34,18 @@ window.Skycord.definePlugin({
         const hud = document.createElement("div");
         hud.id = "sc-tel-hud";
         hud.title = "Drag to move · Double-click to toggle compact mode";
-        const savedX = Number(api.settings.get("x", 18));
-        const savedY = Number(api.settings.get("y", 48));
-        hud.style.right = Number.isFinite(savedX) ? savedX + "px" : "18px";
-        hud.style.top = Number.isFinite(savedY) ? savedY + "px" : "48px";
+        const clampPos = (x, y) => {
+            const r = Math.max(8, Math.min(Math.max(8, window.innerWidth - 140), Number.isFinite(x) ? x : 18));
+            const t = Math.max(8, Math.min(Math.max(8, window.innerHeight - 40), Number.isFinite(y) ? y : 48));
+            hud.style.right = Math.round(r) + "px";
+            hud.style.top = Math.round(t) + "px";
+        };
+        clampPos(Number(api.settings.get("x", 18)), Number(api.settings.get("y", 48)));
 
         const dotEl = api.ui.h("i", { class: "t-dot" });
         const fpsVal = api.ui.h("b", null, "--");
         const pingVal = api.ui.h("b", null, "--");
+        const pingUnit = api.ui.h("em", null, "MS");
         const ramVal = api.ui.h("b", null, "--");
         const ramWrap = api.ui.h("span", { class: "t-kv" }, ramVal, api.ui.h("em", null, "MB"));
         const sep2 = api.ui.h("i", { class: "t-sep" });
@@ -50,22 +54,22 @@ window.Skycord.definePlugin({
             dotEl,
             api.ui.h("span", { class: "t-kv" }, fpsVal, api.ui.h("em", null, "FPS")),
             api.ui.h("i", { class: "t-sep" }),
-            api.ui.h("span", { class: "t-kv" }, pingVal, api.ui.h("em", null, "MS")),
+            api.ui.h("span", { class: "t-kv" }, pingVal, pingUnit),
             sep2,
             ramWrap
         );
         document.body.append(hud);
 
-        let compact = !!api.settings.get("compact", false);
         const applyCompact = () => {
+            const compact = !!api.settings.get("compact", false);
             ramWrap.style.display = compact ? "none" : "";
             sep2.style.display = compact ? "none" : "";
         };
         applyCompact();
+        this.__refresh = applyCompact;
 
         hud.addEventListener("dblclick", () => {
-            compact = !compact;
-            api.settings.set("compact", compact);
+            api.settings.set("compact", !api.settings.get("compact", false));
             applyCompact();
         });
 
@@ -81,17 +85,17 @@ window.Skycord.definePlugin({
         });
         api.on(window, "mousemove", e => {
             if (!dragging) return;
-            const nr = Math.max(8, Math.min(window.innerWidth - 140, sr - (e.clientX - sx)));
-            const nt = Math.max(8, Math.min(window.innerHeight - 40, st + (e.clientY - sy)));
-            hud.style.right = Math.round(nr) + "px";
-            hud.style.top = Math.round(nt) + "px";
+            clampPos(sr - (e.clientX - sx), st + (e.clientY - sy));
         }, { passive: true });
-        api.on(window, "mouseup", () => {
+        const endDrag = () => {
             if (!dragging) return;
             dragging = false;
             api.settings.set("x", Math.round(parseFloat(hud.style.right) || 18));
             api.settings.set("y", Math.round(parseFloat(hud.style.top) || 48));
-        });
+        };
+        api.on(window, "mouseup", endDrag);
+        api.on(window, "blur", endDrag);
+        api.on(window, "resize", () => clampPos(parseFloat(hud.style.right) || 18, parseFloat(hud.style.top) || 48), { passive: true });
 
         // Ultra-lightweight FPS counter (pauses completely when document.hidden)
         let frames = 0, lastFpsAt = performance.now(), curFps = 60, raf = 0;
@@ -110,15 +114,26 @@ window.Skycord.definePlugin({
         api.on(document, "visibilitychange", () => { if (!document.hidden) wake(); else if (raf) { cancelAnimationFrame(raf); raf = 0; } });
         wake();
 
+        // Cache Discord store lookups so we never rescan webpack every second
+        let rtcStore = null, gwStore = null, lastLookupAt = 0;
+        const resolveStores = () => {
+            if (rtcStore && gwStore) return;
+            const now = Date.now();
+            if (now - lastLookupAt < 15000) return;
+            lastLookupAt = now;
+            try { if (!rtcStore) rtcStore = api.stores.get("RTCConnectionStore"); } catch { }
+            try { if (!gwStore) gwStore = api.stores.get("GatewayConnectionStore"); } catch { }
+        };
+        resolveStores();
+
         const getPing = () => {
+            resolveStores();
             try {
-                const rtc = api.stores.get("RTCConnectionStore");
-                if (rtc && typeof rtc.getLastPing === "function") {
-                    const p = rtc.getLastPing();
+                if (rtcStore && typeof rtcStore.getLastPing === "function") {
+                    const p = rtcStore.getLastPing();
                     if (typeof p === "number" && p > 0) return Math.round(p);
                 }
-                const gs = api.stores.get("GatewayConnectionStore");
-                const sock = gs && gs.getSocket && gs.getSocket();
+                const sock = gwStore && gwStore.getSocket && gwStore.getSocket();
                 if (sock && typeof sock.ping === "number" && sock.ping > 0) return Math.round(sock.ping);
             } catch { }
             return null;
@@ -129,9 +144,6 @@ window.Skycord.definePlugin({
                 if (performance && performance.memory && performance.memory.usedJSHeapSize) {
                     return Math.round(performance.memory.usedJSHeapSize / (1024 * 1024));
                 }
-                if (window.__skycordInfo && window.__skycordInfo.metrics && window.__skycordInfo.metrics.ramUsedMb) {
-                    return window.__skycordInfo.metrics.ramUsedMb;
-                }
             } catch { }
             return null;
         };
@@ -140,7 +152,13 @@ window.Skycord.definePlugin({
             if (document.hidden) return;
             fpsVal.textContent = String(curFps);
             const ping = getPing();
-            pingVal.textContent = ping != null ? String(ping) : "OK";
+            if (ping != null) {
+                pingVal.textContent = String(ping);
+                pingUnit.style.display = "";
+            } else {
+                pingVal.textContent = "--";
+                pingUnit.style.display = "none";
+            }
             const ram = getRamMb();
             ramVal.textContent = ram != null ? String(ram) : "--";
             dotEl.className = "t-dot" + (curFps < 30 || (ping != null && ping > 180) ? " bad" : curFps < 50 || (ping != null && ping > 95) ? " mid" : "");
@@ -151,6 +169,7 @@ window.Skycord.definePlugin({
         api.cleanup(() => {
             clearInterval(iv);
             if (raf) cancelAnimationFrame(raf);
+            this.__refresh = null;
             hud.remove();
         });
     },
@@ -158,7 +177,7 @@ window.Skycord.definePlugin({
     options(api) {
         return [
             api.ui.note("Drag the Telemetry HUD anywhere on screen. Double-click it to switch between full (FPS · Ping · RAM) and compact (FPS · Ping) views."),
-            api.ui.row("Compact mode (hide RAM)", api.ui.toggle(!!api.settings.get("compact", false), v => api.settings.set("compact", v)))
+            api.ui.row("Compact mode (hide RAM)", api.ui.toggle(!!api.settings.get("compact", false), v => { api.settings.set("compact", v); if (this.__refresh) this.__refresh(); }))
         ];
     }
 });

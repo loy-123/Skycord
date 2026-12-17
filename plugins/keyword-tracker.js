@@ -19,11 +19,38 @@ window.Skycord.definePlugin({
 
         const entries = this.__entries = [];
         const words = () => String(api.settings.get("words", "")).split(/\r?\n|,/).map(w => w.trim()).filter(w => w.length >= 2);
-        const makeRe = () => { const w = words(); if (!w.length) return null; return new RegExp("(?:^|\\W)(" + w.map(x => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")(?:\\W|$)", "i"); };
+        const makeRe = () => {
+            const w = words();
+            if (!w.length) return null;
+            return new RegExp("(?<![\\p{L}\\p{N}_])(" + w.map(x => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")(?![\\p{L}\\p{N}_])", "iu");
+        };
         let re = makeRe();
         this.__rebuild = () => { re = makeRe(); };
 
-        const beep = () => { try { const a = new (window.AudioContext || window.webkitAudioContext)(); const o = a.createOscillator(), g = a.createGain(); o.connect(g); g.connect(a.destination); o.frequency.value = 1050; g.gain.setValueAtTime(0.0001, a.currentTime); g.gain.exponentialRampToValueAtTime(0.18, a.currentTime + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + 0.3); o.start(); o.stop(a.currentTime + 0.3); setTimeout(() => a.close().catch(() => { }), 500); } catch { } };
+        let audioCtx = null, lastBeepAt = 0;
+        const beep = () => {
+            const now = Date.now();
+            if (now - lastBeepAt < 1500) return;
+            lastBeepAt = now;
+            try {
+                if (!audioCtx || audioCtx.state === "closed") audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                if (audioCtx.state === "suspended") audioCtx.resume().catch(() => { });
+                const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+                o.connect(g); g.connect(audioCtx.destination);
+                o.frequency.value = 1050;
+                const t = audioCtx.currentTime;
+                g.gain.setValueAtTime(0.0001, t);
+                g.gain.exponentialRampToValueAtTime(0.18, t + 0.02);
+                g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+                o.start(t); o.stop(t + 0.31);
+            } catch { }
+        };
+
+        api.cleanup(() => {
+            this.__rebuild = null;
+            this.__entries = null;
+            if (audioCtx) { try { audioCtx.close().catch(() => { }); } catch { } audioCtx = null; }
+        });
 
         api.logs.register({
             title: "Keyword Tracker",

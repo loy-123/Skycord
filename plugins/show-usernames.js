@@ -14,6 +14,7 @@ window.Skycord.definePlugin({
     start(api) {
         const MS = api.stores.get("MessageStore");
         const SCS = api.stores.get("SelectedChannelStore");
+        if (!MS) return false;
 
         const upsellCss = `
             [class*="channelTextArea_"] [aria-label*="Send a gift" i],
@@ -28,9 +29,10 @@ window.Skycord.definePlugin({
             }
         `;
         const baseCss = `
-            .sc-real-uname {
-                margin-left: 5px; font: 500 11px ui-monospace, "Cascadia Mono", Consolas, monospace;
-                color: rgba(161, 161, 170, .75); user-select: text; vertical-align: baseline;
+            [data-sc-uname]::after {
+                content: " " attr(data-sc-uname);
+                margin-left: 4px; font: 500 11px ui-monospace, "Cascadia Mono", Consolas, monospace;
+                color: rgba(161, 161, 170, .75); vertical-align: baseline; pointer-events: none;
             }
         `;
 
@@ -39,14 +41,23 @@ window.Skycord.definePlugin({
             styleEl.textContent = baseCss + (api.settings.get("hideUpsells", true) !== false ? upsellCss : "");
         };
 
+        const clearAll = () => {
+            for (const el of document.querySelectorAll("[data-sc-uname], [data-sc-uname-done]")) {
+                el.removeAttribute("data-sc-uname");
+                delete el.dataset.scUnameDone;
+            }
+        };
+
         const scan = () => {
-            if (document.hidden || api.settings.get("showRealNames", true) === false) return;
-            if (!MS) return;
+            if (document.hidden) return;
+            if (api.settings.get("showRealNames", true) === false) { clearAll(); return; }
             const scPanel = document.getElementById("skycord-panel");
             if (scPanel && scPanel.isConnected) return;
 
             for (const el of document.querySelectorAll('li[id^="chat-messages-"] [class*="username_"]')) {
                 if (el.dataset.scUnameDone) continue;
+                // Never annotate reply preview lines (would show replying author's handle on the replied-to snippet)
+                if (el.closest('[class*="repliedMessage_"]')) continue;
                 const row = el.closest('li[id^="chat-messages-"]');
                 if (!row) continue;
                 const m = /chat-messages-(?:(\d+)-)?(\d+)/.exec(row.id || "");
@@ -61,28 +72,30 @@ window.Skycord.definePlugin({
                 const shown = (el.textContent || "").trim().toLowerCase();
                 const real = String(author.username).trim();
                 if (!real || shown === real.toLowerCase() || shown === "@" + real.toLowerCase()) continue;
-                if (el.nextElementSibling && el.nextElementSibling.classList.contains("sc-real-uname")) continue;
-                const tag = document.createElement("span");
-                tag.className = "sc-real-uname";
-                tag.textContent = "@" + real;
-                el.insertAdjacentElement("afterend", tag);
+                el.setAttribute("data-sc-uname", "@" + real);
             }
         };
 
+        this.__rescan = () => { clearAll(); scan(); };
         api.dom.observe(scan, { throttle: 850 });
         scan();
 
         api.cleanup(() => {
-            for (const t of document.querySelectorAll(".sc-real-uname")) t.remove();
-            for (const el of document.querySelectorAll("[data-sc-uname-done]")) delete el.dataset.scUnameDone;
+            clearAll();
+            this.__syncStyle = null;
+            this.__rescan = null;
         });
+        return true;
     },
 
     options(api) {
         const self = this;
         return [
             api.ui.note("Shows the author's real @username next to confusing server nicknames, and optionally hides Nitro Gift buttons, Shop, Quests & upsell banners."),
-            api.ui.row("Show real @username next to server nicknames", api.ui.toggle(api.settings.get("showRealNames", true) !== false, v => api.settings.set("showRealNames", v))),
+            api.ui.row("Show real @username next to server nicknames", api.ui.toggle(api.settings.get("showRealNames", true) !== false, v => {
+                api.settings.set("showRealNames", v);
+                if (self.__rescan) self.__rescan();
+            })),
             api.ui.row("Hide Nitro Gift, Shop & Quest upsell clutter", api.ui.toggle(api.settings.get("hideUpsells", true) !== false, v => {
                 api.settings.set("hideUpsells", v);
                 if (self.__syncStyle) self.__syncStyle();

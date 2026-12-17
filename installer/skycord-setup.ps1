@@ -208,7 +208,7 @@ try {
   </Border>
 </Window>
 '@
-    $xaml = $xaml.Replace("__FONT__", $fontRef)
+    $xaml = $xaml.Replace("__FONT__", [System.Security.SecurityElement]::Escape($fontRef))
 
     $reader = New-Object System.Xml.XmlNodeReader ([xml]$xaml)
     $window = [Windows.Markup.XamlReader]::Load($reader)
@@ -251,7 +251,11 @@ try {
     }
 
     $discordApps = @()
-    try { $discordApps = Get-ChildItem "$env:LOCALAPPDATA\Discord\app-*" -Directory -ErrorAction SilentlyContinue | Sort-Object Name } catch {}
+    try {
+        $discordApps = Get-ChildItem "$env:LOCALAPPDATA\Discord\app-*" -Directory -ErrorAction SilentlyContinue | Sort-Object {
+            try { [version]($_.Name -replace '^app-', '') } catch { [version]'0.0.0.0' }
+        }
+    } catch {}
     if ($discordApps.Count) {
         $C.DiscordVal.Text = ($discordApps[-1].Name -replace '^app-', 'v'); Set-Dot $C.DiscordDot $C.DiscordVal "#80D09C"
     } else {
@@ -326,7 +330,7 @@ try {
             param($code)
             if ($code -eq 0) {
                 Set-Step 2 "done"; Set-Step 3 "done"
-                $C.Subtitle.Text = "Installed. Open Discord > plug-in icon next to Inbox."
+                $C.Subtitle.Text = "Installed. Open Discord > Cloud icon next to Inbox."
                 $C.Subtitle.Foreground = (& $brush "#80D09C")
                 Add-Log "`r`nDone. Skycord is installed."
             } else {

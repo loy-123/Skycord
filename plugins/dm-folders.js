@@ -24,7 +24,6 @@ window.Skycord.definePlugin({
         let lastUnfiledIds = [];
         let justDragged = false;
         let navUtils = null;
-        let storesWired = false;
         let activeModalBackdrop = null;
         let bdfMenu = null;
         let bdfSubMenu = null;
@@ -32,6 +31,9 @@ window.Skycord.definePlugin({
         let harvestingNative = false;
         let harvestSeq = 0;
         let closePrivateChannelFn = null;
+        let saveStateTimer = 0;
+        let saveStateDirty = false;
+        const wiredStores = new WeakSet();
 
         const cachedChannels = Object.create(null);
         let cachedFiberOrder = [];
@@ -153,7 +155,10 @@ window.Skycord.definePlugin({
             });
         }
 
-        function saveState() {
+        function flushSaveState() {
+            if (saveStateTimer) { clearTimeout(saveStateTimer); saveStateTimer = 0; }
+            if (!saveStateDirty) return;
+            saveStateDirty = false;
             try {
                 const clean = sanitizeFolders(state.folders);
                 state.folders = clean;
@@ -166,6 +171,25 @@ window.Skycord.definePlugin({
                 api.log("saveState error:", err && err.message ? err.message : String(err));
             }
         }
+
+        function saveState(immediate = false) {
+            try {
+                const clean = sanitizeFolders(state.folders);
+                state.folders = clean;
+                window.__skycordDiskFolders = clean;
+                saveStateDirty = true;
+                if (immediate) {
+                    flushSaveState();
+                    return;
+                }
+                if (saveStateTimer) clearTimeout(saveStateTimer);
+                saveStateTimer = setTimeout(flushSaveState, 250);
+            } catch (err) {
+                api.log("saveState error:", err && err.message ? err.message : String(err));
+            }
+        }
+        api.on(window, "beforeunload", flushSaveState);
+        api.on(window, "pagehide", flushSaveState);
 
         function findFolderOfChannel(channelId) {
             const target = String(channelId);
@@ -183,7 +207,7 @@ window.Skycord.definePlugin({
         // ==================== Icons & CSS (100% Theme Variable Aware) ====================
         const ICONS = {
             folder: (color) =>
-                `<svg viewBox="0 0 24 24" class="bdf-icon-svg" style="fill:${color};filter:drop-shadow(0 0 4px ${color}55);"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>`,
+                `<svg viewBox="0 0 24 24" class="bdf-icon-svg" style="fill:${color};"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>`,
             chevron:
                 `<svg viewBox="0 0 24 24"><path fill="currentColor" d="M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z"/></svg>`,
             arrowUp:
@@ -654,12 +678,12 @@ window.Skycord.definePlugin({
                 border-color: var(--border-normal, #253447);
             }
 
-            /* Virtualizer-safe ul management */
+            /* Virtualizer-safe ul management — only hide numeric DM channel rows (never Message Requests / Family Center) */
             ul.bdf-managed-ul {
                 height: auto !important;
                 min-height: var(--bdf-ul-min-h, 0px) !important;
             }
-            ul.bdf-managed-ul > li:has(a[href*="/channels/@me/"]),
+            ul.bdf-managed-ul > li:has(a[href^="/channels/@me/1"], a[href^="/channels/@me/2"], a[href^="/channels/@me/3"], a[href^="/channels/@me/4"], a[href^="/channels/@me/5"], a[href^="/channels/@me/6"], a[href^="/channels/@me/7"], a[href^="/channels/@me/8"], a[href^="/channels/@me/9"]),
             ul.bdf-managed-ul > div[style*="height"]:not(:has(h2, a, button)),
             ul.bdf-managed-ul > li[style*="height"]:empty {
                 display: none !important;
@@ -1058,13 +1082,13 @@ window.Skycord.definePlugin({
         };
 
         function wireStore(st, fn) {
-            if (!st || st.__bdf_wired || typeof st.addChangeListener !== "function") return;
-            st.__bdf_wired = true;
+            if (!st || wiredStores.has(st) || typeof st.addChangeListener !== "function") return;
+            wiredStores.add(st);
             try {
                 st.addChangeListener(fn);
                 storeCleanups.push(() => {
                     try { st.removeChangeListener(fn); } catch { }
-                    delete st.__bdf_wired;
+                    wiredStores.delete(st);
                 });
             } catch { }
         }
@@ -1093,17 +1117,15 @@ window.Skycord.definePlugin({
                 try { navUtils = api.webpack.findByProps(["transitionTo", "replaceWith"], "transitionTo") || null; } catch { }
             }
 
-            if (!storesWired && (stores.channels || stores.privateSort || stores.presence)) {
-                storesWired = true;
-                wireStore(stores.channels, () => scheduleReconcile(160));
-                wireStore(stores.privateSort, () => scheduleReconcile(120));
-                wireStore(stores.selected, () => syncSelectionOnly());
-                wireStore(stores.pinned, () => scheduleReconcile(160));
-                wireStore(stores.users, () => scheduleSlowReconcile());
-                wireStore(stores.presence, () => scheduleSlowReconcile());
-                wireStore(stores.readState, () => scheduleReconcile(120));
-                wireStore(stores.relationship, () => scheduleSlowReconcile());
-            }
+            // Wire each store independently as soon as it becomes available (handles late-loading stores)
+            wireStore(stores.channels, () => scheduleReconcile(180));
+            wireStore(stores.privateSort, () => scheduleReconcile(140));
+            wireStore(stores.selected, () => syncSelectionOnly());
+            wireStore(stores.pinned, () => scheduleReconcile(160));
+            wireStore(stores.users, () => scheduleSlowReconcile());
+            wireStore(stores.presence, () => scheduleSlowReconcile());
+            wireStore(stores.readState, () => { if (!document.hidden && getDMListUl()) scheduleReconcile(240); });
+            wireStore(stores.relationship, () => scheduleSlowReconcile());
         }
         resolveStores();
 
@@ -1264,8 +1286,10 @@ window.Skycord.definePlugin({
         function isChannelUnreadFast(chId, ul, activeChId) {
             if (activeChId && chId === activeChId) return false;
             try {
-                if (stores.readState && stores.readState.getMentionCount) {
-                    return Number(stores.readState.getMentionCount(chId)) > 0;
+                if (stores.readState) {
+                    if (stores.readState.getMentionCount && Number(stores.readState.getMentionCount(chId)) > 0) return true;
+                    if (stores.readState.hasUnread && stores.readState.hasUnread(chId)) return true;
+                    return false;
                 }
             } catch { }
             if (ul) {
@@ -1287,9 +1311,9 @@ window.Skycord.definePlugin({
             let hasUnread = false;
             let isPinned = false;
             try {
-                if (stores.readState && stores.readState.getMentionCount) {
-                    unreadCount = Number(stores.readState.getMentionCount(channelId)) || 0;
-                    hasUnread = unreadCount > 0;
+                if (stores.readState) {
+                    if (stores.readState.getMentionCount) unreadCount = Number(stores.readState.getMentionCount(channelId)) || 0;
+                    hasUnread = unreadCount > 0 || !!(stores.readState.hasUnread && stores.readState.hasUnread(channelId));
                 }
                 if (stores.pinned && stores.pinned.isPinned) isPinned = !!stores.pinned.isPinned(channelId);
             } catch { }
@@ -1307,7 +1331,7 @@ window.Skycord.definePlugin({
                     const avatar = ch.icon
                         ? `https://cdn.discordapp.com/channel-icons/${ch.id}/${ch.icon}.webp?size=64`
                         : "https://cdn.discordapp.com/embed/avatars/1.png";
-                    return { id: channelId, name, avatar, status: "none", isMobile: false, clan: "", subtext: recIds.length ? `${recIds.length + 1} Members` : "", unreadCount, hasUnread, isPinned, isGroup: true };
+                    return { id: channelId, name, avatar, status: "none", isMobile: false, clan: "", subtext: recIds.length ? `${recIds.length + 1} Members` : "", unreadCount, hasUnread, isPinned, isGroup: true, recipients: recIds };
                 }
 
                 const uid = recIds[0] || (rawRecs[0] && rawRecs[0].id);
@@ -1333,7 +1357,7 @@ window.Skycord.definePlugin({
                     }
                 } catch { }
 
-                return { id: channelId, name, avatar, status, isMobile, clan, subtext: formatActivityText(uid), unreadCount, hasUnread, isPinned, isGroup: false };
+                return { id: channelId, name, avatar, status, isMobile, clan, subtext: formatActivityText(uid), unreadCount, hasUnread, isPinned, isGroup: false, recipientId: uid ? String(uid) : "", recipients: uid ? [String(uid)] : [] };
             }
 
             const a = document.querySelector(`a[href*="/channels/@me/${channelId}"]`);
@@ -1428,7 +1452,6 @@ window.Skycord.definePlugin({
                 hexDisplay.style.color = hex;
                 if (titleIcon) {
                     titleIcon.style.fill = hex;
-                    titleIcon.style.filter = `drop-shadow(0 0 4px ${hex}55)`;
                 }
                 for (const sw of grid.children) {
                     sw.classList.toggle("bdf-selected", sw.getAttribute("data-hex").toLowerCase() === hex.toLowerCase());
@@ -1559,6 +1582,11 @@ window.Skycord.definePlugin({
 
             const avWrap = el.children[0];
             const img = avWrap.children[0];
+            img.onerror = function () {
+                if (this.src !== "https://cdn.discordapp.com/embed/avatars/0.png") {
+                    this.src = "https://cdn.discordapp.com/embed/avatars/0.png";
+                }
+            };
             const dot = avWrap.children[1];
             const main = el.children[1];
             const textWrap = main.children[0];
@@ -1764,7 +1792,7 @@ window.Skycord.definePlugin({
             const getF = () => findFolderById(folderId);
 
             header.addEventListener("click", (e) => {
-                if (justDragged || e.target.closest(".bdf-actions")) return;
+                if (justDragged || e.target.closest(".bdf-actions") || e.detail > 1) return;
                 const f = getF();
                 if (!f) return;
                 f.collapsed = !f.collapsed;
@@ -1779,7 +1807,12 @@ window.Skycord.definePlugin({
             header.addEventListener("dblclick", (e) => {
                 e.preventDefault();
                 const f = getF();
-                if (f) showFolderModal(f, false);
+                if (!f) return;
+                // Restore collapse state toggled by the first click of the double-click
+                f.collapsed = !f.collapsed;
+                saveState();
+                render();
+                showFolderModal(f, false);
             });
 
             upBtn.addEventListener("click", (e) => { e.stopPropagation(); moveFolder(folderId, -1); });
@@ -1881,16 +1914,18 @@ window.Skycord.definePlugin({
             unfiledSection.appendChild(frag);
         }
 
-        const boundScrollPagers = new WeakSet();
+        let activeScroller = null;
+        const onScrollerScroll = () => {
+            if (!running || !activeScroller || unfiledLimit >= lastUnfiledIds.length) return;
+            if (activeScroller.scrollTop + activeScroller.clientHeight >= activeScroller.scrollHeight - 450) {
+                appendMoreUnfiled(40);
+            }
+        };
         function ensureScrollPaging(scroller) {
-            if (!scroller || boundScrollPagers.has(scroller)) return;
-            boundScrollPagers.add(scroller);
-            api.on(scroller, "scroll", () => {
-                if (!running || unfiledLimit >= lastUnfiledIds.length) return;
-                if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 450) {
-                    appendMoreUnfiled(40);
-                }
-            }, { passive: true });
+            if (!scroller || scroller === activeScroller) return;
+            if (activeScroller) activeScroller.removeEventListener("scroll", onScrollerScroll);
+            activeScroller = scroller;
+            activeScroller.addEventListener("scroll", onScrollerScroll, { passive: true });
         }
 
         // ==================== Main Incremental Render (0-Lag Keyed Reuse) ====================
@@ -1985,7 +2020,6 @@ window.Skycord.definePlugin({
                         const svg = rec.iconWrap.firstElementChild;
                         if (svg) {
                             svg.style.fill = f.color;
-                            svg.style.filter = `drop-shadow(0 0 4px ${f.color}55)`;
                         }
                     }
                     if (p.name !== f.name) {
@@ -2061,9 +2095,16 @@ window.Skycord.definePlugin({
                     desiredRootChildren.push(rec.block);
                 }
 
-                // Prune deleted folders from cache
+                // Prune deleted folders & closed DMs from caches so memory never grows unbounded
                 for (const id of folderNodes.keys()) {
                     if (!activeFolderIds.has(id)) folderNodes.delete(id);
+                }
+                if (dmNodes.size > 80) {
+                    const liveDmIds = new Set(allIds);
+                    for (const id of folderedSet) liveDmIds.add(id);
+                    for (const id of dmNodes.keys()) {
+                        if (!liveDmIds.has(id)) dmNodes.delete(id);
+                    }
                 }
 
                 // Update & order windowed unfiled DMs in place
@@ -2128,7 +2169,11 @@ window.Skycord.definePlugin({
 
         function findDMItemElement(el) {
             if (!el || !el.closest) return null;
-            return el.closest('.bdf-dm-item, li:has(a[href*="/channels/@me/"]), [role="listitem"]:has(a[href*="/channels/@me/"])');
+            const custom = el.closest(".bdf-dm-item");
+            if (custom) return custom;
+            const li = el.closest('li, [role="listitem"]');
+            if (li && li.querySelector('a[href^="/channels/@me/"]')) return li;
+            return null;
         }
 
         function getDMChannelIdFromElement(el) {
@@ -2850,7 +2895,7 @@ window.Skycord.definePlugin({
         const onFolderCtx = (e) => {
             if (!running || harvestingNative) return;
             if (e.target && e.target.closest && e.target.closest(".bdf-folder-header")) return;
-            const item = e.target && e.target.closest && e.target.closest('.bdf-dm-item, li:has(a[href*="/channels/@me/"]), a[href*="/channels/@me/"]');
+            const item = findDMItemElement(e.target) || (e.target && e.target.closest && e.target.closest('a[href^="/channels/@me/"]'));
             if (!item) return;
             const chId = getDMChannelIdFromElement(item);
             if (!chId || chId === "@me" || !/^\d+$/.test(String(chId))) return;
@@ -2891,15 +2936,20 @@ window.Skycord.definePlugin({
         // ==================== Observers & Lifecycle ====================
         function ensureObserved() {
             const ul = getDMListUl();
-            if (ul && ul !== observedUl) {
-                observedUl = ul;
-                lastTopHeight = 0;
-                lastUlChildCount = 0;
-                unfiledLimit = 40;
-                if (mutationObserver) mutationObserver.disconnect();
-                mutationObserver = new MutationObserver(() => scheduleReconcile(120));
-                mutationObserver.observe(ul, { childList: true });
-                requestAnimationFrame(() => { if (running) render(); });
+            if (ul) {
+                if (ul !== observedUl) {
+                    observedUl = ul;
+                    lastTopHeight = 0;
+                    lastUlChildCount = 0;
+                    unfiledLimit = 40;
+                    if (mutationObserver) mutationObserver.disconnect();
+                    mutationObserver = new MutationObserver(() => scheduleReconcile(120));
+                    mutationObserver.observe(ul, { childList: true });
+                    requestAnimationFrame(() => { if (running) render(); });
+                } else if (ul.parentElement && state.folders.length > 0) {
+                    const rootContainer = ul.parentElement.querySelector("#bdf-folders-container");
+                    if (!rootContainer || ul.nextElementSibling !== rootContainer) render();
+                }
             }
             return !!ul;
         }
@@ -2911,22 +2961,13 @@ window.Skycord.definePlugin({
         }
         ensureObserved();
 
-        const pollInterval = setInterval(() => {
-            if (!running || document.hidden) return;
-            ensureObserved();
-            const ul = getDMListUl();
-            if (ul && ul.parentElement && state.folders.length > 0) {
-                const rootContainer = ul.parentElement.querySelector("#bdf-folders-container");
-                if (!rootContainer || ul.nextElementSibling !== rootContainer) render();
-            }
-        }, 4000);
-
         api.cleanup(() => {
             running = false;
-            clearInterval(pollInterval);
+            flushSaveState();
             clearTimeout(reconcileTimer);
             clearTimeout(slowReconcileTimer);
             if (mutationObserver) mutationObserver.disconnect();
+            if (activeScroller) { activeScroller.removeEventListener("scroll", onScrollerScroll); activeScroller = null; }
 
             document.removeEventListener("dragstart", onDragStart, true);
             document.removeEventListener("mousedown", onDragMouseDown, true);
@@ -2981,8 +3022,10 @@ window.Skycord.definePlugin({
                         api.settings.set("folders", []);
                         window.__skycordDiskFolders = [];
                         try { localStorage.removeItem("skycord_dm_folders"); } catch { }
+                        try { localStorage.removeItem("beecord_dm_folders"); } catch { }
+                        try { indexedDB.deleteDatabase("skycord_dm_folders_db"); } catch { }
                         try { console.log("[skycord] cmd:save-folders:[]"); } catch { }
-                        location.reload();
+                        setTimeout(() => location.reload(), 160);
                     }
                 });
                 return b;
