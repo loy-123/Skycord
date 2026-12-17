@@ -40,9 +40,6 @@ window.Skycord.definePlugin({
             }
             [data-bc-xmas="on"] #skycord-panel .fc-item.open{
                 border-color:rgba(${r},${g},${b},.34)!important
-            }
-            #skycord-panel .fc-btn{
-                color:${contrastText}!important
             }`;
 
             const discordSyncCss = syncDiscord ? `

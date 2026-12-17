@@ -1022,6 +1022,10 @@ window.Skycord.definePlugin({
         }
 
         function fillSelect(sel, list, selected) {
+            if (sel && typeof sel.setOptions === "function") {
+                sel.setOptions(list, selected);
+                return;
+            }
             sel.textContent = "";
             for (const [code, label] of list) {
                 const opt = document.createElement("option");
@@ -1095,9 +1099,40 @@ window.Skycord.definePlugin({
             const $ = id => popover.querySelector("#" + id);
             const togBtn = $("bc-at-toggle");
             const pairTag = $("bc-at-pairtag");
-            const slSel = $("bc-at-sl");
-            const tlSel = $("bc-at-tl");
-            const inSel = $("bc-at-in-tl");
+            const slHost = $("bc-at-sl");
+            const tlHost = $("bc-at-tl");
+            const inHost = $("bc-at-in-tl");
+            const slSel = api.ui.select(ORDERED_SOURCE, slInit, v => {
+                if (!v || v === "-") return;
+                SETTINGS.set("sourceLang", v);
+                saveRecentPair(v, SETTINGS.get("targetLang", "en"));
+                syncHead();
+                renderChips();
+            });
+            slSel.style.minWidth = "0";
+            slSel.style.width = "100%";
+            slHost.replaceWith(slSel);
+
+            const tlSel = api.ui.select(ORDERED_TARGET, tlInit, v => {
+                if (!v || v === "-") return;
+                SETTINGS.set("targetLang", v);
+                saveRecentPair(SETTINGS.get("sourceLang", "auto"), v);
+                syncHead();
+                renderChips();
+            });
+            tlSel.style.minWidth = "0";
+            tlSel.style.width = "100%";
+            tlHost.replaceWith(tlSel);
+
+            const inSel = api.ui.select(ORDERED_INCOMING, inInit, v => {
+                if (!v || v === "-") return;
+                SETTINGS.set("incomingTarget", v);
+                paintChatBtn();
+                retranslateVisibleIncoming();
+            });
+            inSel.style.flex = "1";
+            inSel.style.minWidth = "0";
+            inHost.replaceWith(inSel);
             const swapBtn = $("bc-at-swap");
             const chipsEl = $("bc-at-chips");
             const switchesEl = $("bc-at-switches");
@@ -1108,10 +1143,6 @@ window.Skycord.definePlugin({
             const testBtn = $("bc-at-test-btn");
             const testOut = $("bc-at-test-out");
             const customTa = $("bc-at-custom");
-
-            fillSelect(slSel, ORDERED_SOURCE, slInit);
-            fillSelect(tlSel, ORDERED_TARGET, tlInit);
-            fillSelect(inSel, ORDERED_INCOMING, inInit);
             customTa.value = String(SETTINGS.get("customSlang", "") || "");
 
             const reposition = () => {
@@ -1201,27 +1232,6 @@ window.Skycord.definePlugin({
                 setEnabled(next);
                 togBtn.classList.toggle("on", next);
                 togBtn.textContent = next ? "ON" : "OFF";
-            };
-
-            slSel.onchange = () => {
-                if (!slSel.value || slSel.value === "-") return;
-                SETTINGS.set("sourceLang", slSel.value);
-                saveRecentPair(slSel.value, SETTINGS.get("targetLang", "en"));
-                syncHead();
-                renderChips();
-            };
-            tlSel.onchange = () => {
-                if (!tlSel.value || tlSel.value === "-") return;
-                SETTINGS.set("targetLang", tlSel.value);
-                saveRecentPair(SETTINGS.get("sourceLang", "auto"), tlSel.value);
-                syncHead();
-                renderChips();
-            };
-            inSel.onchange = () => {
-                if (!inSel.value || inSel.value === "-") return;
-                SETTINGS.set("incomingTarget", inSel.value);
-                paintChatBtn();
-                retranslateVisibleIncoming();
             };
 
             swapBtn.onclick = () => {
@@ -1322,7 +1332,7 @@ window.Skycord.definePlugin({
 
         api.on(document, "pointerdown", e => {
             if (!popover) return;
-            if (popover.contains(e.target) || (chatBtn && chatBtn.contains(e.target))) return;
+            if (popover.contains(e.target) || (chatBtn && chatBtn.contains(e.target)) || (e.target && e.target.closest && e.target.closest(".sc-dd-menu"))) return;
             closePopover();
         }, true);
 

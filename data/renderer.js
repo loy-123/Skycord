@@ -669,16 +669,154 @@
         el.addEventListener("keydown", e => e.stopPropagation());
         return el;
     }
+    let activeDropdown = null;
+    function closeActiveDropdown() {
+        if (activeDropdown) { try { activeDropdown.close(); } catch { } activeDropdown = null; }
+    }
     function select(options, value, onChange) {
-        const el = h("select", { class: "fc-select" });
-        el.style.cssText = "height:32px;padding:0 8px;border-radius:8px;border:1px solid var(--bc-line);background:var(--bc-surface-2,#2b2d31);color:inherit;font:inherit";
-        for (const [v, label] of options) {
-            const o = h("option", { value: v }, label);
-            if (String(v) === String(value)) o.selected = true;
-            el.append(o);
-        }
-        el.addEventListener("change", () => onChange(el.value));
-        return el;
+        ensureStyle();
+        let opts = Array.isArray(options) ? options.slice() : [];
+        let curVal = value == null ? "" : String(value);
+        const labelFor = v => {
+            const hit = opts.find(([ov]) => String(ov) === String(v));
+            return hit ? String(hit[1]) : (opts[0] ? String(opts[0][1]) : String(v || ""));
+        };
+
+        const ns = "http://www.w3.org/2000/svg";
+        const mkStrokeSvg = (d, cls) => {
+            const s = document.createElementNS(ns, "svg");
+            s.setAttribute("viewBox", "0 0 24 24");
+            if (cls) s.setAttribute("class", cls);
+            const p = document.createElementNS(ns, "path");
+            p.setAttribute("d", d);
+            s.append(p);
+            return s;
+        };
+
+        const lbl = h("span", { class: "sc-dd-lbl" }, labelFor(curVal));
+        const chev = mkStrokeSvg("M6 9l6 6 6-6", "sc-dd-chev");
+        const btnEl = h("button", { type: "button", class: "sc-dd-btn", "aria-haspopup": "listbox", "aria-expanded": "false" }, lbl, chev);
+        const wrap = h("div", { class: "sc-dd" }, btnEl);
+
+        let menu = null, onDocDown = null, onDocKey = null, onScroll = null, onResize = null;
+
+        const close = () => {
+            if (menu) { menu.remove(); menu = null; }
+            wrap.classList.remove("open");
+            btnEl.setAttribute("aria-expanded", "false");
+            if (onDocDown) { document.removeEventListener("pointerdown", onDocDown, true); onDocDown = null; }
+            if (onDocKey) { document.removeEventListener("keydown", onDocKey, true); onDocKey = null; }
+            if (onScroll) { window.removeEventListener("scroll", onScroll, true); onScroll = null; }
+            if (onResize) { window.removeEventListener("resize", onResize); onResize = null; }
+            if (activeDropdown && activeDropdown.wrap === wrap) activeDropdown = null;
+        };
+
+        const setVal = (v, fire) => {
+            curVal = v == null ? "" : String(v);
+            lbl.textContent = labelFor(curVal);
+            if (fire && typeof onChange === "function") onChange(curVal);
+        };
+
+        const open = () => {
+            if (menu) { close(); return; }
+            closeActiveDropdown();
+            const r = btnEl.getBoundingClientRect();
+            const w = Math.min(window.innerWidth - 24, Math.max(r.width, 168));
+            const left = Math.max(12, Math.min(window.innerWidth - w - 12, r.left));
+            const spaceBelow = window.innerHeight - r.bottom - 12;
+            const spaceAbove = r.top - 12;
+            const estH = Math.min(280, opts.length * 34 + 14);
+            const flip = spaceBelow < Math.min(estH, 160) && spaceAbove > spaceBelow;
+
+            menu = h("div", { class: "sc-dd-menu" + (flip ? " flip" : ""), role: "listbox" });
+            menu.style.width = Math.round(w) + "px";
+            menu.style.left = Math.round(left) + "px";
+            if (flip) {
+                menu.style.bottom = Math.round(window.innerHeight - r.top + 6) + "px";
+                menu.style.maxHeight = Math.max(110, Math.min(280, spaceAbove - 6)) + "px";
+            } else {
+                menu.style.top = Math.round(r.bottom + 6) + "px";
+                menu.style.maxHeight = Math.max(110, Math.min(280, spaceBelow - 6)) + "px";
+            }
+
+            let activeOptEl = null;
+            for (const [ov, olabel] of opts) {
+                const sv = String(ov);
+                if (sv === "-") {
+                    menu.append(h("div", { class: "sc-dd-sep" }, String(olabel)));
+                    continue;
+                }
+                const isOn = sv === curVal;
+                const optBtn = h("button", { type: "button", class: "sc-dd-opt" + (isOn ? " on" : ""), role: "option", "aria-selected": String(isOn) },
+                    h("span", { class: "sc-dd-opt-txt" }, String(olabel)),
+                    isOn ? mkStrokeSvg("M20 6L9 17l-5-5", "sc-dd-chk") : null);
+                optBtn.addEventListener("click", e => {
+                    e.stopPropagation();
+                    const changed = sv !== curVal;
+                    close();
+                    setVal(sv, changed);
+                });
+                if (isOn) activeOptEl = optBtn;
+                menu.append(optBtn);
+            }
+
+            document.body.append(menu);
+            if (activeOptEl && activeOptEl.scrollIntoView) {
+                try { activeOptEl.scrollIntoView({ block: "nearest" }); } catch { }
+            }
+            wrap.classList.add("open");
+            btnEl.setAttribute("aria-expanded", "true");
+            activeDropdown = { wrap, close };
+
+            onDocDown = e => {
+                if (menu && menu.contains(e.target)) return;
+                if (wrap.contains(e.target)) return;
+                close();
+            };
+            onDocKey = e => {
+                if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); btnEl.focus(); return; }
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                    const items = menu ? [...menu.querySelectorAll(".sc-dd-opt")] : [];
+                    if (!items.length) return;
+                    e.preventDefault(); e.stopPropagation();
+                    const curIdx = items.indexOf(document.activeElement);
+                    const base = curIdx >= 0 ? curIdx : items.findIndex(x => x.classList.contains("on"));
+                    const nextIdx = e.key === "ArrowDown"
+                        ? (base + 1 + items.length) % items.length
+                        : (base - 1 + items.length) % items.length;
+                    items[nextIdx].focus();
+                }
+            };
+            onScroll = e => {
+                if (menu && e && e.target && (e.target === menu || (menu.contains && menu.contains(e.target)))) return;
+                close();
+            };
+            onResize = () => close();
+
+            document.addEventListener("pointerdown", onDocDown, true);
+            document.addEventListener("keydown", onDocKey, true);
+            window.addEventListener("scroll", onScroll, true);
+            window.addEventListener("resize", onResize, { passive: true });
+        };
+
+        btnEl.addEventListener("click", e => { e.stopPropagation(); open(); });
+        btnEl.addEventListener("keydown", e => {
+            if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter" || e.key === " ") {
+                e.preventDefault(); e.stopPropagation();
+                open();
+            }
+        });
+
+        Object.defineProperty(wrap, "value", {
+            configurable: true,
+            get: () => curVal,
+            set: v => setVal(v, false)
+        });
+        wrap.setOptions = (newOpts, newVal) => {
+            opts = Array.isArray(newOpts) ? newOpts.slice() : [];
+            setVal(newVal !== undefined ? newVal : curVal, false);
+        };
+        return wrap;
     }
 
     // ---------- confirm dialog (api.ui.confirm) ----------
@@ -1365,7 +1503,38 @@
     #skycord-panel .fc-search{height:34px;padding-left:34px;min-width:210px}
     #skycord-panel .fc-searchwrap{flex:0 1 240px;min-width:170px}
     #skycord-panel .fc-searchwrap svg{left:11px;top:9px;width:15px;height:15px;color:var(--ig-secondary)}
-    #skycord-panel .fc-select{padding:0 10px;cursor:pointer;background-color:#131317!important}
+    #skycord-panel .fc-select{padding:0 10px;cursor:pointer;background-color:#131317!important;color:#f4f4f5!important;color-scheme:dark}
+    #skycord-panel .fc-select option{background:#111115;color:#f4f4f5}
+    /* custom monochrome Skycord dropdown menu (replaces native OS <select> everywhere) */
+    .sc-dd{position:relative;display:inline-flex;min-width:140px;flex:none;font-family:var(--ig-font,"gg sans","Inter","Segoe UI",system-ui,sans-serif)}
+    .sc-dd-btn{all:unset;box-sizing:border-box;width:100%;height:34px;padding:0 11px 0 12px;border-radius:9px;
+        display:inline-flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;user-select:none;
+        background:#131317;border:1px solid rgba(255,255,255,.11);color:#f4f4f5;font:600 12.5px var(--ig-font,"gg sans","Inter",system-ui,sans-serif);
+        transition:background-color .16s cubic-bezier(.22,1,.36,1),border-color .16s cubic-bezier(.22,1,.36,1),color .16s cubic-bezier(.22,1,.36,1)}
+    .sc-dd-btn:hover{background:#1a1a20;border-color:rgba(255,255,255,.24);color:#ffffff}
+    .sc-dd.open .sc-dd-btn,.sc-dd-btn:focus-visible{background:#18181e;border-color:rgba(255,255,255,.65);color:#ffffff;box-shadow:0 0 0 3px rgba(255,255,255,.09)}
+    .sc-dd-lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;color:inherit}
+    .sc-dd-chev{width:14px!important;height:14px!important;flex:none;fill:none!important;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;
+        color:#a1a1aa;transition:transform .18s cubic-bezier(.22,1,.36,1),color .16s cubic-bezier(.22,1,.36,1)}
+    .sc-dd.open .sc-dd-chev{transform:rotate(180deg);color:#ffffff}
+    .sc-dd-menu{position:fixed;z-index:100060;padding:5px;border-radius:11px;background:#111115;border:1px solid rgba(255,255,255,.15);
+        box-shadow:0 18px 44px rgba(0,0,0,.78),0 0 0 1px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:2px;
+        overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.18) transparent;
+        font-family:var(--ig-font,"gg sans","Inter","Segoe UI",system-ui,sans-serif);
+        animation:sc-dd-in .14s cubic-bezier(.22,1,.36,1) both;transform-origin:top center}
+    .sc-dd-menu.flip{transform-origin:bottom center;animation-name:sc-dd-in-up}
+    @keyframes sc-dd-in{from{opacity:0;transform:translate3d(0,-4px,0) scale(.985)}to{opacity:1;transform:none}}
+    @keyframes sc-dd-in-up{from{opacity:0;transform:translate3d(0,4px,0) scale(.985)}to{opacity:1;transform:none}}
+    .sc-dd-opt{all:unset;box-sizing:border-box;width:100%;min-height:31px;padding:6px 10px;border-radius:8px;
+        display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;user-select:none;
+        font:500 12.5px var(--ig-font,"gg sans","Inter",system-ui,sans-serif);color:#e4e4e7;background:transparent;
+        transition:background-color .13s cubic-bezier(.22,1,.36,1),color .13s cubic-bezier(.22,1,.36,1)}
+    .sc-dd-opt:hover,.sc-dd-opt:focus-visible{background:rgba(255,255,255,.09);color:#ffffff;outline:none}
+    .sc-dd-opt.on{background:#ffffff;color:#09090b;font-weight:700}
+    .sc-dd-opt.on:hover,.sc-dd-opt.on:focus-visible{background:#e4e4e7;color:#09090b}
+    .sc-dd-opt-txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;color:inherit}
+    .sc-dd-chk{width:14px!important;height:14px!important;flex:none;fill:none!important;stroke:#09090b;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+    .sc-dd-sep{padding:5px 10px 3px;font:700 10px var(--ig-mono,monospace);letter-spacing:.06em;text-transform:uppercase;color:#71717a;user-select:none;pointer-events:none}
     #skycord-panel .fc-textarea{height:auto;min-height:110px;padding:10px 12px;font-family:var(--ig-mono)!important;font-size:12px!important}
     #skycord-panel .fc-search:hover,#skycord-panel .bt-input:hover,#skycord-panel .fc-input:hover,#skycord-panel .fc-select:hover,#skycord-panel .fc-textarea:hover{
         background:var(--ig-input-hover)!important;border-color:rgba(255,255,255,.22)!important}
@@ -1375,10 +1544,13 @@
     #skycord-panel .fc-btn{height:34px!important;padding:0 14px!important;gap:7px!important;border-radius:9px!important;font:700 12.5px var(--ig-font)!important;
         background:#ffffff!important;color:#09090b!important;transform:none!important;filter:none!important;
         box-shadow:0 4px 14px rgba(255,255,255,.12);transition:box-shadow .18s var(--ig-ease),background-color .18s var(--ig-ease),transform .14s var(--ig-ease)!important}
+    #skycord-panel .fc-btn:not(.sec):not(.danger),#skycord-panel .fc-btn:not(.sec):not(.danger) span,#skycord-panel .fc-btn:not(.sec):not(.danger) svg{color:#09090b!important;fill:currentColor}
     #skycord-panel .fc-btn:hover{background:#e4e4e7!important;box-shadow:0 6px 20px rgba(255,255,255,.2);transform:translateY(-1px)!important}
     #skycord-panel .fc-btn:active{background:#d4d4d8!important;transform:scale(.97)!important}
     #skycord-panel .fc-btn.sec{background:rgba(255,255,255,.05)!important;color:#e4e4e7!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.11)}
+    #skycord-panel .fc-btn.sec span,#skycord-panel .fc-btn.sec svg{color:#e4e4e7!important}
     #skycord-panel .fc-btn.sec:hover{background:rgba(255,255,255,.1)!important;color:#ffffff!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.22);transform:none!important}
+    #skycord-panel .fc-btn.sec:hover span,#skycord-panel .fc-btn.sec:hover svg{color:#ffffff!important}
     #skycord-panel .fc-btn:disabled{opacity:.4;box-shadow:none}
     #skycord-panel .fc-btn svg{width:14px;height:14px}
     #skycord-panel .fc-btn.danger{background:var(--ig-danger)!important;color:#ffffff!important;box-shadow:0 4px 14px rgba(242,95,102,.28)}
@@ -4767,6 +4939,7 @@
     }
 
     function closePanel(keepTab) {
+        closeActiveDropdown();
         lastPosSig = "";
         if (panel) {
             try {
@@ -5159,12 +5332,17 @@
     document.addEventListener("click", e => {
         if (!panel) return;
         const t = e.target;
-        if (!t || !t.closest || t.closest("#skycord-panel") || t.closest("[data-skycord-tab]") || t.closest("#bc-topbar-plugins-btn")) return;
+        if (!t || !t.closest || t.closest("#skycord-panel") || t.closest(".sc-dd-menu") || t.closest("[data-skycord-tab]") || t.closest("#bc-topbar-plugins-btn")) return;
         if (t.closest('[role="tab"]') || (panelLeft > 0 && sidebarEl && sidebarEl.contains(t)) || (panelLeft === 0 && t.closest('[aria-label*="Settings" i], [aria-label*="Ustawienia" i]'))) closePanel();
     }, true);
     document.addEventListener("keydown", e => {
         if (!panel) return;
         if (e.key === "Escape") {
+            if (activeDropdown) {
+                e.stopPropagation(); e.preventDefault();
+                closeActiveDropdown();
+                return;
+            }
             const openDd = panel.querySelector(".bl-srv-dd.open");
             if (openDd) {
                 e.stopPropagation(); e.preventDefault();

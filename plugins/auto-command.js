@@ -1092,12 +1092,12 @@ window.Skycord.definePlugin({
             jitIn.addEventListener("input", () => { api.settings.set("jitterSec", Math.max(0, Number(jitIn.value) || 0)); });
             jitIn.addEventListener("keydown", e => e.stopPropagation());
 
-            const modeSel = h("select", { class: "bc-acp-sel" },
-                h("option", { value: "smart" }, "Smart (Bg + UI)"),
-                h("option", { value: "slate" }, "Chat Box only"),
-                h("option", { value: "api" }, "Background API"));
-            modeSel.value = getSendMode();
-            modeSel.addEventListener("change", () => api.settings.set("sendMode", modeSel.value));
+            const modeSel = api.ui.select([
+                ["smart", "Smart (Bg + UI)"],
+                ["slate", "Chat Box only"],
+                ["api", "Background API"]
+            ], getSendMode(), v => api.settings.set("sendMode", v));
+            modeSel.style.width = "100%";
 
             const clickToggle = h("input", { type: "checkbox" });
             clickToggle.checked = isAutoClickOn();
@@ -1236,7 +1236,7 @@ window.Skycord.definePlugin({
 
         api.on(document, "mousedown", e => {
             if (!popover) return;
-            if (popover.contains(e.target) || (chatBtn && chatBtn.contains(e.target))) return;
+            if (popover.contains(e.target) || (chatBtn && chatBtn.contains(e.target)) || (e.target && e.target.closest && e.target.closest(".sc-dd-menu"))) return;
             closePopover();
         }, true);
 
