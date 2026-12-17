@@ -120,194 +120,197 @@ window.Skycord.definePlugin({
         .bcp-badge-item:hover{transform:scale(1.12)}
         .bcp-badge-item img{width:18px;height:18px;min-width:18px;object-fit:contain;display:block;pointer-events:none}
 
-        .bcp-ed-card,#skycord-panel .bcp-ed-card{margin:10px 0;padding:14px 15px;border-radius:12px;
-            background:linear-gradient(180deg,color-mix(in srgb,var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea))) 7%,var(--background-surface-high,var(--ig-panel,#111622))),var(--background-surface-high,var(--ig-panel,#111622)));
-            border:1px solid color-mix(in srgb,var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea))) 28%,var(--border-subtle,rgba(255,255,255,.1)));
-            box-shadow:0 6px 20px rgba(0,0,0,.22);
-            color:var(--text-default,var(--ig-feature,#dbdee1));font-family:var(--font-primary,"gg sans",sans-serif)}
-        .bcp-ed-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap}
-        .bcp-ed-title{font-size:13.5px;font-weight:700;color:var(--header-primary,var(--ig-bright,#f1f6ff));display:flex;align-items:center;gap:8px}
-        .bcp-ed-tag{font-size:10px;font-weight:700;padding:2px 7px;border-radius:99px;letter-spacing:.04em;text-transform:uppercase;
-            color:var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea)));background:color-mix(in srgb,var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea))) 16%,transparent);
-            border:1px solid color-mix(in srgb,var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea))) 28%,transparent)}
-        .bcp-ed-preview{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:8px 0 10px;padding:9px 11px;border-radius:10px;
-            background:rgba(0,0,0,.26);border:1px solid rgba(255,255,255,.08)}
-        .bcp-ed-pv-user{display:flex;align-items:center;gap:7px;min-width:0}
-        .bcp-ed-pv-at{font-size:13px;font-weight:700;color:var(--header-primary,var(--ig-bright,#fff));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
-        .bcp-ed-pv-at.empty{color:var(--text-muted,#949ba4);font-weight:500}
-        .bcp-ed-pv-count{font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:99px;
-            color:var(--text-muted,#a6b0c3);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08)}
-        .bcp-ed-pv-badges{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:22px}
-        .bcp-ed-pv-badges img{width:18px;height:18px;object-fit:contain;display:block;cursor:pointer;transition:transform .12s ease}
+        .bcp-ed-card,#skycord-panel .bcp-ed-card{margin:4px 0 8px;padding:16px 18px;border-radius:14px;
+            background:linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.018)),#111115;
+            border:1px solid rgba(255,255,255,.09);
+            box-shadow:0 12px 32px rgba(0,0,0,.38);
+            color:#d4d4d8;font-family:var(--ig-font,"gg sans","Inter","Segoe UI",system-ui,sans-serif)}
+        .bcp-ed-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+        .bcp-ed-title{font-size:15px;font-weight:700;color:#ffffff;letter-spacing:-.01em;display:flex;align-items:center;gap:9px}
+        .bcp-ed-tag{font-size:10px;font-weight:700;padding:3px 8px;border-radius:999px;letter-spacing:.06em;text-transform:uppercase;
+            color:#ffffff;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.18)}
+        .bcp-ed-preview{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:8px 0 12px;padding:10px 12px;border-radius:11px;
+            background:rgba(0,0,0,.34);border:1px solid rgba(255,255,255,.08)}
+        .bcp-ed-pv-user{display:flex;align-items:center;gap:8px;min-width:0}
+        .bcp-ed-pv-at{font-size:13.5px;font-weight:700;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px}
+        .bcp-ed-pv-at.empty{color:#71717a;font-weight:500}
+        .bcp-ed-pv-count{font-size:10.5px;font-weight:600;padding:2px 8px;border-radius:999px;
+            color:#a1a1aa;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.09)}
+        .bcp-ed-pv-badges{display:inline-flex;flex-wrap:wrap;align-items:center;gap:5px;min-height:22px}
+        .bcp-ed-pv-badges img{width:18px;height:18px;object-fit:contain;display:block;cursor:pointer;transition:transform .16s cubic-bezier(.22,1,.36,1)}
         .bcp-ed-pv-badges img:hover{transform:scale(1.18)}
-        .bcp-ed-pv-none{font-size:11px;color:var(--text-muted,#7f8899)}
+        .bcp-ed-pv-none{font-size:11.5px;color:#71717a}
 
-        .bcp-ed-sec{margin-top:10px}
-        .bcp-ed-sec-h{display:flex;align-items:center;justify-content:space-between;font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
-            color:var(--text-muted,#949ba4);margin-bottom:6px;padding-left:2px}
-        .bcp-ed-grid,#skycord-panel .bcp-ed-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(42px,1fr));gap:6px}
+        .bcp-ed-sec{margin-top:12px}
+        .bcp-ed-sec-h{display:flex;align-items:center;justify-content:space-between;font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+            color:#71717a;margin-bottom:7px;padding-left:2px}
+        .bcp-ed-grid,#skycord-panel .bcp-ed-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:7px}
         .bcp-ed-card button.bcp-ed-b,#skycord-panel .bcp-ed-card button.bcp-ed-b{
-            position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:40px;border-radius:9px;cursor:pointer;
-            background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);box-sizing:border-box;
-            transition:transform .14s ease,border-color .14s ease,background .14s ease,box-shadow .14s ease}
+            position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:42px;border-radius:10px;cursor:pointer;
+            background:rgba(255,255,255,.038);border:1px solid rgba(255,255,255,.085);box-sizing:border-box;
+            transition:transform .18s cubic-bezier(.22,1,.36,1),border-color .18s cubic-bezier(.22,1,.36,1),background-color .18s cubic-bezier(.22,1,.36,1),box-shadow .18s cubic-bezier(.22,1,.36,1)}
         .bcp-ed-card button.bcp-ed-b:hover,#skycord-panel .bcp-ed-card button.bcp-ed-b:hover{
-            transform:translateY(-2px);background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.26)}
+            transform:translateY(-2px);background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.28)}
         .bcp-ed-card button.bcp-ed-b.on,#skycord-panel .bcp-ed-card button.bcp-ed-b.on{
-            background:color-mix(in srgb,var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea))) 20%,rgba(255,255,255,.04));
-            border-color:var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea)));
-            box-shadow:0 0 12px color-mix(in srgb,var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea))) 26%,transparent)}
+            background:rgba(255,255,255,.14);border-color:#ffffff;
+            box-shadow:0 0 14px rgba(255,255,255,.16)}
         .bcp-ed-card button.bcp-ed-b.on::after,#skycord-panel .bcp-ed-card button.bcp-ed-b.on::after{
             content:"";position:absolute;top:4px;right:4px;width:5px;height:5px;border-radius:50%;
-            background:var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea)));
-            box-shadow:0 0 5px var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea)))}
-        .bcp-ed-b img{width:22px;height:22px;object-fit:contain;display:block;pointer-events:none;transition:transform .14s ease}
+            background:#ffffff;box-shadow:0 0 6px rgba(255,255,255,.95)}
+        .bcp-ed-b img{width:22px;height:22px;object-fit:contain;display:block;pointer-events:none;transition:transform .18s cubic-bezier(.22,1,.36,1)}
         .bcp-ed-card button.bcp-ed-b:hover img{transform:scale(1.1)}
-        .bcp-ed-hover{margin-top:8px;font-size:11px;color:var(--text-muted,#9ba5b8);min-height:15px}
-        .bcp-ed-hover b{color:var(--header-primary,var(--ig-bright,#f1f6ff));font-weight:700}
+        .bcp-ed-hover{margin-top:10px;font-size:11.5px;color:#71717a;min-height:16px}
+        .bcp-ed-hover b{color:#ffffff;font-weight:700}
 
-        .bcp-ed-in-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0}
-        .bcp-ed-in{flex:1;min-width:160px;height:35px;padding:0 11px;border-radius:9px;outline:none;font:600 13px var(--font-primary,sans-serif);
-            color:var(--header-primary,var(--ig-bright,#fff));background:var(--input-background,var(--ig-input,rgba(0,0,0,.32)));
-            border:1px solid var(--border-normal,var(--ig-input-border,rgba(255,255,255,.14)))}
-        .bcp-ed-in:focus{border-color:var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea)))}
+        .bcp-ed-in-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
+        .bcp-ed-in{flex:1;min-width:160px;height:36px;padding:0 12px;border-radius:9px;outline:none;font:600 13px var(--ig-font,"gg sans",system-ui,sans-serif);
+            color:#ffffff;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.11);
+            transition:border-color .18s cubic-bezier(.22,1,.36,1),background-color .18s cubic-bezier(.22,1,.36,1),box-shadow .18s cubic-bezier(.22,1,.36,1)}
+        .bcp-ed-in:hover{background:rgba(255,255,255,.075);border-color:rgba(255,255,255,.22)}
+        .bcp-ed-in:focus{border-color:rgba(255,255,255,.72);box-shadow:0 0 0 3px rgba(255,255,255,.1)}
         .bcp-ed-card button.bcp-ed-btn,#skycord-panel .bcp-ed-card button.bcp-ed-btn{
-            display:inline-flex;align-items:center;justify-content:center;height:33px;padding:0 13px;border-radius:9px;border:none;cursor:pointer;
-            font:700 12px var(--font-primary,sans-serif);color:#fff;background:var(--bc-user-accent,var(--ig-accent,var(--brand-500,#5865f2)));
-            transition:filter .14s,transform .1s}
-        .bcp-ed-card button.bcp-ed-btn:hover,#skycord-panel .bcp-ed-card button.bcp-ed-btn:hover{filter:brightness(1.1)}
+            display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 15px;border-radius:9px;border:none;cursor:pointer;
+            font:700 12.5px var(--ig-font,"gg sans",system-ui,sans-serif);color:#09090b;background:#ffffff;
+            box-shadow:0 4px 14px rgba(255,255,255,.14);
+            transition:background-color .18s cubic-bezier(.22,1,.36,1),box-shadow .18s cubic-bezier(.22,1,.36,1),transform .14s cubic-bezier(.22,1,.36,1)}
+        .bcp-ed-card button.bcp-ed-btn:hover,#skycord-panel .bcp-ed-card button.bcp-ed-btn:hover{background:#e4e4e7;box-shadow:0 6px 20px rgba(255,255,255,.22);transform:translateY(-1px)}
         .bcp-ed-card button.bcp-ed-btn:active,#skycord-panel .bcp-ed-card button.bcp-ed-btn:active{transform:scale(.97)}
         .bcp-ed-card button.bcp-ed-btn.ghost,#skycord-panel .bcp-ed-card button.bcp-ed-btn.ghost{
-            background:rgba(255,255,255,.08);color:var(--text-default,var(--ig-feature,#dbdee1))}
-        .bcp-ed-status{font-size:11.5px;min-height:16px;margin-top:4px;color:var(--text-muted,#949ba4)}
-        .bcp-ed-status.ok{color:var(--status-positive,#67d691)}
-        .bcp-ed-status.bad{color:var(--status-danger,#f0757c)}
+            height:32px;padding:0 12px;background:rgba(255,255,255,.05);color:#e4e4e7;box-shadow:inset 0 0 0 1px rgba(255,255,255,.11)}
+        .bcp-ed-card button.bcp-ed-btn.ghost:hover,#skycord-panel .bcp-ed-card button.bcp-ed-btn.ghost:hover{
+            background:rgba(255,255,255,.11);color:#ffffff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.24);transform:none}
+        .bcp-ed-status{font-size:12px;min-height:16px;margin-top:4px;color:#a1a1aa}
+        .bcp-ed-status.ok{color:#4ade80}
+        .bcp-ed-status.bad{color:#f25f66}
 
         .bcp-ed-pv-av-wrap{position:relative;width:40px;height:40px;flex:none;display:flex;align-items:center;justify-content:center}
         .bcp-ed-pv-av{width:32px;height:32px;border-radius:50%;object-fit:cover;display:block;background:rgba(255,255,255,.08)}
         .bcp-ed-pv-deco{position:absolute;inset:0;width:40px;height:40px;object-fit:contain;pointer-events:none;z-index:2}
-        .bcp-ed-tabs{display:flex;gap:5px;flex-wrap:wrap;margin:8px 0}
+        .bcp-ed-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 12px}
         .bcp-ed-card button.bcp-ed-tab,#skycord-panel .bcp-ed-card button.bcp-ed-tab{
-            flex:1 1 auto;min-width:86px;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:29px;padding:0 9px;border-radius:8px;cursor:pointer;
-            font:700 11px var(--font-primary,sans-serif);color:var(--text-muted,#a6b0c3);
-            background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);transition:all .14s ease;white-space:nowrap}
+            flex:1 1 auto;min-width:92px;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:33px;padding:0 12px;border-radius:9px;cursor:pointer;
+            font:600 12px var(--ig-font,"gg sans",system-ui,sans-serif);color:#a1a1aa;
+            background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.085);white-space:nowrap;
+            transition:background-color .2s cubic-bezier(.22,1,.36,1),color .2s cubic-bezier(.22,1,.36,1),border-color .2s cubic-bezier(.22,1,.36,1),box-shadow .2s cubic-bezier(.22,1,.36,1)}
+        .bcp-ed-card button.bcp-ed-tab:hover,#skycord-panel .bcp-ed-card button.bcp-ed-tab:hover{
+            color:#ffffff;background:rgba(255,255,255,.085);border-color:rgba(255,255,255,.18)}
         .bcp-ed-card button.bcp-ed-tab.on,#skycord-panel .bcp-ed-card button.bcp-ed-tab.on{
-            color:#fff;background:color-mix(in srgb,var(--bc-user-accent,var(--ig-accent,var(--brand-500,#5865f2))) 24%,rgba(255,255,255,.06));
-            border-color:var(--bc-user-accent,var(--ig-accent,var(--brand-500,#5865f2)))}
+            color:#09090b;background:#ffffff;border-color:#ffffff;font-weight:700;
+            box-shadow:0 4px 16px rgba(255,255,255,.16)}
         .bcp-deco-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0}
         .bcp-deco-cats{display:flex;gap:5px;flex-wrap:nowrap;overflow-x:auto;padding:2px 0 6px;scrollbar-width:thin}
         .bcp-ed-card button.bcp-deco-cat,#skycord-panel .bcp-ed-card button.bcp-deco-cat{
-            flex:none;height:24px;padding:0 9px;border-radius:99px;cursor:pointer;font:600 11px var(--font-primary,sans-serif);
-            color:var(--text-muted,#a6b0c3);background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);white-space:nowrap}
+            flex:none;height:26px;padding:0 10px;border-radius:999px;cursor:pointer;font:600 11.5px var(--ig-font,"gg sans",system-ui,sans-serif);
+            color:#a1a1aa;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.09);white-space:nowrap;
+            transition:background-color .16s cubic-bezier(.22,1,.36,1),color .16s cubic-bezier(.22,1,.36,1)}
+        .bcp-ed-card button.bcp-deco-cat:hover,#skycord-panel .bcp-ed-card button.bcp-deco-cat:hover{color:#ffffff;background:rgba(255,255,255,.09)}
         .bcp-ed-card button.bcp-deco-cat.on,#skycord-panel .bcp-ed-card button.bcp-deco-cat.on{
-            color:#fff;background:var(--bc-user-accent,var(--ig-accent,var(--brand-500,#5865f2)));border-color:transparent}
-        .bcp-deco-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(56px,1fr));gap:7px;max-height:256px;overflow-y:auto;padding:3px 2px}
+            color:#09090b;background:#ffffff;border-color:#ffffff;font-weight:700}
+        .bcp-deco-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:7px;max-height:264px;overflow-y:auto;padding:3px 2px}
         .bcp-ed-card button.bcp-deco-tile,#skycord-panel .bcp-ed-card button.bcp-deco-tile{
-            position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:56px;border-radius:10px;cursor:pointer;
+            position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:58px;border-radius:10px;cursor:pointer;
             background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09);box-sizing:border-box;
-            transition:transform .13s ease,border-color .13s ease,background .13s ease,box-shadow .13s ease}
+            transition:transform .18s cubic-bezier(.22,1,.36,1),border-color .18s cubic-bezier(.22,1,.36,1),background-color .18s cubic-bezier(.22,1,.36,1),box-shadow .18s cubic-bezier(.22,1,.36,1)}
         .bcp-ed-card button.bcp-deco-tile:hover,#skycord-panel .bcp-ed-card button.bcp-deco-tile:hover{
             transform:translateY(-2px);background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.28)}
         .bcp-ed-card button.bcp-deco-tile.on,#skycord-panel .bcp-ed-card button.bcp-deco-tile.on{
-            background:color-mix(in srgb,var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea))) 22%,rgba(255,255,255,.05));
-            border-color:var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea)));
-            box-shadow:0 0 12px color-mix(in srgb,var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea))) 30%,transparent)}
-        .bcp-deco-tile-av{width:32px;height:32px;border-radius:50%;object-fit:cover;opacity:.82;pointer-events:none}
+            background:rgba(255,255,255,.14);border-color:#ffffff;box-shadow:0 0 14px rgba(255,255,255,.18)}
+        .bcp-deco-tile-av{width:32px;height:32px;border-radius:50%;object-fit:cover;opacity:.85;pointer-events:none}
         .bcp-deco-tile-fg{position:absolute;width:44px;height:44px;object-fit:contain;pointer-events:none}
 
         .bcp-fx-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:7px;max-height:264px;overflow-y:auto;padding:3px 2px}
         .bcp-ed-card button.bcp-fx-tile,#skycord-panel .bcp-ed-card button.bcp-fx-tile{
             position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;width:100%;height:112px;border-radius:10px;overflow:hidden;cursor:pointer;
-            background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09);box-sizing:border-box;transition:transform .13s ease,border-color .13s ease,box-shadow .13s ease}
-        .bcp-ed-card button.bcp-fx-tile:hover,#skycord-panel .bcp-ed-card button.bcp-fx-tile:hover{transform:translateY(-2px);border-color:rgba(255,255,255,.28)}
+            background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09);box-sizing:border-box;
+            transition:transform .18s cubic-bezier(.22,1,.36,1),border-color .18s cubic-bezier(.22,1,.36,1),box-shadow .18s cubic-bezier(.22,1,.36,1)}
+        .bcp-ed-card button.bcp-fx-tile:hover,#skycord-panel .bcp-ed-card button.bcp-fx-tile:hover{transform:translateY(-2px);border-color:rgba(255,255,255,.32)}
         .bcp-ed-card button.bcp-fx-tile.on,#skycord-panel .bcp-ed-card button.bcp-fx-tile.on{
-            border-color:var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea)));
-            box-shadow:0 0 12px color-mix(in srgb,var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea))) 34%,transparent)}
+            border-color:#ffffff;box-shadow:0 0 14px rgba(255,255,255,.22)}
         .bcp-fx-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
         .bcp-fx-lbl{position:relative;z-index:2;width:100%;padding:4px 5px;font-size:10px;font-weight:700;color:#fff;text-align:center;
-            background:linear-gradient(transparent,rgba(0,0,0,.84));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box}
+            background:linear-gradient(transparent,rgba(0,0,0,.86));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box}
 
         .bcp-np-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:7px;max-height:264px;overflow-y:auto;padding:3px 2px}
         .bcp-ed-card button.bcp-np-tile,#skycord-panel .bcp-ed-card button.bcp-np-tile{
             position:relative;display:flex;align-items:center;gap:8px;width:100%;height:48px;padding:0 10px;border-radius:10px;overflow:hidden;cursor:pointer;
-            background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);box-sizing:border-box;text-align:left;
-            transition:transform .13s ease,border-color .13s ease,box-shadow .13s ease}
-        .bcp-ed-card button.bcp-np-tile:hover,#skycord-panel .bcp-ed-card button.bcp-np-tile:hover{transform:translateY(-1px);border-color:rgba(255,255,255,.28)}
+            background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.1);box-sizing:border-box;text-align:left;
+            transition:transform .18s cubic-bezier(.22,1,.36,1),border-color .18s cubic-bezier(.22,1,.36,1),box-shadow .18s cubic-bezier(.22,1,.36,1)}
+        .bcp-ed-card button.bcp-np-tile:hover,#skycord-panel .bcp-ed-card button.bcp-np-tile:hover{transform:translateY(-1px);border-color:rgba(255,255,255,.32)}
         .bcp-ed-card button.bcp-np-tile.on,#skycord-panel .bcp-ed-card button.bcp-np-tile.on{
-            border-color:var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea)));
-            box-shadow:0 0 12px color-mix(in srgb,var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea))) 34%,transparent)}
+            border-color:#ffffff;box-shadow:0 0 14px rgba(255,255,255,.22)}
         .bcp-np-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;z-index:1}
         .bcp-np-av{position:relative;z-index:2;width:28px;height:28px;border-radius:50%;object-fit:cover;flex:none;box-shadow:0 1px 4px rgba(0,0,0,.5)}
         .bcp-np-name{position:relative;z-index:2;font-size:11.5px;font-weight:700;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.85);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
-        .bcp-th-presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(122px,1fr));gap:6px;margin:6px 0 10px}
+        .bcp-th-presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(126px,1fr));gap:7px;margin:6px 0 10px}
         .bcp-ed-card button.bcp-th-chip,#skycord-panel .bcp-ed-card button.bcp-th-chip{
-            display:flex;align-items:center;gap:7px;height:34px;padding:0 9px;border-radius:9px;cursor:pointer;font:700 11px var(--font-primary,sans-serif);
-            color:#f1f5f9;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09);box-sizing:border-box;transition:all .13s ease}
-        .bcp-ed-card button.bcp-th-chip:hover,#skycord-panel .bcp-ed-card button.bcp-th-chip:hover{transform:translateY(-1px);border-color:rgba(255,255,255,.28)}
+            display:flex;align-items:center;gap:7px;height:35px;padding:0 10px;border-radius:9px;cursor:pointer;font:600 11.5px var(--ig-font,"gg sans",system-ui,sans-serif);
+            color:#e4e4e7;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09);box-sizing:border-box;
+            transition:transform .16s cubic-bezier(.22,1,.36,1),border-color .16s cubic-bezier(.22,1,.36,1),background-color .16s cubic-bezier(.22,1,.36,1)}
+        .bcp-ed-card button.bcp-th-chip:hover,#skycord-panel .bcp-ed-card button.bcp-th-chip:hover{transform:translateY(-1px);border-color:rgba(255,255,255,.28);background:rgba(255,255,255,.08)}
         .bcp-ed-card button.bcp-th-chip.on,#skycord-panel .bcp-ed-card button.bcp-th-chip.on{
-            border-color:var(--bc-user-accent,var(--ig-accent,var(--brand-500,#9dbfea)));box-shadow:0 0 10px color-mix(in srgb,var(--bc-user-accent,#9dbfea) 30%,transparent)}
+            border-color:#ffffff;background:rgba(255,255,255,.12);color:#ffffff;box-shadow:0 0 12px rgba(255,255,255,.16)}
         .bcp-th-sw{width:18px;height:18px;border-radius:50%;flex:none;border:1px solid rgba(255,255,255,.25)}
-        .bcp-th-pick-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px;border-radius:9px;background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.07)}
-        .bcp-th-lbl{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;color:var(--text-default,#dbdee1)}
+        .bcp-th-pick-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 11px;border-radius:10px;background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.08)}
+        .bcp-th-lbl{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#d4d4d8}
         .bcp-th-lbl input[type=color]{width:28px;height:24px;border:none;border-radius:6px;background:transparent;cursor:pointer;padding:0}
-        .bcp-deco-empty{padding:18px 10px;text-align:center;font-size:12px;color:var(--text-muted,#949ba4);background:rgba(0,0,0,.18);border-radius:9px}
-        .bcp-hs-box{margin-top:10px;padding:9px 10px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08)}
-        .bcp-hs-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px}
+        .bcp-deco-empty{padding:18px 10px;text-align:center;font-size:12px;color:#71717a;background:rgba(0,0,0,.24);border-radius:10px}
+        .bcp-hs-box{margin-top:10px;padding:11px 12px;border-radius:11px;background:rgba(255,255,255,.028);border:1px solid rgba(255,255,255,.08)}
+        .bcp-hs-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
         .bcp-ed-card button.bcp-hs-btn,#skycord-panel .bcp-ed-card button.bcp-hs-btn{
-            display:inline-flex;align-items:center;gap:6px;height:31px;padding:0 10px;border-radius:8px;cursor:pointer;
-            font:700 11px var(--font-primary,sans-serif);color:var(--text-default,#dbdee1);
-            background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);transition:all .14s ease}
+            display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 11px;border-radius:9px;cursor:pointer;
+            font:600 11.5px var(--ig-font,"gg sans",system-ui,sans-serif);color:#d4d4d8;
+            background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);
+            transition:transform .16s cubic-bezier(.22,1,.36,1),background-color .16s cubic-bezier(.22,1,.36,1),border-color .16s cubic-bezier(.22,1,.36,1),color .16s cubic-bezier(.22,1,.36,1)}
         .bcp-ed-card button.bcp-hs-btn:hover,#skycord-panel .bcp-ed-card button.bcp-hs-btn:hover{
-            transform:translateY(-1px);background:rgba(255,255,255,.09);border-color:var(--hs,rgba(255,255,255,.3));color:#fff}
+            transform:translateY(-1px);background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.32);color:#ffffff}
         .bcp-ed-card button.bcp-hs-btn.on,#skycord-panel .bcp-ed-card button.bcp-hs-btn.on{
-            background:color-mix(in srgb,var(--hs,#9c84ef) 22%,rgba(255,255,255,.05));
-            border-color:var(--hs,#9c84ef);color:#fff;box-shadow:0 0 10px color-mix(in srgb,var(--hs,#9c84ef) 28%,transparent)}
-        .bcp-ed-card button.bcp-hs-btn:disabled,#skycord-panel .bcp-ed-card button.bcp-hs-btn:disabled{opacity:.55;cursor:default;transform:none}
+            background:#ffffff;border-color:#ffffff;color:#09090b;font-weight:700;box-shadow:0 4px 14px rgba(255,255,255,.16)}
+        .bcp-ed-card button.bcp-hs-btn:disabled,#skycord-panel .bcp-ed-card button.bcp-hs-btn:disabled{opacity:.5;cursor:default;transform:none}
         .bcp-hs-btn img{width:16px;height:16px;object-fit:contain;flex:none;pointer-events:none}
-        .bcp-hs-sub{font-size:10.5px;color:var(--text-muted,#949ba4);margin-top:5px}
+        .bcp-hs-sub{font-size:11px;color:#71717a;margin-top:7px}
 
         .bcp-af-card{
-            margin-top:12px;padding:12px 14px;border-radius:12px;
-            background:var(--sky-card,#111318);border:1px solid var(--sky-bd,rgba(255,255,255,.09));
+            margin-top:12px;padding:13px 15px;border-radius:13px;
+            background:#111115;border:1px solid rgba(255,255,255,.09);
             box-sizing:border-box;display:flex;flex-direction:column;gap:8px;
         }
         .bcp-af-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-        .bcp-af-title{font:700 13px var(--font-primary,sans-serif);color:var(--header-primary,#f2f3f5);display:flex;align-items:center;gap:7px}
+        .bcp-af-title{font:700 13.5px var(--ig-font,"gg sans",system-ui,sans-serif);color:#ffffff;display:flex;align-items:center;gap:7px}
         .bcp-af-pill{
-            font:700 10px/1 var(--font-primary,sans-serif);text-transform:uppercase;letter-spacing:.05em;
-            padding:3px 7px;border-radius:999px;
-            color:var(--sky-ac,#9dbfea);background:color-mix(in srgb,var(--sky-ac,#9dbfea) 14%,transparent);
-            border:1px solid color-mix(in srgb,var(--sky-ac,#9dbfea) 35%,transparent);
+            font:700 10px/1 var(--ig-font,"gg sans",system-ui,sans-serif);text-transform:uppercase;letter-spacing:.05em;
+            padding:3px 8px;border-radius:999px;
+            color:#ffffff;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);
         }
-        .bcp-af-sub{font-size:12px;color:var(--text-muted,#949ba4)}
+        .bcp-af-sub{font-size:12px;color:#a1a1aa}
         .bcp-af-row{
             display:flex;align-items:center;gap:8px;padding:5px 6px 5px 12px;border-radius:10px;
-            background:var(--input-background,#0a0c10);border:1px solid rgba(255,255,255,.1);
-            transition:border-color .14s ease;
+            background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.11);
+            transition:border-color .16s cubic-bezier(.22,1,.36,1);
         }
-        .bcp-af-row:focus-within{border-color:var(--sky-ac,#9dbfea)}
+        .bcp-af-row:focus-within{border-color:rgba(255,255,255,.68)}
         .bcp-af-in{
             flex:1;min-width:0;border:none;outline:none;background:transparent;
-            color:var(--text-normal,#eef2f7);font:500 14px var(--font-primary,sans-serif);height:32px;
+            color:#ffffff;font:500 13.5px var(--ig-font,"gg sans",system-ui,sans-serif);height:32px;
         }
         .bcp-af-btn{
             height:32px;padding:0 14px;border:none;border-radius:8px;cursor:pointer;flex:none;
-            font:700 12.5px var(--font-primary,sans-serif);
-            background:var(--sky-ac,#5865f2);color:#0b0d12;
-            transition:opacity .12s ease,transform .1s ease;
+            font:700 12.5px var(--ig-font,"gg sans",system-ui,sans-serif);
+            background:#ffffff;color:#09090b;
+            transition:background-color .15s ease,transform .12s ease;
         }
-        .bcp-af-btn:hover{opacity:.9}
+        .bcp-af-btn:hover{background:#e4e4e7}
         .bcp-af-btn:active{transform:scale(.97)}
         .bcp-af-btn:disabled{opacity:.45;cursor:default;transform:none}
-        .bcp-af-status{font-size:12px;font-weight:600;min-height:16px;color:var(--text-muted,#949ba4)}
+        .bcp-af-status{font-size:12px;font-weight:600;min-height:16px;color:#a1a1aa}
         .bcp-af-status.ok{color:#4ade80}
-        .bcp-af-status.err{color:#f87171}
+        .bcp-af-status.err{color:#f25f66}
         .bcp-af-note-wrap{
             position:relative;padding:8px 12px 22px;border-radius:10px;
-            background:var(--input-background,#0a0c10);border:1px solid rgba(255,255,255,.1);
-            transition:border-color .14s ease;
+            background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.11);
+            transition:border-color .16s cubic-bezier(.22,1,.36,1);
         }
-        .bcp-af-note-wrap:focus-within{border-color:var(--sky-ac,#9dbfea)}
+        .bcp-af-note-wrap:focus-within{border-color:rgba(255,255,255,.68)}
         .bcp-af-note-in{
             width:100%;min-height:42px;max-height:96px;border:none;outline:none;background:transparent;resize:none;
             color:var(--text-normal,#eef2f7);font:500 13.5px/1.35 var(--font-primary,sans-serif);
@@ -1725,7 +1728,7 @@ window.Skycord.definePlugin({
             const renderHs = () => {
                 const cur = HYPESQUAD_HOUSES.find(x => x.id === activeHs);
                 hsStateLbl.textContent = cur ? `${cur.name} (${cur.colorName})` : "None";
-                hsStateLbl.style.color = cur ? cur.color : "";
+                hsStateLbl.style.color = cur ? "#ffffff" : "#71717a";
                 for (const { id, btn } of hsBtns) {
                     btn.disabled = hsBusy;
                     btn.classList.toggle("on", id === activeHs);
