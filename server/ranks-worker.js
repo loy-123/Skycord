@@ -313,8 +313,10 @@ export default {
                 const asset = String(b.profileFrame.asset || "").trim();
                 const skuId = String(b.profileFrame.skuId || b.profileFrame.sku_id || "").trim();
                 const fname = String(b.profileFrame.name || "").trim().slice(0, 64);
-                if (/^[a-zA-Z0-9_./-]{4,128}$/.test(asset) && !asset.includes("..") && (!skuId || /^\d{1,25}$/.test(skuId))) {
-                    profileFrame = { asset, skuId: skuId || "0", name: fname };
+                const validAsset = /^[a-zA-Z0-9_./-]{4,128}$/.test(asset) && !asset.includes("..");
+                const validSku = /^\d{1,25}$/.test(skuId) && skuId !== "0";
+                if ((validAsset && (!skuId || /^\d{1,25}$/.test(skuId))) || (validSku && (!asset || validAsset))) {
+                    profileFrame = { asset: validAsset ? asset : "", skuId: validSku ? skuId : "0", name: fname };
                 }
             }
             let themeColors = null;
