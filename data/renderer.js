@@ -1362,23 +1362,33 @@
         background:linear-gradient(180deg,rgba(255,255,255,.052),rgba(255,255,255,.02));
         border:1px solid rgba(255,255,255,.085);cursor:pointer;user-select:none;
         transition:transform .22s var(--ig-ease),border-color .22s var(--ig-ease),box-shadow .22s var(--ig-ease),background-color .22s var(--ig-ease);
-        content-visibility:auto;contain-intrinsic-size:auto 132px;contain:layout style}
+        content-visibility:auto;contain-intrinsic-size:auto 144px;contain:layout style}
     #skycord-panel .sc-tile:hover{transform:translateY(-3px);border-color:rgba(255,255,255,.28);box-shadow:0 14px 30px rgba(0,0,0,.5)}
     #skycord-panel .sc-tile:active{transform:translateY(-1px) scale(.99)}
     #skycord-panel .sc-tile.on{border-color:rgba(255,255,255,.22)}
     #skycord-panel .sc-tile.on:hover{border-color:rgba(255,255,255,.48);box-shadow:0 14px 34px rgba(0,0,0,.55),0 0 20px rgba(255,255,255,.08)}
     #skycord-panel .sc-tile.err{border-color:rgba(242,95,102,.45)}
 
-    #skycord-panel .sc-tile-body{position:relative;height:94px;display:flex;align-items:center;justify-content:center;padding:12px}
-    #skycord-panel .sc-tile-ico{width:34px;height:34px;color:rgba(255,255,255,.72);transition:transform .24s var(--ig-ease),color .22s var(--ig-ease),filter .22s var(--ig-ease)}
+    #skycord-panel .sc-tile-body{position:relative;height:106px;display:flex;align-items:center;justify-content:center;padding:12px;
+        transition:background-color .2s var(--ig-ease)}
+    #skycord-panel .sc-tile:hover .sc-tile-body{background:radial-gradient(92% 84% at 50% 54%,rgba(255,255,255,.045),transparent 72%)}
+    #skycord-panel .sc-tile-ico{width:34px;height:34px;color:rgba(255,255,255,.76);fill:none!important;stroke:currentColor;stroke-width:1.75;
+        stroke-linecap:round;stroke-linejoin:round;opacity:1;transform:scale(1);
+        transition:opacity .18s var(--ig-ease),transform .22s var(--ig-ease),color .22s var(--ig-ease),filter .22s var(--ig-ease)}
     #skycord-panel .sc-tile.on .sc-tile-ico{color:#ffffff;filter:drop-shadow(0 0 10px rgba(255,255,255,.22))}
-    #skycord-panel .sc-tile:hover .sc-tile-ico{transform:scale(1.1);color:#ffffff}
-    #skycord-panel .sc-tile-dot{position:absolute;top:11px;right:11px;width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.18);
+    #skycord-panel .sc-tile:hover .sc-tile-ico{opacity:0;transform:scale(.82)}
+    #skycord-panel .sc-tile-desc{position:absolute;inset:0;z-index:1;display:flex;align-items:center;justify-content:center;padding:28px 13px 10px;
+        text-align:center;opacity:0;transform:translateY(6px);pointer-events:none;
+        transition:opacity .18s var(--ig-ease),transform .2s var(--ig-ease);will-change:opacity,transform}
+    #skycord-panel .sc-tile-desc span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;
+        font-size:11.5px;line-height:1.38;font-weight:500;letter-spacing:-.005em;color:#e4e4e7}
+    #skycord-panel .sc-tile:hover .sc-tile-desc{opacity:1;transform:translateY(0)}
+    #skycord-panel .sc-tile-dot{position:absolute;top:11px;right:11px;z-index:2;width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.18);
         transition:background-color .22s var(--ig-ease),box-shadow .22s var(--ig-ease),transform .22s var(--ig-ease)}
     #skycord-panel .sc-tile.on .sc-tile-dot{background:#ffffff;box-shadow:0 0 10px rgba(255,255,255,.95),0 0 3px #ffffff;transform:scale(1.1)}
     #skycord-panel .sc-tile.bad .sc-tile-dot{background:var(--ig-danger);box-shadow:0 0 10px rgba(242,95,102,.9)}
     #skycord-panel .sc-tile.wait .sc-tile-dot{background:var(--ig-caution);box-shadow:0 0 10px rgba(250,204,21,.8)}
-    #skycord-panel .sc-tile-gear{position:absolute;top:8px;left:8px;width:26px;height:26px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;
+    #skycord-panel .sc-tile-gear{position:absolute;top:7px;left:7px;z-index:2;width:24px;height:24px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;
         background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:#e4e4e7;opacity:0;transform:scale(.92);
         transition:opacity .18s var(--ig-ease),transform .18s var(--ig-ease),background-color .16s var(--ig-ease),color .16s var(--ig-ease)}
     #skycord-panel .sc-tile:hover .sc-tile-gear{opacity:1;transform:scale(1)}
@@ -1401,7 +1411,7 @@
         background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.09)}
     #skycord-panel .sc-detail-ico{width:44px;height:44px;border-radius:11px;flex:none;display:flex;align-items:center;justify-content:center;
         background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:#ffffff}
-    #skycord-panel .sc-detail-ico svg{width:22px;height:22px}
+    #skycord-panel .sc-detail-ico svg{width:22px;height:22px;fill:none!important;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round}
     #skycord-panel .sc-detail-meta{flex:1;min-width:0}
     #skycord-panel .sc-detail-meta h2{margin:0;font:700 17px var(--ig-font);color:#ffffff;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
     #skycord-panel .sc-detail-meta p{margin:4px 0 0;font-size:12.5px;color:var(--ig-feature2)}
@@ -2693,30 +2703,204 @@
     let sortMode = "recommended";
     try { sortMode = localStorage.getItem("skycord_plugin_sort") || "recommended"; } catch { }
 
+    // Crisp Lucide-style outline SVG icons tailored 1-to-1 to every plugin
+    const PLUGIN_ICON_MAP = {
+        "accent-color": "M12 2a10 10 0 0 0 0 20h1.5a2.5 2.5 0 0 0 0-5H13a2 2 0 0 1 0-4h4a5 5 0 0 0 5-5c0-3.3-4.5-6-10-6z M7.5 11.5h.01 M10.5 7.5h.01 M15.5 7.5h.01",
+        "auto-command": "M12 8V4H8 M4 8h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z M2 14h2 M20 14h2 M9 13v2 M15 13v2",
+        "auto-reply": "M9 17l-5-5 5-5 M4 12h10.5a5.5 5.5 0 0 1 5.5 5.5V19",
+        "auto-translator": "M5 8l6 6 M4 14l6-6 2-3 M2 5h12 M7 2h1 M22 22l-5-10-5 10 M14 18h6",
+        "beebadge": "M12 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12z M8.21 13.89L7 23l5-3 5 3-1.21-9.12",
+        "burn-after": "M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z",
+        "call-timer": "M10 2h4 M12 14l3-3 M12 6a8 8 0 1 0 0 16 8 8 0 0 0 0-16z",
+        "char-counter": "M4 9h16 M4 15h16 M10 3L8 21 M16 3l-2 18",
+        "clear-urls": "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71 M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71",
+        "clock": "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M12 6v6l4 2",
+        "confetti": "M5.8 11.3L2 22l10.7-3.79 M4 3h.01 M22 8h.01 M15 2h.01 M22 20h.01 M22 2l-2.24.75a2.9 2.9 0 0 0-1.96 3.12c.1.86-.57 1.63-1.45 1.63h-.38c-.86 0-1.6.6-1.76 1.44L14 10 M22 13l-.82-.33c-.86-.34-1.82.2-1.98 1.11-.11.7-.72 1.22-1.43 1.22H17 M11 2l.33.82c.34.86-.2 1.82-1.11 1.98-.7.1-1.22.72-1.22 1.43V7 M11 13c1.93 1.93 2.83 4.17 2 5-.83.83-3.07-.07-5-2-1.93-1.93-2.83-4.17-2-5 .83-.83 3.07.07 5 2z",
+        "copy-code": "M16 18l6-6-6-6 M8 6l-6 6 6 6 M14.5 4l-5 16",
+        "copy-ids": "M3 5h18a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M8 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M5 16c0-1.5 1.3-2.5 3-2.5s3 1 3 2.5 M14 10h5 M14 14h4",
+        "copy-message": "M9 9h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2z M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1",
+        "custom-app-title": "M3 4h18a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M2 9h20 M6 6.5h.01 M9 6.5h.01 M13 6.5h5",
+        "custom-css": "M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1 M16 21h1a2 2 0 0 0 2-2v-5a2 2 0 0 1 2-2 2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1",
+        "custom-cursor": "M4 4l7.07 17 2.51-7.39L21 11.07 4 4z M13 13l6 6",
+        "custom-profile": "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
+        "device-detector": "M18 8V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h8 M10 19v-4 M7 19h5 M16 12h4a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z",
+        "dm-folders": "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h16z",
+        "emoji-zoom": "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M8 14s1.5 2 4 2 4-2 4-2 M9 9h.01 M15 9h.01",
+        "encrypt-chat": "M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4",
+        "voice": "M2 2l20 20 M18.89 13.23A7.12 7.12 0 0 0 19 12v-2 M5 10v2a7 7 0 0 0 12 5 M15 9.34V5a3 3 0 0 0-5.68-1.33 M9 9v3a3 3 0 0 0 5.12 2.12 M12 19v3",
+        "fancy-fonts": "M4 7V4h16v3 M9 20h6 M12 4v16",
+        "friendship-notifier": "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M19 8v6 M22 11h-6",
+        "full-timestamps": "M8 2v4 M16 2v4 M3 10h18 M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M12 14v3l2 1",
+        "hide-blocked": "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M17 8l5 5 M22 8l-5 5",
+        "highlight-mentions": "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8",
+        "hotkeys": "M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3z",
+        "image-tools": "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M9 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M21 15l-3.09-3.09a2 2 0 0 0-2.82 0L6 21",
+        "invisible-text-guard": "M9 10h.01 M15 10h.01 M12 2a8 8 0 0 0-8 8v12l3-3 2.5 2.5L12 19l2.5 2.5L17 19l3 3V10a8 8 0 0 0-8-8z",
+        "kaomoji": "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M8 14s1.5 2 4 2 4-2 4-2 M8 9.5L9.5 8 11 9.5 M13 9.5L14.5 8 16 9.5",
+        "keyword-censor": "M9.88 9.88a3 3 0 1 0 4.24 4.24 M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68 M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61 M2 2l20 20",
+        "keyword-tracker": "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12z M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
+        "leak-guard": "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z M12 8v4 M12 16h.01",
+        "link-safety": "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z M9 12l2 2 4-4",
+        "mark-all-read": "M18 6L7 17l-5-5 M22 10l-7.5 7.5L13 16",
+        "media-volume": "M11 5L6 9H2v6h4l5 4V5z M15.54 8.46a5 5 0 0 1 0 7.07 M19.07 4.93a10 10 0 0 1 0 14.14",
+        "mention-guard": "M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z M12 9v4 M12 17h.01",
+        "message-logger": "M21 8v13H3V8 M1 3h22v5H1z M10 12h4",
+        "metadata-stripper": "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M9.5 12.5l5 5 M14.5 12.5l-5 5",
+        "mini-2048": "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+        "mute-ring": "M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5 M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7 M10.3 21a1.94 1.94 0 0 0 3.4 0 M2 2l20 20",
+        "my-plugin": "M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8L12 2z",
+        "no-caps": "M3 16l4 4 4-4 M7 20V4 M14 20l3.5-10L21 20 M15.2 17h4.6",
+        "no-embeds": "M3 5h18a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M2 2l20 20",
+        "no-reply-mention": "M9 17l-5-5 5-5 M4 12h10.5a5.5 5.5 0 0 1 5.5 5.5V19 M2 2l20 20",
+        "no-track": "M19.69 14a6.9 6.9 0 0 0 .31-2V5l-8-3-3.16 1.18 M4.73 4.73L4 5v7c0 6 8 10 8 10a20.29 20.29 0 0 0 5.62-4.38 M2 2l20 20",
+        "notebook": "M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20 M8 7h8 M8 11h6",
+        "passcode-lock": "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z M7 11V7a5 5 0 0 1 10 0v4 M12 16v2",
+        "pause-gifs": "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M10 15V9 M14 15V9",
+        "performance-mode": "M12 14l4-4 M3.34 19a10 10 0 1 1 17.32 0",
+        "privacy-blur": "M3 7V5a2 2 0 0 1 2-2h2 M17 3h2a2 2 0 0 1 2 2v2 M21 17v2a2 2 0 0 1-2 2h-2 M7 21H5a2 2 0 0 1-2-2v-2 M7 12h10 M9 8h6 M9 16h6",
+        "quick-delete": "M3 6h18 M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6 M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2 M10 11v6 M14 11v6",
+        "quick-messages": "M22 2L11 13 M22 2l-7 20-4-9-9-4 20-7z",
+        "quick-reactions": "M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z",
+        "read-aloud": "M3 18v-6a9 9 0 0 1 18 0v6 M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3z M3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z",
+        "reminder": "M12 5a8 8 0 1 0 0 16 8 8 0 0 0 0-16z M12 9v4l2 2 M5 3L2 6 M22 6l-3-3 M6.38 18.7L4 21 M17.64 18.67L20 21",
+        "reveal-spoilers": "M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+        "scroll-tools": "M7 15l5 5 5-5 M7 9l5-5 5 5",
+        "send-timestamps": "M12 2a10 10 0 1 0 10 10 M12 6v6l4 2 M16 4h5v5 M21 4l-6 6",
+        "server-rail": "M4 3h16a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M9 3v18 M5.5 7.5h.01 M5.5 11.5h.01 M5.5 15.5h.01",
+        "session-stats": "M18 20V10 M12 20V4 M6 20v-6",
+        "silent-send": "M11 5L6 9H2v6h4l5 4V5z M22 9l-6 6 M16 9l6 6",
+        "typing": "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z M8 10h.01 M12 10h.01 M16 10h.01",
+        "skycord-ui": "M3 3h7v9H3z M14 3h7v5h-7z M14 12h7v9h-7z M3 16h7v5H3z",
+        "snowflake-age": "M12 2v20 M2 12h20 M4.93 4.93l14.14 14.14 M19.07 4.93L4.93 19.07 M10 4l2 2 2-2 M10 20l2-2 2 2 M4 10l2 2-2 2 M20 10l-2 2 2 2",
+        "spoiler-send": "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z M7 10h10",
+        "spotify": "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M8 14.5c2.5-1 5.5-1 8 .5 M7.5 11.5c3-1.2 6.5-1.2 9.5.5 M7 8.5c3.5-1.4 7.5-1.4 11 .6",
+        "status-switcher": "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M12 2v2 M12 20v2 M2 12h2 M20 12h2",
+        "text-replace": "M16 3l4 4-4 4 M20 7H4 M8 21l-4-4 4-4 M4 17h16",
+        "typing-sounds": "M3 6h18a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z M6 10h.01 M10 10h.01 M14 10h.01 M18 10h.01 M7 14h10",
+        "undo-send": "M3 7v6h6 M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13",
+        "view-icons": "M15 3h6v6 M9 21H3v-6 M21 3l-7 7 M3 21l7-7",
+        "volume-mixer": "M4 21v-7 M4 10V3 M12 21v-9 M12 8V3 M20 21v-5 M20 12V3 M1 14h6 M9 8h6 M17 16h6",
+        "window-tools": "M12 17v5 M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"
+    };
     const PLUGIN_ICONS = {
-        "Privacy & Safety": "M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm0 17.93c-3.45-.98-6-4.74-6-8.84V6.39l6-2.25 6 2.25v4.7c0 4.1-2.55 7.86-6 8.84z",
-        "Chat": "M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm0 14H5.17L4 17.17V4h16v12z",
-        "Tools": "M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z",
-        "Look": "M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
-        "Other": "M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 15h-2v-2h2zm0-4h-2V7h2z"
+        "Privacy & Safety": "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
+        "Chat": "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
+        "Tools": "M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z",
+        "Look": "M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+        "Fun": "M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8L12 2z",
+        "Other": "M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8L12 2z"
     };
     const PLUGIN_ICON_BY_ID = [
-        [/spotify|music|media|sound|audio|voice|mute-ring/, "M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"],
-        [/translat|lang/, "M12.87 15.07l-2.54-2.51.03-.03A17.52 17.52 0 0 0 14.07 6H17V4h-7V2H8v2H1v2h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11.76-2.04zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2l-4.5-12zm-2.62 7l1.62-4.33L19.12 17h-3.24z"],
-        [/auto-command|macro|bot|hotkey|command/, "M7 2v11h3v9l7-12h-4l4-8z"],
-        [/folder|dm-folder|server-rail/, "M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"],
-        [/lock|passcode|guard|privacy|leak|stripper/, "M18 8h-1V6a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zm-6 9a2 2 0 1 1 2-2 2 2 0 0 1-2 2zm3.1-9H8.9V6a3.1 3.1 0 0 1 6.2 0z"],
-        [/notif|friend|alert|bell|remind/, "M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4a1.5 1.5 0 0 0-3 0v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"],
-        [/burn|fire|delete|logger/, "M13.5.67s.74 2.65.74 4.8c0 2.06-1.35 3.73-3.41 3.73-2.07 0-3.63-1.67-3.63-3.73l.03-.36C5.21 7.51 4 10.62 4 14a8 8 0 0 0 16 0c0-5.4-3.05-10.33-6.5-13.33z"],
-        [/time|clock|stamp|schedule/, "M11.99 2A10 10 0 1 0 22 12 10 10 0 0 0 11.99 2zM12 20a8 8 0 1 1 8-8 8 8 0 0 1-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"],
-        [/link|url|clear-url/, "M3.9 12a3.1 3.1 0 0 1 3.1-3.1h4V7H7a5 5 0 0 0 0 10h4v-1.9H7A3.1 3.1 0 0 1 3.9 12zM8 13h8v-2H8zm9-6h-4v1.9h4a3.1 3.1 0 0 1 0 6.2h-4V17h4a5 5 0 0 0 0-10z"],
-        [/device|window|screen|ui|theme|css/, "M21 2H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h7l-2 3v1h8v-1l-2-3h7a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm0 14H3V4h18v12z"],
-        [/status|presence|typing/, "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8zm0-12a4 4 0 1 0 4 4 4 4 0 0 0-4-4z"]
+        [/\bbadge\b|beebadge|\brank\b/, PLUGIN_ICON_MAP["beebadge"]],
+        [/spotify/, PLUGIN_ICON_MAP["spotify"]],
+        [/\b(music|audio|volume|sound)\b/, PLUGIN_ICON_MAP["media-volume"]],
+        [/\b(voice|mic|mute|deafen)\b/, PLUGIN_ICON_MAP["voice"]],
+        [/translat|lang/, PLUGIN_ICON_MAP["auto-translator"]],
+        [/\b(bot|auto-command|macro|clicker)\b/, PLUGIN_ICON_MAP["auto-command"]],
+        [/\b(hotkey|shortcut|keybind)\b/, PLUGIN_ICON_MAP["hotkeys"]],
+        [/\b(folder|rail)\b/, PLUGIN_ICON_MAP["dm-folders"]],
+        [/\b(passcode|lock)\b/, PLUGIN_ICON_MAP["passcode-lock"]],
+        [/\b(guard|shield|safe|safety|privacy)\b/, PLUGIN_ICON_MAP["link-safety"]],
+        [/\b(notif|alert|bell|ring)\b/, "M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9 M13.73 21a2 2 0 0 1-3.46 0"],
+        [/\b(remind|alarm)\b/, PLUGIN_ICON_MAP["reminder"]],
+        [/\b(clock|time|timer|stamp)\b/, PLUGIN_ICON_MAP["clock"]],
+        [/\b(burn|fire)\b/, PLUGIN_ICON_MAP["burn-after"]],
+        [/\b(delete|trash|clear)\b/, PLUGIN_ICON_MAP["quick-delete"]],
+        [/\b(link|url)\b/, PLUGIN_ICON_MAP["clear-urls"]],
+        [/\b(color|accent|paint|theme)\b/, PLUGIN_ICON_MAP["accent-color"]],
+        [/\b(css|code)\b/, PLUGIN_ICON_MAP["copy-code"]],
+        [/\b(image|photo|avatar|icon)\b/, PLUGIN_ICON_MAP["image-tools"]],
+        [/\b(game|2048|play)\b/, PLUGIN_ICON_MAP["mini-2048"]]
     ];
     const iconForPlugin = rec => {
-        const key = (rec.id + " " + rec.name).toLowerCase();
+        const id = String(rec.id || "").toLowerCase();
+        if (PLUGIN_ICON_MAP[id]) return PLUGIN_ICON_MAP[id];
+        const key = (id + " " + String(rec.name || "")).toLowerCase();
         for (const [re, path] of PLUGIN_ICON_BY_ID) if (re.test(key)) return path;
         return PLUGIN_ICONS[categoryOf(rec)] || PLUGIN_ICONS.Other;
+    };
+    const PLUGIN_SHORT_DESC = {
+        "accent-color": "Recolor Skycord, server rail, themes & HUDs with presets or custom hex.",
+        "auto-command": "Auto-sends commands and clicks bot popup buttons on a locked channel.",
+        "auto-reply": "Sends an automatic away reply to incoming DMs while Away mode is on.",
+        "auto-translator": "Two-way inline chat translator for your sent and received messages.",
+        "beebadge": "Displays custom Skycord badges next to user profiles.",
+        "burn-after": "Auto-deletes your messages after a timer with !burn or global expiry.",
+        "call-timer": "Displays how long you've been in your current voice call.",
+        "char-counter": "Shows a live character counter above the chat box while typing.",
+        "clear-urls": "Strips tracking params (utm, fbclid, si) from links before sending.",
+        "clock": "Compact corner clock with optional seconds and a second time zone.",
+        "confetti": "Triggers a confetti burst on 'gg', 'congrats', or via Ctrl+Alt+C.",
+        "copy-code": "Hover any code block in chat for a one-click Copy button.",
+        "copy-ids": "Alt+Shift+Click messages or avatars to copy IDs without Dev Mode.",
+        "copy-message": "Alt+Click any message to instantly copy its full text.",
+        "custom-app-title": "Customize Discord's window title with live {unread} and {time} tags.",
+        "custom-css": "Write custom CSS to restyle Discord live as you type.",
+        "custom-cursor": "Replace Discord's cursor with static, animated, or custom image cursors.",
+        "custom-profile": "Claim a Skycord @handle, badges, avatar frames, effects & themes.",
+        "device-detector": "Shows each user's device (PC, mobile, web, console) on their avatar.",
+        "dm-folders": "Organize Direct Messages into custom folders with drag & drop.",
+        "emoji-zoom": "Hover custom emojis, stickers, or reactions for a large preview.",
+        "encrypt-chat": "End-to-end encrypt messages (AES-256-GCM) with a shared password.",
+        "voice": "Appear muted or deafened in voice while your mic and audio still work.",
+        "fancy-fonts": "Send styled Unicode text using ;bold, ;italic, ;mono, or ;cursive.",
+        "friendship-notifier": "Notifies and logs when someone adds, removes, or blocks you.",
+        "full-timestamps": "Shows full 24h dates and seconds on messages instead of 'Today at'.",
+        "hide-blocked": "Completely hides messages and dividers from blocked or ignored users.",
+        "highlight-mentions": "Adds a clearer accent bar and glow to messages that mention you.",
+        "hotkeys": "Assign custom keyboard shortcuts to mute, deafen, invisible, or Skycord.",
+        "image-tools": "Hover chat images for Copy/Save/Open buttons and scroll to zoom.",
+        "invisible-text-guard": "Strips hidden zero-width and invisible watermark characters from text.",
+        "kaomoji": "Drop kaomojis like ;;shrug or ;;flip right into chat.",
+        "keyword-censor": "Blurs or hides messages with sensitive keywords (hover to reveal).",
+        "keyword-tracker": "Alerts and logs whenever your watched keywords appear in any channel.",
+        "leak-guard": "Warns before sending tokens, passwords, IPs, emails, or card numbers.",
+        "link-safety": "Flags phishing, IP-grabber, and masked links before you open them.",
+        "mark-all-read": "Marks every unread server channel and DM as read in one click.",
+        "media-volume": "Starts chat videos and audio at your set volume and pauses others.",
+        "mention-guard": "Asks for confirmation before sending @everyone, @here, or mass pings.",
+        "message-logger": "Keeps deleted messages and media visible in chat and saved in Logs.",
+        "metadata-stripper": "Removes hidden EXIF/GPS metadata from images before uploading.",
+        "mini-2048": "Play a compact 2048 puzzle game inside Discord (Ctrl+Shift+G).",
+        "mute-ring": "Mute incoming call ringing sound without declining or hanging up.",
+        "no-caps": "Automatically converts mostly UPPERCASE messages to normal case.",
+        "no-embeds": "Sends links without preview cards (start with @embed to keep one).",
+        "no-reply-mention": "Turns off ping mentions on replies by default (@ping to notify).",
+        "no-track": "Blocks Discord analytics, telemetry, and Sentry tracking requests.",
+        "notebook": "Personal notes, checklists, and saved snippets popup (Ctrl+Shift+N).",
+        "passcode-lock": "Protect Discord with a passcode manually (Ctrl+L) or when idle.",
+        "pause-gifs": "Freezes animated GIFs and avatars until hovered to save CPU.",
+        "performance-mode": "Cuts heavy Discord animations and blurs for smoother performance.",
+        "privacy-blur": "Blurs messages, names, and avatars for screen sharing (Ctrl+Shift+B).",
+        "quick-delete": "Shift+Click your own messages to delete them right away.",
+        "quick-messages": "Insert saved canned replies quickly via Ctrl+Shift+Q.",
+        "quick-reactions": "Hover any message for one-click buttons of your favorite reactions.",
+        "read-aloud": "Alt+Click any message to hear it read via offline text-to-speech.",
+        "reminder": "Set personal reminders with ;remind 10m text that survive reloads.",
+        "reveal-spoilers": "Reveal spoiler text and media on hover instead of clicking.",
+        "scroll-tools": "Jump-to-newest button when scrolled up, plus Alt+Home to chat start.",
+        "send-timestamps": "Convert {18:30} or {in 2h} into synced Discord timestamps automatically.",
+        "server-rail": "Restyle the server list and folders with dock presets & frosted capsules.",
+        "session-stats": "Compact HUD tracking session time, sent messages, and opened channels.",
+        "silent-send": "Sends messages silently (@silent) without triggering notifications.",
+        "typing": "Hides your 'is typing...' indicator from other people while typing.",
+        "skycord-ui": "Theme-synced Bento UI rework for Discord cards, docks, chat & profiles.",
+        "snowflake-age": "Hover any Discord ID in chat to see its exact creation date locally.",
+        "spoiler-send": "Prefix messages with ;spoiler or ;sp to send them hidden behind spoilers.",
+        "spotify": "Compact Spotify now-playing card with playback, shuffle, and volume.",
+        "status-switcher": "Quickly switch Online, Idle, DND, or Invisible status (Ctrl+Shift+S).",
+        "text-replace": "Apply custom text or regex find-and-replace rules before sending.",
+        "typing-sounds": "Plays soft keyboard sounds while typing in the chat box.",
+        "undo-send": "Delays sending briefly with an Undo button (Esc / Ctrl+Z) to cancel.",
+        "view-icons": "Click avatars, profile banners, or server icons to view & download full-size.",
+        "volume-mixer": "Adjust individual voice users' volume past Discord's 200% limit.",
+        "window-tools": "Toggle Always-on-Top (Ctrl+Alt+T) and transparency for Discord's window."
+    };
+    const shortDescForPlugin = rec => {
+        const id = String(rec.id || "").toLowerCase();
+        if (PLUGIN_SHORT_DESC[id]) return PLUGIN_SHORT_DESC[id];
+        const raw = String(rec.description || "").replace(/\s+/g, " ").trim();
+        return raw || ("Toggle " + rec.name + " in Skycord.");
     };
     const ICON_SLIDERS = "M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z";
     const ICON_BACK = "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z";
@@ -2773,14 +2957,14 @@
             class: "sc-tile" + (on ? " on" : "") + stCls,
             "data-pid": rec.id,
             "data-cat": categoryOf(rec),
-            "data-q": (rec.name + " " + rec.description + " " + rec.file).toLowerCase(),
-            title: rec.description || rec.name
+            "data-q": (rec.name + " " + rec.description + " " + rec.file).toLowerCase()
         });
 
         const ico = svgIcon(iconForPlugin(rec));
         ico.setAttribute("class", "sc-tile-ico");
+        const descOverlay = h("div", { class: "sc-tile-desc" }, h("span", null, shortDescForPlugin(rec)));
         const dot = h("i", { class: "sc-tile-dot", title: on ? (rec.status === "ok" ? "Running" : rec.status) : "Disabled" });
-        const body = h("div", { class: "sc-tile-body" }, ico, dot);
+        const body = h("div", { class: "sc-tile-body" }, ico, descOverlay, dot);
 
         if (hasOpts) {
             const gear = h("button", { type: "button", class: "sc-tile-gear", title: "Settings" }, svgIcon(ICON_SLIDERS));
