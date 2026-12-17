@@ -2469,10 +2469,18 @@
         return wrap;
     }
 
-    const deriveUid = id => { let x = 0x811c9dc5; const s = String(id || ""); for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 0x01000193); } return "BC-" + (x >>> 0).toString(16).toUpperCase().padStart(8, "0").slice(0, 6); };
-
     let sidebarTabEls = new Map();
     let sidebarUserEls = null;
+    let lastRanksRefreshAt = 0;
+
+    function requestRanksRefresh(force) {
+        const now = Date.now();
+        const synced = !!(window.__skycordRanks && window.__skycordRanks.__synced);
+        const minGap = synced ? 30000 : 5000;
+        if (!force && now - lastRanksRefreshAt < minGap) return;
+        lastRanksRefreshAt = now;
+        try { console.log("[skycord] cmd:ranks:refresh"); } catch { }
+    }
 
     function getSidebarUserInfo() {
         let me = null;
@@ -2535,10 +2543,12 @@
         }
 
         let uidVal = "";
-        if (rankEntry && rankEntry.uid) {
-            uidVal = String(rankEntry.uid).trim().replace(/^uid\s*/i, "");
-        } else if (meId) {
-            uidVal = deriveUid(meId);
+        if (rankEntry && rankEntry.uid !== undefined && rankEntry.uid !== null) {
+            const rawUid = String(rankEntry.uid).trim().replace(/^uid\s*/i, "");
+            if (rawUid !== "") uidVal = rawUid;
+        }
+        if (!uidVal && !(ranks && ranks.__synced)) {
+            requestRanksRefresh(false);
         }
 
         return { uname, avatarUrl, fallbackAvatarUrl, uidVal };
@@ -2551,14 +2561,18 @@
 
         if (name.textContent !== uname) name.textContent = uname;
 
-        if (uidVal) {
+        if (uidVal !== "") {
+            uid.style.display = "";
             if (uid.dataset.uid !== uidVal) {
                 uid.dataset.uid = uidVal;
                 uid.replaceChildren("UID ", h("em", null, uidVal));
             }
-        } else if (uid.dataset.uid !== "") {
-            uid.dataset.uid = "";
-            uid.textContent = "";
+        } else {
+            uid.style.display = "none";
+            if (uid.dataset.uid !== "") {
+                uid.dataset.uid = "";
+                uid.textContent = "";
+            }
         }
 
         const wantSrc = avatarUrl || "";
@@ -5999,6 +6013,7 @@
             }
             if (needAttach) host.append(panel);
             positionPanel(!wasOpen || panelLeft > 0);
+            requestRanksRefresh(false);
             updateSidebarCounts();
             markTabs();
             if (cachedShell.win.__resumeCanvases) cachedShell.win.__resumeCanvases(wasOpen ? 0 : 210);
@@ -6708,7 +6723,9 @@
             b.className = "bc-rank-badge" + (rank.glow ? " bc-glow" : "");
             b.textContent = rank.label || "";
             b.style.setProperty("--rc", rank.color || "#9dbfea");
-            b.title = rank.label + " · UID " + ((u && u.uid) || deriveUid(uid));
+            b.title = (u && u.uid !== undefined && u.uid !== null && String(u.uid).trim() !== "")
+                ? (rank.label + " · UID " + String(u.uid).trim())
+                : rank.label;
             return b;
         };
         const attachBadge = (el, uid, r, bee, prop, allowInsideBlock) => {

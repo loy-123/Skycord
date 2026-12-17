@@ -628,7 +628,7 @@ function loadDiskRanks() {
 
 // ---- live ranks sync from the server (Cloudflare Worker); falls back to the bundled ranks.json offline ----
 // Done in the main process so Discord's page CSP can't block it; results are injected + an event fired.
-let ranksSyncWC = null, ranksSyncTimer = null;
+let ranksSyncWC = null, ranksSyncTimer = null, liveRanksCache = null, ranksRetryTimer = null, ranksRetryCount = 0;
 let cachedRanksServer = { mtime: -1, url: null };
 function ranksServerUrl() {
     try {
@@ -704,14 +704,33 @@ function banScreenJs(secs, reason) {
 }
 async function syncRanksFromServer(wc) {
     const base = ranksServerUrl();
-    if (!base || typeof fetch !== "function" || !wc || wc.isDestroyed()) return;
+    if (!base || typeof fetch !== "function") return;
     try {
         const res = await fetch(base + "/ranks", { cache: "no-store" });
-        if (!res.ok) return;
+        if (!res.ok) throw new Error("HTTP " + res.status);
         const data = await res.json();
         if (!data || typeof data !== "object" || !data.ranks) return;
-        await wc.executeJavaScript(`window.__skycordRanks = Object.assign({}, window.__skycordRanks, ${JSON.stringify(data)}); window.dispatchEvent(new CustomEvent("skycord-ranks"));`).catch(() => { });
-    } catch { /* offline: keep local fallback */ }
+        data.__synced = true;
+        liveRanksCache = data;
+        ranksRetryCount = 0;
+        if (ranksRetryTimer) { clearTimeout(ranksRetryTimer); ranksRetryTimer = null; }
+        const payload = JSON.stringify(data);
+        const js = `window.__skycordRanks = Object.assign({}, window.__skycordRanks, ${payload}); window.dispatchEvent(new CustomEvent("skycord-ranks"));`;
+        const targets = new Set(pages);
+        if (wc) targets.add(wc);
+        for (const t of targets) {
+            if (t && !t.isDestroyed()) {
+                await t.executeJavaScript(js).catch(() => { });
+            }
+        }
+    } catch (e) {
+        if (ranksRetryCount < 4) {
+            const delay = [4000, 8000, 15000, 30000][ranksRetryCount++];
+            log("ranks sync failed (" + (e && e.message || e) + "), retrying in " + (delay / 1000) + "s");
+            if (ranksRetryTimer) clearTimeout(ranksRetryTimer);
+            ranksRetryTimer = setTimeout(() => { ranksRetryTimer = null; syncRanksFromServer(ranksSyncWC); }, delay);
+        }
+    }
 }
 function startRanksSync(wc) {
     ranksSyncWC = wc;
@@ -1567,6 +1586,7 @@ app.on("browser-window-created", (_event, win) => {
             } catch (e) { log("save-folders err: " + e.message); }
             return;
         }
+        if (cmd === "cmd:ranks:refresh") { syncRanksFromServer(wc); return; }
         if (cmd.startsWith("cmd:ranks:seen:")) {
             // a Skycord client registering its OWN user id + profile as an active Skycord user (no admin key)
             try {
@@ -1691,7 +1711,7 @@ app.on("browser-window-created", (_event, win) => {
             const diskLogs = loadAllLogsFromDisk();
             const diskConfig = loadDiskConfig();
             const diskFolders = loadDiskFolders();
-            const diskRanks = loadDiskRanks();
+            const diskRanks = liveRanksCache || loadDiskRanks();
             const safe = checkSafeMode();
             const ver = readSkycordVersion();
             const info = { discord: safeCall(() => app.getVersion()), electron: process.versions.electron, chrome: process.versions.chrome,
