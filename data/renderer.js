@@ -969,7 +969,7 @@
         if (t.nodeType !== 1) return false;
         if (t.isContentEditable || t.hasAttribute("data-slate-string") || t.hasAttribute("data-slate-leaf") || t.hasAttribute("data-slate-node")) return true;
         if (t.id === "skycord-panel" || t.classList?.contains("bcc-pill") || t.classList?.contains("bc-rank-badge")) return true;
-        return !!(t.closest && t.closest('[role="textbox"], #skycord-panel, #bc-at-popover, #bc-ac-popover, #skycord-spotify, .bsp-card, .bsp-anim-stage, [data-blx-svg], [class*="typing_"], [class*="tooltip_"], [class*="reactions_"], [class*="buttonContainer_"], [class*="slateTextArea_"]'));
+        return !!(t.closest && t.closest('[role="textbox"], #skycord-panel, #bc-at-popover, #bc-ac-popover, #skycord-spotify, #sc-tel-hud, #sc-zen-pill, #sc-macro-pop, .sc-island, .sc-cmdk-backdrop, .sc-dd-menu, .sc-bm-btn, .bsp-card, .bsp-anim-stage, [data-blx-svg], [class*="typing_"], [class*="tooltip_"], [class*="reactions_"], [class*="buttonContainer_"], [class*="slateTextArea_"]'));
     };
     function addDomWatcher(fn, opts, owner) {
         const throttle = opts && opts.throttle != null ? Math.max(0, Number(opts.throttle) || 0) : DEFAULT_DOM_THROTTLE;
@@ -1818,6 +1818,123 @@
     #skycord-panel .sc-perf-tag.live{background:rgba(74,222,128,.16);color:var(--ig-success)}
     #skycord-panel .sc-perf-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-top:14px;padding-top:12px;
         border-top:1px solid rgba(255,255,255,.075)}
+
+    /* plugin favorites star button on tile */
+    #skycord-panel .sc-tile-star{position:absolute;top:7px;right:24px;z-index:2;width:24px;height:24px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;
+        background:transparent;border:1px solid transparent;color:#a1a1aa;opacity:0;transform:scale(.9);
+        transition:opacity .16s var(--ig-ease),transform .16s var(--ig-ease),color .16s var(--ig-ease),background-color .16s var(--ig-ease)}
+    #skycord-panel .sc-tile:hover .sc-tile-star,#skycord-panel .sc-tile-star.on{opacity:1;transform:scale(1)}
+    #skycord-panel .sc-tile-star:hover{background:rgba(255,255,255,.1);color:#ffffff}
+    #skycord-panel .sc-tile-star.on{color:#ffffff}
+    #skycord-panel .sc-tile-star svg{width:13px!important;height:13px!important;fill:none!important;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+    #skycord-panel .sc-tile-star.on svg{fill:#ffffff!important}
+
+    /* Mod Profiles tab (OneClient Profiles mirror) */
+    #skycord-panel .sc-prof-create{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 16px;padding:12px 14px;border-radius:13px;
+        background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.085)}
+    #skycord-panel .sc-prof-create .fc-input{flex:1 1 220px;min-width:180px;height:34px!important;padding:0 12px!important}
+    #skycord-panel .sc-prof-sec{margin:16px 0 10px;font:700 11px var(--ig-mono);letter-spacing:.09em;text-transform:uppercase;color:var(--ig-secondary)}
+    #skycord-panel .sc-prof-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}
+    #skycord-panel .sc-prof-card{display:flex;flex-direction:column;gap:10px;padding:15px 16px;border-radius:14px;
+        background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.085);
+        transition:border-color .18s var(--ig-ease),background-color .18s var(--ig-ease),transform .18s var(--ig-ease)}
+    #skycord-panel .sc-prof-card:hover{border-color:rgba(255,255,255,.26);background:rgba(255,255,255,.05);transform:translate3d(0,-2px,0)}
+    #skycord-panel .sc-prof-card.active{border-color:#ffffff;background:rgba(255,255,255,.065)}
+    #skycord-panel .sc-prof-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+    #skycord-panel .sc-prof-head b{font:700 14.5px var(--ig-font);color:#ffffff;letter-spacing:-.01em}
+    #skycord-panel .sc-prof-badge{padding:2px 8px;border-radius:999px;font:700 10px var(--ig-mono);letter-spacing:.04em;text-transform:uppercase;
+        background:rgba(255,255,255,.08);color:#d4d4d8}
+    #skycord-panel .sc-prof-card.active .sc-prof-badge{background:#ffffff;color:#09090b}
+    #skycord-panel .sc-prof-desc{font-size:12px;line-height:1.45;color:var(--ig-feature2);margin:0}
+    #skycord-panel .sc-prof-tags{display:flex;flex-wrap:wrap;gap:5px}
+    #skycord-panel .sc-prof-tags span{padding:2px 7px;border-radius:6px;font:600 10.5px var(--ig-mono);
+        background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);color:#a1a1aa}
+    #skycord-panel .sc-prof-actions{display:flex;align-items:center;gap:7px;margin-top:auto;padding-top:6px}
+    #skycord-panel .sc-prof-actions .fc-btn{height:30px!important;padding:0 12px!important;font-size:12px!important}
+
+    /* Global Spotlight Command Palette (Alt+K / Ctrl+Shift+P anywhere, Ctrl+K in Skycord) */
+    .sc-cmdk-backdrop{position:fixed;inset:0;z-index:100080;background:rgba(5,5,8,.72);display:flex;align-items:flex-start;justify-content:center;
+        padding-top:min(14vh,120px);animation:sc-cmdk-fade .14s cubic-bezier(.22,1,.36,1) both}
+    @keyframes sc-cmdk-fade{from{opacity:0}to{opacity:1}}
+    .sc-cmdk{width:min(620px,calc(100vw - 28px));max-height:min(520px,74vh);display:flex;flex-direction:column;border-radius:16px;overflow:hidden;
+        background:#0d0d11;border:1px solid rgba(255,255,255,.16);box-shadow:0 28px 80px rgba(0,0,0,.85),0 0 0 1px rgba(0,0,0,.5);
+        font-family:var(--ig-font,"gg sans","Inter","Segoe UI",system-ui,sans-serif);color:#f4f4f5;
+        animation:sc-cmdk-pop .17s cubic-bezier(.22,1,.36,1) both}
+    @keyframes sc-cmdk-pop{from{opacity:0;transform:translate3d(0,-10px,0) scale(.98)}to{opacity:1;transform:none}}
+    .sc-cmdk-head{display:flex;align-items:center;gap:11px;padding:13px 16px;border-bottom:1px solid rgba(255,255,255,.09);background:rgba(255,255,255,.02)}
+    .sc-cmdk-head svg{width:17px;height:17px;color:#a1a1aa;fill:currentColor;flex:none}
+    .sc-cmdk-in{flex:1;background:transparent;border:0;outline:none;color:#ffffff;font:600 14.5px var(--ig-font,system-ui,sans-serif)}
+    .sc-cmdk-in::placeholder{color:#71717a;font-weight:500}
+    .sc-cmdk-kbd{padding:2px 7px;border-radius:6px;font:600 10.5px var(--ig-mono,monospace);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);color:#a1a1aa}
+    .sc-cmdk-list{flex:1;overflow-y:auto;padding:7px;display:flex;flex-direction:column;gap:2px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.18) transparent}
+    .sc-cmdk-sec{padding:7px 10px 4px;font:700 10px var(--ig-mono,monospace);letter-spacing:.09em;text-transform:uppercase;color:#71717a}
+    .sc-cmdk-item{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:11px;padding:9px 11px;border-radius:10px;cursor:pointer;
+        color:#e4e4e7;transition:background-color .12s cubic-bezier(.22,1,.36,1),color .12s cubic-bezier(.22,1,.36,1)}
+    .sc-cmdk-item:hover,.sc-cmdk-item.sel{background:rgba(255,255,255,.09);color:#ffffff}
+    .sc-cmdk-item.sel{box-shadow:inset 2px 0 0 #ffffff}
+    .sc-cmdk-ico{width:28px;height:28px;border-radius:8px;flex:none;display:flex;align-items:center;justify-content:center;
+        background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.09);color:#d4d4d8}
+    .sc-cmdk-ico svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round}
+    .sc-cmdk-ico.filled svg{fill:currentColor;stroke:none}
+    .sc-cmdk-meta{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+    .sc-cmdk-meta b{font:600 13px var(--ig-font,system-ui,sans-serif);color:#ffffff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .sc-cmdk-meta small{font-size:11.5px;color:#71717a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .sc-cmdk-pill{padding:2px 8px;border-radius:999px;font:700 10px var(--ig-mono,monospace);letter-spacing:.04em;text-transform:uppercase;
+        background:rgba(255,255,255,.06);color:#a1a1aa;flex:none}
+    .sc-cmdk-pill.on{background:#ffffff;color:#09090b}
+    .sc-cmdk-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 14px;border-top:1px solid rgba(255,255,255,.075);
+        background:rgba(255,255,255,.018);font:500 11px var(--ig-mono,monospace);color:#71717a}
+
+    /* Cinematic Skycord Launch Island (unforgettable startup banner) */
+    .sc-island{position:fixed;top:16px;left:50%;transform:translate3d(-50%,0,0);z-index:100070;
+        display:flex;align-items:center;gap:12px;padding:10px 14px 12px 14px;border-radius:16px;cursor:pointer;user-select:none;overflow:hidden;
+        background:rgba(10,10,14,.96);border:1px solid rgba(255,255,255,.18);
+        box-shadow:0 22px 54px rgba(0,0,0,.78),0 0 0 1px rgba(0,0,0,.5);
+        font-family:var(--ig-font,"gg sans","Inter","Segoe UI",system-ui,sans-serif);color:#ffffff;
+        animation:sc-island-in .32s cubic-bezier(.22,1,.36,1) both}
+    .sc-island.out{animation:sc-island-out .22s cubic-bezier(.4,0,1,1) forwards}
+    @keyframes sc-island-in{from{opacity:0;transform:translate3d(-50%,-18px,0) scale(.95)}to{opacity:1;transform:translate3d(-50%,0,0) scale(1)}}
+    @keyframes sc-island-out{to{opacity:0;transform:translate3d(-50%,-14px,0) scale(.96)}}
+    .sc-island-ico{width:34px;height:34px;border-radius:10px;flex:none;display:flex;align-items:center;justify-content:center;
+        background:#ffffff;color:#09090b}
+    .sc-island-ico svg{width:19px;height:19px;fill:currentColor}
+    .sc-island-txt{display:flex;flex-direction:column;gap:1px;min-width:0}
+    .sc-island-txt b{font:800 12.5px var(--ig-font,system-ui,sans-serif);letter-spacing:.12em;text-transform:uppercase;color:#ffffff;display:flex;align-items:center;gap:7px}
+    .sc-island-txt b em{font-style:normal;padding:1px 6px;border-radius:999px;font:700 9.5px var(--ig-mono,monospace);letter-spacing:.04em;background:rgba(255,255,255,.12);color:#e4e4e7}
+    .sc-island-txt small{font-size:11.5px;color:#a1a1aa;white-space:nowrap}
+    .sc-island-btn{all:unset;box-sizing:border-box;height:28px;padding:0 11px;border-radius:8px;margin-left:6px;
+        background:#ffffff;color:#09090b;font:700 11.5px var(--ig-font,system-ui,sans-serif);display:inline-flex;align-items:center;cursor:pointer;flex:none}
+    .sc-island-btn:hover{background:#e4e4e7}
+    .sc-island-bar{position:absolute;left:0;right:0;bottom:0;height:2px;background:rgba(255,255,255,.12)}
+    .sc-island-bar i{display:block;height:100%;width:100%;background:#ffffff;transform-origin:left center;animation:sc-island-prog var(--sc-dur,4.4s) linear forwards}
+    .sc-island:hover .sc-island-bar i{animation-play-state:paused}
+    @keyframes sc-island-prog{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+
+    /* First-launch Skycord Setup Wizard */
+    .sc-onboard-bg{position:fixed;inset:0;z-index:100090;background:rgba(5,5,8,.82);display:flex;align-items:center;justify-content:center;padding:18px;
+        animation:sc-cmdk-fade .18s cubic-bezier(.22,1,.36,1) both}
+    .sc-onboard{width:min(660px,calc(100vw - 32px));max-height:calc(100vh - 36px);overflow-y:auto;padding:24px 26px;border-radius:18px;
+        background:#0d0d11;border:1px solid rgba(255,255,255,.16);box-shadow:0 30px 90px rgba(0,0,0,.88);
+        font-family:var(--ig-font,"gg sans","Inter","Segoe UI",system-ui,sans-serif);color:#f4f4f5;
+        animation:sc-cmdk-pop .22s cubic-bezier(.22,1,.36,1) both}
+    .sc-onboard-hero{display:flex;align-items:center;gap:14px;margin-bottom:18px}
+    .sc-onboard-logo{width:46px;height:46px;border-radius:13px;background:#ffffff;color:#09090b;display:flex;align-items:center;justify-content:center;flex:none}
+    .sc-onboard-logo svg{width:26px;height:26px;fill:currentColor}
+    .sc-onboard-hero h2{margin:0;font:800 20px var(--ig-font,system-ui,sans-serif);color:#ffffff;letter-spacing:-.02em}
+    .sc-onboard-hero p{margin:3px 0 0;font-size:12.5px;color:#a1a1aa}
+    .sc-onboard-sec{margin:16px 0 8px;font:700 10.5px var(--ig-mono,monospace);letter-spacing:.09em;text-transform:uppercase;color:#71717a}
+    .sc-onboard-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+    .sc-onboard-opt{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:4px;padding:11px 13px;border-radius:12px;cursor:pointer;
+        background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.1);color:#e4e4e7;
+        transition:background-color .15s,border-color .15s}
+    .sc-onboard-opt:hover{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.24);color:#ffffff}
+    .sc-onboard-opt.on{background:#ffffff;border-color:#ffffff;color:#09090b}
+    .sc-onboard-opt b{font-size:13px;font-weight:700;color:inherit}
+    .sc-onboard-opt small{font-size:11px;line-height:1.35;color:#71717a}
+    .sc-onboard-opt.on small{color:#3f3f46}
+    .sc-onboard-keys{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;padding:10px 12px;border-radius:11px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.075);font-size:11.5px;color:#a1a1aa}
+    .sc-onboard-keys span{display:inline-flex;align-items:center;gap:6px}
+    .sc-onboard-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:20px;padding-top:14px;border-top:1px solid rgba(255,255,255,.08)}
     #skycord-panel .st-list{display:flex;flex-direction:column;gap:4px;margin-top:8px}
     #skycord-panel .st-plug{display:flex;align-items:center;gap:8px;font-size:12px;min-width:0}
     #skycord-panel .st-plug span{flex:none;color:var(--ig-title);font-weight:600}
@@ -1974,6 +2091,7 @@
     // ---------- celestial-style window: own sidebar + starfield ----------
     const IG_TABS = [
         ["Mods & Options", "plugins", "Plugins", () => ICON_PLUGINS, () => listedPlugins().length],
+        ["Mods & Options", "profiles", "Profiles", () => ICON_PROFILES, () => getCustomProfiles().length + BUILTIN_PROFILES.length],
         ["Mods & Options", "profile", "Custom Profile", () => ICON_PROFILE, () => ""],
         ["Mods & Options", "themes", "Themes", () => ICON_THEMES, () => themeState.list.length],
         ["Skycord", "performance", "Performance", () => ICON_PERF, () => (resState && resState.needsRestart) ? "!" : ""],
@@ -1985,6 +2103,7 @@
         ["Skycord", "credits", "Credits", () => ICON_CREDITS, () => ""]
     ];
     const ICON_CLOUD = "M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z";
+    const ICON_PROFILES = "M12 2L2 7l10 5 10-5-10-5zm0 11.18L4.26 9.31 2 10.5l10 5 10-5-2.26-1.19L12 13.18zm0 4L4.26 13.31 2 14.5l10 5 10-5-2.26-1.19L12 17.18z";
     const ICON_STATUS = "M3 13h4l3-8 4 14 3-6h4v-2h-5.2l-1.6 3.2L10 1 6.3 11H3z";
     const ICON_PERF = "M12 3a9 9 0 0 0-9 9c0 2.75 1.24 5.21 3.19 6.86l1.42-1.42A7 7 0 1 1 19 12c0 1.93-.78 3.68-2.05 4.95l1.42 1.42A8.96 8.96 0 0 0 21 12a9 9 0 0 0-9-9zm0 6a3 3 0 0 0-1 5.82V15h2v-.18A3 3 0 0 0 12 9zm3.54-1.54-3.18 3.18 1.41 1.41 3.18-3.18-1.41-1.41z";
     // small version badge in the sidebar: shows the commit the auto-updater last installed.
@@ -2183,19 +2302,11 @@
             svgIcon(ICON_CLOUD),
             h("span", null, "SKY", h("em", null, "CORD")));
 
-        const searchBtn = h("div", { class: "ig-side-search", role: "button", tabindex: "0" },
-            svgIcon(ICO.search), h("span", null, "Search"), h("kbd", null, "Ctrl K"));
-        const focusPluginsSearch = () => {
-            activePluginId = null;
-            if (panelView !== "plugins") { animateNext = false; openPanel(panelLeft, "plugins"); }
-            else { animateNext = false; openPanel(panelLeft, "plugins"); }
-            setTimeout(() => {
-                const inp = panel && panel.querySelector(".fc-search");
-                if (inp) { inp.focus(); inp.select(); }
-            }, 30);
-        };
-        searchBtn.addEventListener("click", focusPluginsSearch);
-        searchBtn.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); focusPluginsSearch(); } });
+        const searchBtn = h("div", { class: "ig-side-search", role: "button", tabindex: "0", title: "Open Command Palette (Ctrl+K here · Alt+K anywhere)" },
+            svgIcon(ICO.search), h("span", null, "Command"), h("kbd", null, "Ctrl K"));
+        const triggerPalette = () => openCommandPalette();
+        searchBtn.addEventListener("click", triggerPalette);
+        searchBtn.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); triggerPalette(); } });
 
         const side = h("div", { class: "ig-side" }, brand, searchBtn);
         sidebarTabEls = new Map();
@@ -3180,7 +3291,13 @@
         "undo-send": "M3 7v6h6 M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13",
         "view-icons": "M15 3h6v6 M9 21H3v-6 M21 3l-7 7 M3 21l7-7",
         "volume-mixer": "M4 21v-7 M4 10V3 M12 21v-9 M12 8V3 M20 21v-5 M20 12V3 M1 14h6 M9 8h6 M17 16h6",
-        "window-tools": "M12 17v5 M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"
+        "window-tools": "M12 17v5 M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z",
+        "zen-mode": "M8 3H5a2 2 0 0 0-2 2v3 M21 8V5a2 2 0 0 0-2-2h-3 M3 16v3a2 2 0 0 0 2 2h3 M16 21h3a2 2 0 0 0 2-2v-3 M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+        "smart-bookmarks": "M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z",
+        "message-scheduler": "M12 2a10 10 0 1 0 10 10 M12 6v6l4 2 M22 2l-5 5 M17 2h5v5",
+        "voice-fx": "M2 12h2 M6 8v8 M10 5v14 M14 9v6 M18 7v10 M22 12h-2",
+        "chat-polish": "M13 2L3 14h9l-1 8 10-12h-9l1-8z",
+        "network-hud": "M2 12h4l3-7 4 14 3-7h6"
     };
     const PLUGIN_ICONS = {
         "Privacy & Safety": "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
@@ -3294,7 +3411,13 @@
         "undo-send": "Delays sending briefly with an Undo button (Esc / Ctrl+Z) to cancel.",
         "view-icons": "Click avatars, profile banners, or server icons to view & download full-size.",
         "volume-mixer": "Adjust individual voice users' volume past Discord's 200% limit.",
-        "window-tools": "Toggle Always-on-Top (Ctrl+Alt+T) and transparency for Discord's window."
+        "window-tools": "Toggle Always-on-Top (Ctrl+Alt+T) and transparency for Discord's window.",
+        "zen-mode": "Distraction-free cinema chat with collapsible sidebars & Pomodoro timer (Alt+Shift+Z).",
+        "smart-bookmarks": "Bookmark any message into a searchable vault with tags & instant jump (Ctrl+Shift+D).",
+        "message-scheduler": "Schedule messages with ;at 10m or the queue picker — sends in background (Ctrl+Shift+L).",
+        "voice-fx": "Procedural Web Audio ambient studio (rain, brown noise, lo-fi, wind) with call auto-ducking.",
+        "chat-polish": "Type // in chat for an instant macro & dynamic variable autocomplete menu.",
+        "network-hud": "Draggable monochrome mini-HUD showing live UI FPS, Discord ping & RAM usage."
     };
     const shortDescForPlugin = rec => {
         const id = String(rec.id || "").toLowerCase();
@@ -3349,14 +3472,26 @@
                         ...(opts.length ? opts : [note("This plugin has no extra settings — toggle it on or off above.")])))));
     }
 
-    function pluginTile(rec) {
+    const ICON_STAR_OUTLINE = "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z";
+    const getFavoritesSet = () => new Set(Array.isArray(config.flags.favorites) ? config.flags.favorites : []);
+    function toggleFavorite(id) {
+        const s = getFavoritesSet();
+        if (s.has(id)) s.delete(id); else s.add(id);
+        config.flags.favorites = [...s];
+        save();
+        return s.has(id);
+    }
+
+    function pluginTile(rec, onFavChange) {
         const hasOpts = typeof rec.def.options === "function";
         const on = isEnabled(rec);
+        const fav = getFavoritesSet().has(rec.id);
         const stCls = rec.status === "ok" ? " ok" : rec.status === "waiting" ? " wait" : (on && rec.status !== "off" ? " bad" : "");
         const tile = h("div", {
             class: "sc-tile" + (on ? " on" : "") + stCls,
             "data-pid": rec.id,
             "data-cat": categoryOf(rec),
+            "data-fav": fav ? "1" : "0",
             "data-q": (rec.name + " " + rec.description + " " + rec.file).toLowerCase()
         });
 
@@ -3364,7 +3499,16 @@
         ico.setAttribute("class", "sc-tile-ico");
         const descOverlay = h("div", { class: "sc-tile-desc" }, h("span", null, shortDescForPlugin(rec)));
         const dot = h("i", { class: "sc-tile-dot", title: on ? (rec.status === "ok" ? "Running" : rec.status) : "Disabled" });
-        const body = h("div", { class: "sc-tile-body" }, ico, descOverlay, dot);
+        const starBtn = h("button", { type: "button", class: "sc-tile-star" + (fav ? " on" : ""), title: fav ? "Remove from Favorites" : "Add to Favorites" }, svgIcon(ICON_STAR_OUTLINE));
+        starBtn.addEventListener("click", e => {
+            e.stopPropagation();
+            const nowFav = toggleFavorite(rec.id);
+            starBtn.classList.toggle("on", nowFav);
+            starBtn.title = nowFav ? "Remove from Favorites" : "Add to Favorites";
+            tile.setAttribute("data-fav", nowFav ? "1" : "0");
+            if (typeof onFavChange === "function") onFavChange();
+        });
+        const body = h("div", { class: "sc-tile-body" }, ico, descOverlay, starBtn, dot);
 
         if (hasOpts) {
             const gear = h("button", { type: "button", class: "sc-tile-gear", title: "Settings" }, svgIcon(ICON_SLIDERS));
@@ -3448,20 +3592,32 @@
         const rank = c => CATEGORIES.indexOf(c) < 0 ? 99 : CATEGORIES.indexOf(c);
         const order = [...groups.keys()].sort((a, b) => rank(a) - rank(b));
 
+        let favCountEl = null;
+        const updateFavCount = () => {
+            const favSet = getFavoritesSet();
+            const cnt = list.filter(p => favSet.has(p.id)).length;
+            if (favCountEl) favCountEl.textContent = String(cnt);
+            if (catFilter === "Favorites") applyFilter();
+        };
+
         const grid = h("div", { class: "sc-grid" });
         const frag = document.createDocumentFragment();
-        for (const p of list) frag.append(pluginTile(p));
+        for (const p of list) frag.append(pluginTile(p, updateFavCount));
         for (const [f, m] of errs) {
-            const errCard = h("div", { class: "sc-tile err bad", "data-cat": "Other", "data-q": (f + " " + m).toLowerCase(), title: m },
+            const errCard = h("div", { class: "sc-tile err bad", "data-cat": "Other", "data-fav": "0", "data-q": (f + " " + m).toLowerCase(), title: m },
                 h("div", { class: "sc-tile-body" }, h("span", { style: "font:800 22px var(--ig-mono);color:var(--ig-danger)" }, "!"), h("i", { class: "sc-tile-dot" })),
                 h("div", { class: "sc-tile-bar" }, h("span", null, f)));
             frag.append(errCard);
         }
         grid.append(frag);
 
-        if (catFilter !== "All" && !groups.has(catFilter)) catFilter = "All";
-        const chips = ["All", ...order].map(c => {
-            const chip = h("button", { type: "button", class: "fc-cat" + (catFilter === c ? " on" : "") }, c, h("i", null, String(c === "All" ? list.length : groups.get(c).length)));
+        if (catFilter !== "All" && catFilter !== "Favorites" && !groups.has(catFilter)) catFilter = "All";
+        const initFavCount = list.filter(p => getFavoritesSet().has(p.id)).length;
+        const chips = ["All", "Favorites", ...order].map(c => {
+            const cntNum = c === "All" ? list.length : c === "Favorites" ? initFavCount : groups.get(c).length;
+            const cntNode = h("i", null, String(cntNum));
+            if (c === "Favorites") favCountEl = cntNode;
+            const chip = h("button", { type: "button", class: "fc-cat" + (catFilter === c ? " on" : "") }, c, cntNode);
             chip.addEventListener("click", () => {
                 catFilter = c;
                 try { localStorage.setItem("skycord_plugin_cat", c); } catch { }
@@ -3478,13 +3634,17 @@
             let shown = 0;
             for (const r of grid.querySelectorAll(".sc-tile[data-q]")) {
                 const cat = r.getAttribute("data-cat");
-                const hit = (!q || r.getAttribute("data-q").includes(q)) && (catFilter === "All" || cat === catFilter);
+                const isFav = r.getAttribute("data-fav") === "1";
+                const catOk = catFilter === "All" || (catFilter === "Favorites" ? isFav : cat === catFilter);
+                const hit = (!q || r.getAttribute("data-q").includes(q)) && catOk;
                 r.style.display = hit ? "" : "none";
                 if (hit) shown++;
             }
-            empty.textContent = shown ? "" : (list.length + errs.length)
-                ? "No plugins match \u201c" + searchText.trim() + "\u201d."
-                : "No plugins found. Put .js files in the plugins folder, then press Rescan.";
+            empty.textContent = shown ? "" : catFilter === "Favorites" && !q
+                ? "No favorite plugins yet — hover any tile and click the ★ star to pin it here."
+                : (list.length + errs.length)
+                    ? "No plugins match \u201c" + searchText.trim() + "\u201d."
+                    : "No plugins found. Put .js files in the plugins folder, then press Rescan.";
             empty.style.display = shown ? "none" : "";
             grid.style.display = shown ? "" : "none";
         };
@@ -4817,10 +4977,425 @@
         } catch { return document.body; }
     }
 
+    // ---------- Mod Profiles (OneClient-style workspace & modpack switching) ----------
+    const BUILTIN_PROFILES = [
+        {
+            id: "builtin-daily", builtin: true, name: "Daily Driver",
+            desc: "Clean everyday Discord with essential QoL tools, link protection, and smooth UI.",
+            tags: ["QoL", "Balanced", "Clean"],
+            enable: ["clear-urls", "link-safety", "no-track", "copy-code", "image-tools", "scroll-tools", "full-timestamps", "char-counter", "mute-ring", "smart-bookmarks", "chat-polish"],
+            perfPreset: "balanced"
+        },
+        {
+            id: "builtin-streamer", builtin: true, name: "Streamer / Screen-Share Safe",
+            desc: "Instant privacy fortress: blurs sensitive chat & DMs, hides blocked users, blocks leaks & phishing.",
+            tags: ["Privacy", "Screen-Share", "Safe"],
+            enable: ["privacy-blur", "keyword-censor", "hide-blocked", "leak-guard", "link-safety", "no-track", "typing", "mute-ring", "clear-urls", "metadata-stripper", "invisible-text-guard"],
+            perfPreset: "gaming"
+        },
+        {
+            id: "builtin-gaming", builtin: true, name: "Gaming Ultra-Light",
+            desc: "Strips heavy animations & freezes GIFs, lowers Discord CPU priority so games keep max FPS.",
+            tags: ["Max FPS", "Low RAM", "Lite UI"],
+            enable: ["performance-mode", "pause-gifs", "no-track", "mute-ring", "clear-urls", "call-timer", "network-hud"],
+            perfPreset: "gaming", lite: "on"
+        },
+        {
+            id: "builtin-power", builtin: true, name: "Power User Studio",
+            desc: "Full flagship suite: Zen Mode, Bookmarks Vault, Scheduler, Macros, Soundscape, Translator & DM Folders.",
+            tags: ["All-In", "Productivity", "Studio"],
+            enable: ["zen-mode", "smart-bookmarks", "message-scheduler", "voice-fx", "chat-polish", "network-hud", "dm-folders", "auto-translator", "notebook", "quick-messages", "copy-code", "image-tools", "scroll-tools", "full-timestamps", "link-safety", "clear-urls", "no-track", "mute-ring", "undo-send"],
+            perfPreset: "performance"
+        }
+    ];
+    const getCustomProfiles = () => Array.isArray(config.flags.profiles) ? config.flags.profiles : [];
+    const getActiveProfileId = () => String(config.flags.activeProfile || "");
+
+    function applyModProfile(prof) {
+        if (!prof) return;
+        const enableSet = new Set(Array.isArray(prof.enable) ? prof.enable : []);
+        for (const rec of listedPlugins()) {
+            const want = prof.enabledMap
+                ? !!prof.enabledMap[rec.id]
+                : enableSet.has(rec.id);
+            if (isEnabled(rec) !== want) setEnabled(rec, want);
+        }
+        if (prof.lite) applyLiteMode(prof.lite);
+        if (prof.perfPreset) {
+            const pr = PERF_PRESETS.find(x => x.id === prof.perfPreset);
+            if (pr) saveResourcesNow(pr.make(), true);
+        }
+        config.flags.activeProfile = prof.id;
+        save();
+        lastSig = sig();
+        invalidatePanelCache(true);
+        updateSidebarCounts();
+        toast("Switched profile: " + prof.name, "#4ade80", 2600);
+        if (panel && (panelView === "profiles" || panelView === "plugins")) refreshPanel();
+    }
+
+    function saveCurrentAsProfile(name) {
+        const clean = String(name || "").trim().slice(0, 36);
+        if (!clean) { toast("Enter a profile name first", "#facc15", 2000); return false; }
+        const enabledMap = {};
+        let onCount = 0;
+        for (const rec of listedPlugins()) {
+            const on = isEnabled(rec);
+            enabledMap[rec.id] = on;
+            if (on) onCount++;
+        }
+        const list = getCustomProfiles().slice();
+        const existingIdx = list.findIndex(p => p.name.toLowerCase() === clean.toLowerCase());
+        const entry = {
+            id: existingIdx >= 0 ? list[existingIdx].id : ("user-" + Date.now()),
+            name: clean,
+            desc: onCount + " active plugins · Saved " + new Date().toLocaleDateString(),
+            enabledMap,
+            perfPreset: (resState.cfg && resState.cfg.preset) || "balanced",
+            lite: getLitePref(),
+            updatedAt: Date.now()
+        };
+        if (existingIdx >= 0) list[existingIdx] = entry;
+        else list.unshift(entry);
+        config.flags.profiles = list;
+        config.flags.activeProfile = entry.id;
+        save();
+        updateSidebarCounts();
+        toast("Saved profile \u201c" + clean + "\u201d (" + onCount + " active plugins)", "#4ade80", 2600);
+        if (panel && panelView === "profiles") refreshPanel();
+        return true;
+    }
+
+    function buildProfiles() {
+        const activeId = getActiveProfileId();
+        const custom = getCustomProfiles();
+        const curOn = listedPlugins().filter(isEnabled).length;
+
+        const nameIn = h("input", { class: "fc-input", type: "text", placeholder: "New profile name (e.g. Late Night, Work, Raid)…", spellcheck: "false" });
+        nameIn.addEventListener("keydown", e => {
+            e.stopPropagation();
+            if (e.key === "Enter") { e.preventDefault(); if (saveCurrentAsProfile(nameIn.value)) nameIn.value = ""; }
+        });
+        const saveBtn = btn("Save current setup (" + curOn + " on)", ICO.sparkles, () => {
+            if (saveCurrentAsProfile(nameIn.value)) nameIn.value = "";
+        });
+        const createBar = h("div", { class: "sc-prof-create" }, nameIn, saveBtn);
+
+        const renderCard = (p, isCustom) => {
+            const isAct = activeId === p.id;
+            const cnt = isCustom
+                ? Object.values(p.enabledMap || {}).filter(Boolean).length
+                : (p.enable ? p.enable.filter(id => plugins.has(id)).length : 0);
+            const tags = isCustom
+                ? [cnt + " mods", p.perfPreset ? ("perf: " + p.perfPreset) : "custom"]
+                : [...(p.tags || []), cnt + " mods"];
+            const actBtn = btn(isAct ? "Active" : "Switch to profile", isAct ? ICO.sparkles : ICO.refresh, () => applyModProfile(p), isAct);
+            const actions = [actBtn];
+            if (isCustom) {
+                actions.push(btn("Update", ICO.copy, () => saveCurrentAsProfile(p.name), true));
+                const delBtn = btn("Delete", ICO.close, () => {
+                    config.flags.profiles = getCustomProfiles().filter(x => x.id !== p.id);
+                    if (config.flags.activeProfile === p.id) config.flags.activeProfile = "";
+                    save();
+                    updateSidebarCounts();
+                    toast("Deleted profile \u201c" + p.name + "\u201d", "#a1a1aa", 2000);
+                    refreshPanel();
+                }, true);
+                actions.push(delBtn);
+            }
+            return h("div", { class: "sc-prof-card" + (isAct ? " active" : "") },
+                h("div", { class: "sc-prof-head" },
+                    h("b", null, p.name),
+                    h("span", { class: "sc-prof-badge" }, isAct ? "ACTIVE" : (isCustom ? "CUSTOM" : "PRESET"))),
+                h("p", { class: "sc-prof-desc" }, p.desc),
+                h("div", { class: "sc-prof-tags" }, ...tags.map(t => h("span", null, t))),
+                h("div", { class: "sc-prof-actions" }, ...actions));
+        };
+
+        return h("div", panelAttrs(), closeBtn(),
+            h("div", { class: "fc-wrap" },
+                h("div", { class: "fc-top" },
+                    h("div", { class: "fc-top-left" },
+                        h("h1", null, "Profiles"),
+                        h("p", { class: "fc-sub" }, "Switch entire modpacks & performance presets in one click")),
+                    h("div", { class: "fc-top-right" },
+                        btn("Run Setup Wizard", ICO.sparkles, () => openOnboarding(true), true))),
+                createBar,
+                custom.length ? h("div", { class: "sc-prof-sec" }, "Your Saved Profiles") : null,
+                custom.length ? h("div", { class: "sc-prof-grid" }, ...custom.map(p => renderCard(p, true))) : null,
+                h("div", { class: "sc-prof-sec" }, "Curated Skycord Profiles"),
+                h("div", { class: "sc-prof-grid" }, ...BUILTIN_PROFILES.map(p => renderCard(p, false)))));
+    }
+
+    // ---------- Global Spotlight Command Palette (Alt+K / Ctrl+Shift+P anywhere · Ctrl+K in Skycord) ----------
+    let cmdkEl = null;
+    function closeCommandPalette() {
+        if (cmdkEl) { cmdkEl.remove(); cmdkEl = null; }
+    }
+    function openCommandPalette() {
+        if (cmdkEl) { closeCommandPalette(); return; }
+        ensureStyle();
+        closeActiveDropdown();
+
+        const actions = [
+            { group: "Pages", id: "nav:plugins", title: "Open Plugins", sub: "Browse & configure all " + listedPlugins().length + " mods", icon: ICON_PLUGINS, filled: true, run: () => { activePluginId = null; openPanel(0, "plugins"); } },
+            { group: "Pages", id: "nav:profiles", title: "Open Mod Profiles", sub: "Switch between Daily, Gaming, Streamer & custom profiles", icon: ICON_PROFILES, filled: true, run: () => openPanel(0, "profiles") },
+            { group: "Pages", id: "nav:profile", title: "Open Custom Profile", sub: "Skycord @handle, badges, decorations, effects & themes", icon: ICON_PROFILE, filled: true, run: () => openPanel(0, "profile") },
+            { group: "Pages", id: "nav:performance", title: "Open Performance & Resources", sub: "Allocate Discord RAM, CPU priority, threads & GPU mode", icon: ICON_PERF, filled: true, run: () => openPanel(0, "performance") },
+            { group: "Pages", id: "nav:themes", title: "Open Themes", sub: "Manage custom CSS themes", icon: ICON_THEMES, filled: true, run: () => openPanel(0, "themes") },
+            { group: "Pages", id: "nav:logs", title: "Open Logs", sub: "Deleted messages, friendship alerts & tracked keywords", icon: ICON_LOGS, filled: true, run: () => openPanel(0, "logs") },
+            { group: "Pages", id: "nav:status", title: "Open Status & Health", sub: "Diagnostics, watchers & tools", icon: ICON_STATUS, filled: true, run: () => openPanel(0, "status") },
+            { group: "Quick Actions", id: "act:lite", title: isLiteMode() ? "Switch Skycord UI to Standard Mode" : "Switch Skycord UI to Lite Mode (Low-Spec)", sub: "Toggle zero-lag UI mode live", icon: ICON_PERF, filled: true, run: () => { applyLiteMode(isLiteMode() ? "off" : "on"); toast("Skycord UI: " + (isLiteMode() ? "Lite Mode" : "Standard Mode"), "#4ade80", 2200); } },
+            { group: "Quick Actions", id: "act:trim", title: "Clear Discord Cache", sub: "Free cached media & check live RAM usage", icon: ICO.refresh, filled: true, run: () => log("cmd:resources:trim") },
+            { group: "Quick Actions", id: "act:xmas", title: isXmasOn() ? "Turn Off Christmas Effects" : "Turn On Christmas Effects", sub: "Toggle festive snow & lights", icon: ICO.sparkles, filled: true, run: () => { applyXmasMode(!isXmasOn()); toast("Christmas mode " + (isXmasOn() ? "ON" : "OFF"), "#ffffff", 2000); } },
+            { group: "Quick Actions", id: "act:wizard", title: "Run Skycord Quick Setup Wizard", sub: "Pick hardware profile & starter mod bundle", icon: ICON_CLOUD, filled: true, run: () => openOnboarding(true) },
+            { group: "Quick Actions", id: "act:rescan", title: "Rescan Plugins Folder", sub: "Reload new or edited plugin files", icon: ICO.refresh, filled: true, run: () => { log("cmd:rescan"); toast("Rescanning plugins…", "#ffffff", 1800); } },
+            { group: "Quick Actions", id: "act:reload", title: "Reload Discord UI (Ctrl+R)", sub: "Soft reload renderer without full restart", icon: ICO.refresh, filled: true, run: () => location.reload() },
+            { group: "Quick Actions", id: "act:restart", title: "Restart Discord with Resource Limits", sub: "Full relaunch applying RAM/CPU/GPU switches", icon: ICO.refresh, filled: true, run: () => log("cmd:resources:restart") }
+        ];
+
+        for (const p of [...getCustomProfiles(), ...BUILTIN_PROFILES]) {
+            actions.push({
+                group: "Mod Profiles",
+                id: "prof:" + p.id,
+                title: "Switch Profile → " + p.name,
+                sub: p.desc,
+                icon: ICON_PROFILES,
+                filled: true,
+                pill: getActiveProfileId() === p.id ? "ACTIVE" : "",
+                pillOn: getActiveProfileId() === p.id,
+                run: () => applyModProfile(p)
+            });
+        }
+
+        for (const rec of listedPlugins().sort((a, b) => a.name.localeCompare(b.name))) {
+            const on = isEnabled(rec);
+            actions.push({
+                group: "Plugins",
+                id: "mod:" + rec.id,
+                rec,
+                title: rec.name,
+                sub: shortDescForPlugin(rec),
+                icon: iconForPlugin(rec),
+                filled: false,
+                pill: on ? "ON" : "OFF",
+                pillOn: on,
+                run: shift => {
+                    if (shift && typeof rec.def.options === "function") {
+                        activePluginId = rec.id;
+                        openPanel(0, "plugins");
+                        return;
+                    }
+                    const next = !isEnabled(rec);
+                    setEnabled(rec, next);
+                    lastSig = sig();
+                    if (panel && panel.isConnected) syncVisibleTiles(panel);
+                    updateSidebarCounts();
+                    toast(rec.name + ": " + (next ? "ON" : "OFF"), next ? "#4ade80" : "#a1a1aa", 1800);
+                }
+            });
+        }
+
+        const inp = h("input", { class: "sc-cmdk-in", type: "text", placeholder: "Search plugins, profiles, or actions…", spellcheck: "false" });
+        const listEl = h("div", { class: "sc-cmdk-list" });
+        let filtered = [];
+        let selIdx = 0;
+
+        const render = () => {
+            const q = inp.value.trim().toLowerCase();
+            filtered = q
+                ? actions.filter(a => (a.title + " " + a.sub + " " + a.group).toLowerCase().includes(q)).slice(0, 32)
+                : [
+                    ...actions.filter(a => a.group === "Pages").slice(0, 5),
+                    ...actions.filter(a => a.group === "Quick Actions").slice(0, 5),
+                    ...actions.filter(a => a.group === "Mod Profiles").slice(0, 4),
+                    ...actions.filter(a => a.group === "Plugins" && getFavoritesSet().has(a.rec.id)).slice(0, 6)
+                ];
+            if (selIdx >= filtered.length) selIdx = 0;
+            listEl.textContent = "";
+            if (!filtered.length) {
+                listEl.append(h("div", { style: "padding:28px 14px;text-align:center;color:#71717a;font-size:12.5px" }, "No matches for \u201c" + inp.value.trim() + "\u201d"));
+                return;
+            }
+            const frag = document.createDocumentFragment();
+            let lastGrp = "";
+            filtered.forEach((item, idx) => {
+                if (item.group !== lastGrp) {
+                    lastGrp = item.group;
+                    frag.append(h("div", { class: "sc-cmdk-sec" }, lastGrp));
+                }
+                const icoBox = h("div", { class: "sc-cmdk-ico" + (item.filled ? " filled" : "") }, svgIcon(item.icon));
+                const rowBtn = h("button", { type: "button", class: "sc-cmdk-item" + (idx === selIdx ? " sel" : "") },
+                    icoBox,
+                    h("div", { class: "sc-cmdk-meta" }, h("b", null, item.title), h("small", null, item.sub)),
+                    item.pill ? h("span", { class: "sc-cmdk-pill" + (item.pillOn ? " on" : "") }, item.pill) : null);
+                rowBtn.addEventListener("mouseenter", () => {
+                    selIdx = idx;
+                    for (const el of listEl.querySelectorAll(".sc-cmdk-item.sel")) el.classList.remove("sel");
+                    rowBtn.classList.add("sel");
+                });
+                rowBtn.addEventListener("click", e => {
+                    e.stopPropagation();
+                    closeCommandPalette();
+                    item.run(e.shiftKey);
+                });
+                frag.append(rowBtn);
+            });
+            listEl.append(frag);
+        };
+
+        const box = h("div", { class: "sc-cmdk", role: "dialog", "aria-label": "Skycord Command Palette" },
+            h("div", { class: "sc-cmdk-head" }, svgIcon(ICO.search), inp, h("span", { class: "sc-cmdk-kbd" }, "ESC")),
+            listEl,
+            h("div", { class: "sc-cmdk-foot" },
+                h("span", null, "↑↓ Navigate · Enter Toggle/Open · Shift+Enter Plugin Settings"),
+                h("span", null, "Alt+K anywhere")));
+        const bg = h("div", { class: "sc-cmdk-backdrop" }, box);
+        bg.addEventListener("mousedown", e => { if (e.target === bg) closeCommandPalette(); });
+        inp.addEventListener("input", () => { selIdx = 0; render(); });
+        inp.addEventListener("keydown", e => {
+            e.stopPropagation();
+            if (e.key === "Escape") { e.preventDefault(); closeCommandPalette(); return; }
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                if (!filtered.length) return;
+                e.preventDefault();
+                selIdx = e.key === "ArrowDown" ? (selIdx + 1) % filtered.length : (selIdx - 1 + filtered.length) % filtered.length;
+                const rows = [...listEl.querySelectorAll(".sc-cmdk-item")];
+                rows.forEach((r, i) => r.classList.toggle("sel", i === selIdx));
+                if (rows[selIdx]) rows[selIdx].scrollIntoView({ block: "nearest" });
+                return;
+            }
+            if (e.key === "Enter" && filtered[selIdx]) {
+                e.preventDefault();
+                const hit = filtered[selIdx];
+                closeCommandPalette();
+                hit.run(e.shiftKey);
+            }
+        });
+        cmdkEl = bg;
+        document.body.append(bg);
+        render();
+        inp.focus();
+    }
+
+    // ---------- Unforgettable Cinematic Startup Launch Island ----------
+    function showLaunchIsland(pluginCount) {
+        if (!document.body) return;
+        ensureStyle();
+        for (const old of document.querySelectorAll(".sc-island")) old.remove();
+        const activeProf = [...getCustomProfiles(), ...BUILTIN_PROFILES].find(p => p.id === getActiveProfileId());
+        const durMs = 4600;
+        const bar = h("div", { class: "sc-island-bar" }, h("i", { style: "--sc-dur:" + (durMs / 1000) + "s" }));
+        const openBtn = h("button", { type: "button", class: "sc-island-btn" }, "Open");
+        const island = h("div", { class: "sc-island", role: "status" },
+            h("div", { class: "sc-island-ico" }, svgIcon(ICON_CLOUD)),
+            h("div", { class: "sc-island-txt" },
+                h("b", null, "SKYCORD", h("em", null, pluginCount + " MODS")),
+                h("small", null, (activeProf ? activeProf.name + " · " : "") + "Alt+K Command Palette · Cloud icon to open")),
+            openBtn,
+            bar);
+        let hovered = false, closed = false, timer = 0;
+        const dismiss = () => {
+            if (closed) return;
+            closed = true;
+            clearTimeout(timer);
+            island.classList.add("out");
+            setTimeout(() => island.remove(), 230);
+        };
+        const arm = ms => { clearTimeout(timer); timer = setTimeout(() => { if (!hovered) dismiss(); }, ms); };
+        island.addEventListener("mouseenter", () => { hovered = true; clearTimeout(timer); });
+        island.addEventListener("mouseleave", () => { hovered = false; arm(1600); });
+        island.addEventListener("click", () => { dismiss(); openPanel(0, "plugins"); });
+        openBtn.addEventListener("click", e => { e.stopPropagation(); dismiss(); openPanel(0, "plugins"); });
+        document.body.append(island);
+        arm(durMs);
+    }
+
+    // ---------- Interactive First-Launch Setup Wizard ----------
+    function openOnboarding(force) {
+        if (!force && (SAFE_MODE || config.flags.onboarded)) return;
+        if (!document.body) return;
+        ensureStyle();
+        for (const old of document.querySelectorAll(".sc-onboard-bg")) old.remove();
+
+        let pickPerf = LOW_SPEC_HW ? "potato" : (HW.totalRamGb >= 16 ? "performance" : "balanced");
+        let pickBundle = LOW_SPEC_HW ? "builtin-gaming" : "builtin-daily";
+
+        const perfGrid = h("div", { class: "sc-onboard-grid" });
+        const perfChoices = [
+            ["potato", "Potato / Low-Spec", "1 GB RAM · Lite UI · Zero lag"],
+            ["gaming", "Gaming", "2 GB RAM · Keeps game FPS high"],
+            ["balanced", "Balanced", "Default Discord resource limits"],
+            ["max", "Max Power", "Up to 8 GB RAM · High CPU priority"]
+        ];
+        const renderPerf = () => {
+            perfGrid.textContent = "";
+            for (const [id, name, desc] of perfChoices) {
+                const b = h("button", { type: "button", class: "sc-onboard-opt" + (pickPerf === id ? " on" : "") }, h("b", null, name), h("small", null, desc));
+                b.addEventListener("click", () => { pickPerf = id; renderPerf(); });
+                perfGrid.append(b);
+            }
+        };
+
+        const bundleGrid = h("div", { class: "sc-onboard-grid" });
+        const renderBundles = () => {
+            bundleGrid.textContent = "";
+            for (const p of BUILTIN_PROFILES) {
+                const b = h("button", { type: "button", class: "sc-onboard-opt" + (pickBundle === p.id ? " on" : "") },
+                    h("b", null, p.name), h("small", null, p.tags.join(" · ")));
+                b.addEventListener("click", () => { pickBundle = p.id; renderBundles(); });
+                bundleGrid.append(b);
+            }
+        };
+
+        renderPerf();
+        renderBundles();
+
+        const bg = h("div", { class: "sc-onboard-bg" });
+        const closeWizard = markDone => {
+            if (markDone) { config.flags.onboarded = true; save(); }
+            bg.remove();
+        };
+        const launchBtn = btn("Apply & Launch Skycord", ICO.sparkles, () => {
+            config.flags.onboarded = true;
+            const prof = BUILTIN_PROFILES.find(x => x.id === pickBundle);
+            const pr = PERF_PRESETS.find(x => x.id === pickPerf);
+            if (prof) applyModProfile(Object.assign({}, prof, { perfPreset: null }));
+            if (pr) {
+                if (pr.lite) applyLiteMode(pr.lite);
+                saveResourcesNow(pr.make(), true);
+            }
+            save();
+            bg.remove();
+            openPanel(0, "plugins");
+            toast("Welcome to Skycord! Press Alt+K anytime for Command Palette.", "#4ade80", 4000);
+        });
+        const skipBtn = btn("Keep my current setup", ICO.close, () => closeWizard(true), true);
+
+        const card = h("div", { class: "sc-onboard", role: "dialog", "aria-modal": "true" },
+            h("div", { class: "sc-onboard-hero" },
+                h("div", { class: "sc-onboard-logo" }, svgIcon(ICON_CLOUD)),
+                h("div", null,
+                    h("h2", null, "Welcome to Skycord"),
+                    h("p", null, "Detected " + HW.cpuThreads + " CPU threads & " + HW.totalRamGb + " GB RAM — tune Discord to your exact setup in 5 seconds."))),
+            h("div", { class: "sc-onboard-sec" }, "1 · Hardware & Resource Tier"),
+            perfGrid,
+            h("div", { class: "sc-onboard-sec" }, "2 · Starter Modpack Profile"),
+            bundleGrid,
+            h("div", { class: "sc-onboard-keys" },
+                h("span", null, h("kbd", { class: "sc-cmdk-kbd" }, "Alt+K"), "Command Palette anywhere"),
+                h("span", null, h("kbd", { class: "sc-cmdk-kbd" }, "Alt+Shift+Z"), "Zen Focus Mode"),
+                h("span", null, h("kbd", { class: "sc-cmdk-kbd" }, "Ctrl+Shift+D"), "Bookmarks Vault")),
+            h("div", { class: "sc-onboard-foot" }, skipBtn, launchBtn));
+        bg.append(card);
+        bg.addEventListener("mousedown", e => { if (e.target === bg) closeWizard(true); });
+        document.body.append(bg);
+    }
+
     function buildViewEl() {
         return panelView === "credits" ? buildCredits() : panelView === "logs" ? buildLogs() : panelView === "themes" ? buildThemes()
-            : panelView === "profile" ? buildCustomProfile() : panelView === "performance" ? buildPerformance()
-            : panelView === "status" ? buildStatus() : buildPanel();
+            : panelView === "profile" ? buildCustomProfile() : panelView === "profiles" ? buildProfiles()
+            : panelView === "performance" ? buildPerformance() : panelView === "status" ? buildStatus() : buildPanel();
     }
 
     // Warm shell & Plugins grid cache: makes reopening Skycord and switching back to Plugins instant (<1ms)
@@ -4847,14 +5422,20 @@
 
     function syncVisibleTiles(root) {
         if (!root) return;
+        const favSet = getFavoritesSet();
         for (const tile of root.querySelectorAll(".sc-tile[data-pid]")) {
-            const rec = plugins.get(tile.getAttribute("data-pid"));
+            const pid = tile.getAttribute("data-pid");
+            const rec = plugins.get(pid);
             if (!rec) continue;
             const on = isEnabled(rec);
+            const fav = favSet.has(pid);
             tile.classList.toggle("on", on);
             tile.classList.toggle("ok", rec.status === "ok");
             tile.classList.toggle("wait", rec.status === "waiting");
             tile.classList.toggle("bad", on && rec.status !== "ok" && rec.status !== "waiting");
+            tile.setAttribute("data-fav", fav ? "1" : "0");
+            const star = tile.querySelector(".sc-tile-star");
+            if (star) star.classList.toggle("on", fav);
             const dot = tile.querySelector(".sc-tile-dot");
             if (dot) dot.title = on ? (rec.status === "ok" ? "Running" : rec.status) : "Disabled";
         }
@@ -5138,6 +5719,7 @@
         };
         ul.append(
             mk("plugins", "Plugins", ICON_PLUGINS),
+            mk("profiles", "Profiles", ICON_PROFILES),
             mk("profile", "Custom Profile", ICON_PROFILE),
             mk("themes", "Themes", ICON_THEMES),
             mk("performance", "Performance", ICON_PERF),
@@ -5253,13 +5835,14 @@
         const parent = found.anchor.parentElement;
         const ref = found.anchor.nextSibling;
         ourTabs.plugins = makeTab(found.template, "plugins", "Plugins", ICON_PLUGINS);
+        ourTabs.profiles = makeTab(found.template, "profiles", "Profiles", ICON_PROFILES);
         ourTabs.profile = makeTab(found.template, "profile", "Custom Profile", ICON_PROFILE);
         ourTabs.themes = makeTab(found.template, "themes", "Themes", ICON_THEMES);
         ourTabs.performance = makeTab(found.template, "performance", "Performance", ICON_PERF);
         ourTabs.logs = makeTab(found.template, "logs", "Logs", ICON_LOGS);
         ourTabs.credits = makeTab(found.template, "credits", "Credits", ICON_CREDITS);
-        for (const v of ["plugins", "profile", "themes", "performance", "logs", "credits"]) tabOrigClass[v] = ourTabs[v].className;
-        for (const el of [makeSeparator(found.container), makeHeader(found.container, "Skycord"), ourTabs.plugins, ourTabs.profile, ourTabs.themes, ourTabs.performance, ourTabs.logs, ourTabs.credits]) {
+        for (const v of ["plugins", "profiles", "profile", "themes", "performance", "logs", "credits"]) tabOrigClass[v] = ourTabs[v].className;
+        for (const el of [makeSeparator(found.container), makeHeader(found.container, "Skycord"), ourTabs.plugins, ourTabs.profiles, ourTabs.profile, ourTabs.themes, ourTabs.performance, ourTabs.logs, ourTabs.credits]) {
             parent.insertBefore(el, ref);
         }
         if (!tabLogged) { tabLogged = true; log("settings section added (found via " + found.mode + ")"); }
@@ -5336,6 +5919,14 @@
         if (t.closest('[role="tab"]') || (panelLeft > 0 && sidebarEl && sidebarEl.contains(t)) || (panelLeft === 0 && t.closest('[aria-label*="Settings" i], [aria-label*="Ustawienia" i]'))) closePanel();
     }, true);
     document.addEventListener("keydown", e => {
+        // Global Spotlight Command Palette hotkey anywhere in Discord: Alt+K or Ctrl+Shift+P
+        if (!e.repeat && ((e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === "k")
+            || ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "p"))) {
+            e.preventDefault(); e.stopPropagation();
+            openCommandPalette();
+            return;
+        }
+        if (cmdkEl) return;
         if (!panel) return;
         if (e.key === "Escape") {
             if (activeDropdown) {
@@ -5360,7 +5951,12 @@
             }
             e.stopPropagation(); e.preventDefault(); closePanel(); return;
         }
-        if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "f" || e.key.toLowerCase() === "k")) {
+        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "k") {
+            e.preventDefault(); e.stopPropagation();
+            openCommandPalette();
+            return;
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
             if (panelView !== "plugins" || activePluginId) {
                 e.preventDefault(); e.stopPropagation();
                 activePluginId = null;
@@ -5383,8 +5979,11 @@
         status: () => Object.fromEntries([...plugins.values()].map(p => [p.id, p.status])),
         enable(id, value = true) { const p = plugins.get(id); if (p) { setEnabled(p, value); refreshPanel(); } return !!p; },
         open: () => openPanel(0, "plugins"),
+        openProfiles: () => openPanel(0, "profiles"),
         openProfile: () => openPanel(0, "profile"),
         openPerformance: () => openPanel(0, "performance"),
+        openCommandPalette: () => openCommandPalette(),
+        openOnboarding: () => openOnboarding(true),
         openLogs: (view = "logs") => openPanel(0, view),
         openThemes: () => openPanel(0, "themes"),
         isCancelled: id => cancelledNonces.has(String(id)),
@@ -5413,7 +6012,8 @@
                 if (SAFE_MODE) toast(SAFE_MODE === "crash" ? "Skycord safe mode: Discord didn't start properly 3 times, so plugins and themes are off. Click the plug-in icon > Status"
                     : "Skycord safe mode: plugins and themes are off. Click the plug-in icon > Status", "#e8c478", 9000);
                 else {
-                    toast("Skycord loaded: " + plugins.size + " plugins. Open via plug-in icon or Settings > Skycord");
+                    showLaunchIsland(listedPlugins().length);
+                    if (!config.flags.onboarded) setTimeout(() => openOnboarding(false), 1800);
                     // the start counts as good once the plugins ran for 20 s without freezing Discord
                     setTimeout(() => log("cmd:boot-ok"), 20000);
                 }
