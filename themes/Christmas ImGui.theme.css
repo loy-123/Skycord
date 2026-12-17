@@ -9,7 +9,7 @@
    text #f1f6ff / #b6c5d9 / #687a92, cranberry #e86472, pine #67d691, fairy gold #f4ca6c, frost #9bd0ff.
    The font "BC Mono" is JetBrains Mono, loaded by Skycord itself (no download). */
 
-html:not(.platform-overlay):not(:has(#overlay-mount)), html:not(.platform-overlay):not(:has(#overlay-mount)) .theme-dark, html:not(.platform-overlay):not(:has(#overlay-mount)) .theme-darker, html:not(.platform-overlay):not(:has(#overlay-mount)) .theme-midnight, html:not(.platform-overlay):not(:has(#overlay-mount)) .visual-refresh, html:not(.platform-overlay):not(:has(#overlay-mount)).visual-refresh, html:not(.platform-overlay):not(:has(#overlay-mount)).theme-dark {
+html:not(.platform-overlay), html:not(.platform-overlay) .theme-dark, html:not(.platform-overlay) .theme-darker, html:not(.platform-overlay) .theme-midnight, html:not(.platform-overlay) .visual-refresh, html:not(.platform-overlay).visual-refresh, html:not(.platform-overlay).theme-dark {
   /* classic variable names */
   --background-primary: #0b1018 !important;
   --background-secondary: #080c12 !important;
@@ -136,40 +136,40 @@ li[id^="chat-messages-"] [class*="mentioned"] {
 ::-webkit-scrollbar-thumb:hover { background-color: #3b4f6b !important; }
 
 /* global winter-night ImGui surfaces & crisp hairline borders (compositor-friendly, zero blur/shadow overhead, scoped out of in-game overlay) */
-html:not(.platform-overlay):not(:has(#overlay-mount)) #app-mount { background: #080c12 !important; }
+html:not(.platform-overlay) #app-mount { background: #080c12 !important; }
 
 /* titlebar / top chrome */
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="titleBar_"],
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="typeWindows_"] {
+html:not(.platform-overlay) [class*="titleBar_"],
+html:not(.platform-overlay) [class*="typeWindows_"] {
   background: #080c12 !important;
   border-bottom: 1px solid rgba(155, 208, 255, .09) !important;
 }
 
 /* guild rail */
-html:not(.platform-overlay):not(:has(#overlay-mount)) nav[class*="guilds_"] {
+html:not(.platform-overlay) nav[class*="guilds_"] {
   background: #0a0f18 !important;
   border-right: none !important;
   box-shadow: none !important;
 }
-html:not(.platform-overlay):not(:has(#overlay-mount)) nav[class*="guilds_"] [class*="pill_"] span {
+html:not(.platform-overlay) nav[class*="guilds_"] [class*="pill_"] span {
   background-color: #e86472 !important;
 }
 
 /* sidebar: channels, DM list, user panel */
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="sidebar_"],
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="privateChannels_"] {
+html:not(.platform-overlay) [class*="sidebar_"],
+html:not(.platform-overlay) [class*="privateChannels_"] {
   background: #0a0f18 !important;
   border-right: 1px solid rgba(155, 208, 255, .1) !important;
 }
-html:not(.platform-overlay):not(:has(#overlay-mount)) section[class*="panels_"] {
+html:not(.platform-overlay) section[class*="panels_"] {
   background: #0a0f18 !important;
   border: none !important;
   outline: none !important;
   box-shadow: none !important;
 }
-html:not(.platform-overlay):not(:has(#overlay-mount)) section[class*="panels_"] > [class*="container_"],
-html:not(.platform-overlay):not(:has(#overlay-mount)) section[class*="panels_"] > [class*="wrapper_"],
-html:not(.platform-overlay):not(:has(#overlay-mount)) section[class*="panels_"] [class*="avatarWrapper_"] {
+html:not(.platform-overlay) section[class*="panels_"] > [class*="container_"],
+html:not(.platform-overlay) section[class*="panels_"] > [class*="wrapper_"],
+html:not(.platform-overlay) section[class*="panels_"] [class*="avatarWrapper_"] {
   background: transparent !important;
   border: none !important;
   outline: none !important;
@@ -177,69 +177,69 @@ html:not(.platform-overlay):not(:has(#overlay-mount)) section[class*="panels_"] 
 }
 
 /* headers & chat top bar */
-html:not(.platform-overlay):not(:has(#overlay-mount)) section[class*="title_"],
-html:not(.platform-overlay):not(:has(#overlay-mount)) header[class*="header_"],
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="searchBar_"] {
+html:not(.platform-overlay) section[class*="title_"],
+html:not(.platform-overlay) header[class*="header_"],
+html:not(.platform-overlay) [class*="searchBar_"] {
   background: #0b1018 !important;
   border-bottom: 1px solid rgba(155, 208, 255, .1) !important;
 }
 
 /* chat area, message hover, composer & member list */
-html:not(.platform-overlay):not(:has(#overlay-mount)) main[class*="chatContent_"],
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="chat_"] {
+html:not(.platform-overlay) main[class*="chatContent_"],
+html:not(.platform-overlay) [class*="chat_"] {
   background: #080c12 !important;
 }
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="membersWrap_"],
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="members_"] {
+html:not(.platform-overlay) [class*="membersWrap_"],
+html:not(.platform-overlay) [class*="members_"] {
   background: #0a0f17 !important;
   border-left: 1px solid rgba(155, 208, 255, .09) !important;
 }
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="channelTextArea"] > [class*="scrollableContainer"]:focus-within {
+html:not(.platform-overlay) [class*="channelTextArea"] > [class*="scrollableContainer"]:focus-within {
   border-color: rgba(232, 100, 114, .55) !important;
 }
 
 /* active channels / DMs */
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="interactiveSelected_"],
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="modeSelected_"] [class*="link_"],
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="selected_"][class*="container_"] {
+html:not(.platform-overlay) [class*="interactiveSelected_"],
+html:not(.platform-overlay) [class*="modeSelected_"] [class*="link_"],
+html:not(.platform-overlay) [class*="selected_"][class*="container_"] {
   background: rgba(232, 100, 114, .14) !important;
   border-left: 2px solid #e86472;
 }
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="modeUnreadImportant_"] [class*="name_"] {
+html:not(.platform-overlay) [class*="modeUnreadImportant_"] [class*="name_"] {
   color: #edf3fb !important;
 }
 
 /* popouts, context menus, tooltips, modals & settings panes */
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="menu_"],
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="popout_"],
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="userPopoutOuter_"],
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="userProfileOuter_"],
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="tooltip_"],
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="root_"][class*="modal_"],
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="contentRegion_"] {
+html:not(.platform-overlay) [class*="menu_"],
+html:not(.platform-overlay) [class*="popout_"],
+html:not(.platform-overlay) [class*="userPopoutOuter_"],
+html:not(.platform-overlay) [class*="userProfileOuter_"],
+html:not(.platform-overlay) [class*="tooltip_"],
+html:not(.platform-overlay) [class*="root_"][class*="modal_"],
+html:not(.platform-overlay) [class*="contentRegion_"] {
   background-color: #0b1018 !important;
   border: 1px solid rgba(155, 208, 255, .14) !important;
 }
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="sidebarRegion_"] {
+html:not(.platform-overlay) [class*="sidebarRegion_"] {
   background: #090e16 !important;
   border-right: 1px solid rgba(155, 208, 255, .1) !important;
 }
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="item_"][class*="focused_"],
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="menu_"] [class*="item_"]:hover {
+html:not(.platform-overlay) [class*="item_"][class*="focused_"],
+html:not(.platform-overlay) [class*="menu_"] [class*="item_"]:hover {
   background: rgba(232, 100, 114, .16) !important;
   color: #f3f7ff !important;
 }
 
 /* active voice / speaking / badges & Skycord Spotify widget */
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="avatarSpeaking_"],
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="speaking_"] {
+html:not(.platform-overlay) [class*="avatarSpeaking_"],
+html:not(.platform-overlay) [class*="speaking_"] {
   box-shadow: inset 0 0 0 2px #67d691 !important;
 }
-html:not(.platform-overlay):not(:has(#overlay-mount)) [class*="numberBadge_"] {
+html:not(.platform-overlay) [class*="numberBadge_"] {
   background: #e86472 !important;
   color: #16090b !important;
 }
-html:not(.platform-overlay):not(:has(#overlay-mount)) .bsp-card {
+html:not(.platform-overlay) .bsp-card {
   background: rgba(16, 23, 34, .58) !important;
   border: none !important;
   box-shadow: none !important;

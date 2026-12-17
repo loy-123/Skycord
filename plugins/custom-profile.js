@@ -2209,11 +2209,15 @@ window.Skycord.definePlugin({
             }
         };
 
+        let edMountTimer = 0;
         const ensureProfileSettingsEditor = () => {
             const target = document.querySelector('[class*="profileCustomization_"], [class*="userProfileSettings_"], [class*="customizationSection_"]');
-            const host = (target && target.parentElement) || document.querySelector('[class*="accountProfileCard_"]')?.parentElement;
-            if (!host || host.querySelector(".bcp-ed-card")) return;
-            host.append(bcpCreateEditor());
+            const host = target && target.parentElement;
+            if (!host || host.querySelector(".bcp-ed-card") || edMountTimer) return;
+            edMountTimer = setTimeout(() => {
+                edMountTimer = 0;
+                if (host.isConnected && !host.querySelector(".bcp-ed-card")) host.append(bcpCreateEditor());
+            }, 140);
         };
 
         // ---------- DOM scanner ----------
@@ -2300,7 +2304,7 @@ window.Skycord.definePlugin({
                 }
             }
 
-            if (document.querySelector('[class*="standardSidebarView_"], [class*="profileCustomization_"]')) {
+            if (document.querySelector('[class*="profileCustomization_"], [class*="userProfileSettings_"], [class*="customizationSection_"]')) {
                 ensureProfileSettingsEditor();
             }
             if ((location.pathname === "/channels/@me" || location.pathname === "/channels/@me/") && !document.getElementById("bcp-af-card")) {
@@ -2330,6 +2334,7 @@ window.Skycord.definePlugin({
         }
 
         api.cleanup(() => {
+            if (edMountTimer) { clearTimeout(edMountTimer); edMountTimer = 0; }
             refreshCustomProfile = null;
             bcpCreateEditor = null;
             applyAllDecorations(true);

@@ -924,6 +924,7 @@
         if (!n) return;
         const lite = isLiteMode();
         const panelCovering = !!(panel && panel.isConnected);
+        const settingsOpen = !panelCovering && !!document.querySelector('[class*="navScroller"], [class*="standardSidebarView"]');
         const budgetMs = lite ? 2.8 : 3.6;
         const minFloor = lite ? 800 : 380;
         const start = performance.now();
@@ -939,10 +940,10 @@
                 minWait = Math.min(minWait, lite ? 60 : 40);
                 break;
             }
-            // While Skycord's own panel is open over Discord, heavily throttle background Discord watchers
-            // so panel scrolling, search & hover stay locked at 60fps even on slow CPUs.
+            // While Skycord's own panel or Discord Settings is open, throttle background chat watchers
+            // so scrolling and transitions stay locked at 60+ FPS.
             let effThrottle = Math.max(minFloor, w.throttle || 0);
-            if (panelCovering && w.owner !== "core-ui") effThrottle = Math.max(effThrottle, 2200);
+            if ((panelCovering || settingsOpen) && w.owner !== "core-ui") effThrottle = Math.max(effThrottle, panelCovering ? 2200 : 1800);
             if (effThrottle && now - w.last < effThrottle) {
                 const rem = effThrottle - (now - w.last);
                 if (rem < minWait) minWait = rem;
@@ -1935,6 +1936,56 @@
     .sc-onboard-keys{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;padding:10px 12px;border-radius:11px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.075);font-size:11.5px;color:#a1a1aa}
     .sc-onboard-keys span{display:inline-flex;align-items:center;gap:6px}
     .sc-onboard-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:20px;padding-top:14px;border-top:1px solid rgba(255,255,255,.08)}
+    .sc-onboard-btn{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 16px;
+        border-radius:10px;cursor:pointer;user-select:none;font:700 12.5px var(--ig-font,"gg sans","Inter",system-ui,sans-serif);
+        background:#ffffff;color:#09090b;box-shadow:0 4px 16px rgba(255,255,255,.14);
+        transition:background-color .16s cubic-bezier(.22,1,.36,1),transform .14s cubic-bezier(.22,1,.36,1),border-color .16s}
+    .sc-onboard-btn:hover{background:#e4e4e7;transform:translate3d(0,-1px,0)}
+    .sc-onboard-btn:active{transform:scale(.97)}
+    .sc-onboard-btn svg{width:14px!important;height:14px!important;fill:currentColor;flex:none}
+    .sc-onboard-btn.sec{background:rgba(255,255,255,.055);color:#e4e4e7;border:1px solid rgba(255,255,255,.12);box-shadow:none}
+    .sc-onboard-btn.sec:hover{background:rgba(255,255,255,.11);border-color:rgba(255,255,255,.24);color:#ffffff;transform:none}
+
+    /* Cinematic Full-Screen Skycord Startup Intro Animation (100% GPU transform/opacity) */
+    #sc-intro{position:fixed;inset:0;z-index:2147483640;display:flex;flex-direction:column;align-items:center;justify-content:center;
+        background:#060609;color:#ffffff;overflow:hidden;user-select:none;cursor:pointer;
+        font-family:var(--ig-font,"gg sans","Inter","Segoe UI",system-ui,sans-serif);
+        animation:sc-intro-bg-in .22s cubic-bezier(.22,1,.36,1) both}
+    #sc-intro.out{animation:sc-intro-out .42s cubic-bezier(.22,1,.36,1) forwards;pointer-events:none}
+    @keyframes sc-intro-bg-in{from{opacity:0}to{opacity:1}}
+    @keyframes sc-intro-out{to{opacity:0;transform:scale(1.035)}}
+    #sc-intro .sc-intro-glow{position:absolute;width:460px;height:460px;border-radius:50%;pointer-events:none;
+        background:radial-gradient(circle,rgba(255,255,255,.14) 0%,rgba(255,255,255,.04) 36%,transparent 70%);
+        animation:sc-intro-glow 1.8s cubic-bezier(.22,1,.36,1) both}
+    @keyframes sc-intro-glow{0%{opacity:0;transform:scale(.5)}45%{opacity:1;transform:scale(1.08)}100%{opacity:.78;transform:scale(1)}}
+    #sc-intro .sc-intro-mark{position:relative;display:flex;align-items:center;justify-content:center;width:84px;height:84px;margin-bottom:24px}
+    #sc-intro .sc-intro-ring,#sc-intro .sc-intro-ring2{position:absolute;inset:-6px;border-radius:26px;border:1px solid rgba(255,255,255,.35);pointer-events:none;
+        animation:sc-intro-ring 1.35s cubic-bezier(.16,1,.3,1) .12s both}
+    #sc-intro .sc-intro-ring2{border-color:rgba(255,255,255,.18);animation-delay:.32s}
+    @keyframes sc-intro-ring{0%{opacity:0;transform:scale(.72)}30%{opacity:.9}100%{opacity:0;transform:scale(1.72)}}
+    #sc-intro .sc-intro-emblem{position:relative;z-index:2;width:78px;height:78px;border-radius:22px;display:flex;align-items:center;justify-content:center;
+        background:#ffffff;color:#060609;box-shadow:0 0 46px rgba(255,255,255,.26),0 18px 50px rgba(0,0,0,.75);
+        animation:sc-intro-emblem .62s cubic-bezier(.16,1,.3,1) .06s both}
+    #sc-intro .sc-intro-emblem svg{width:44px;height:44px;fill:currentColor}
+    @keyframes sc-intro-emblem{0%{opacity:0;transform:translate3d(0,18px,0) scale(.7)}100%{opacity:1;transform:translate3d(0,0,0) scale(1)}}
+    #sc-intro .sc-intro-title{position:relative;z-index:2;margin:0;font:800 32px/1 var(--ig-font,"gg sans","Inter",system-ui,sans-serif);
+        letter-spacing:.3em;text-indent:.3em;text-transform:uppercase;
+        background:linear-gradient(105deg,#a1a1aa 0%,#ffffff 42%,#ffffff 58%,#71717a 100%);background-size:220% 100%;
+        -webkit-background-clip:text;background-clip:text;color:transparent;
+        animation:sc-intro-word .72s cubic-bezier(.16,1,.3,1) .24s both,sc-intro-sheen 1.4s ease-in-out .35s both}
+    @keyframes sc-intro-word{0%{opacity:0;transform:translate3d(0,14px,0) scale(.96)}100%{opacity:1;transform:none}}
+    @keyframes sc-intro-sheen{0%{background-position:100% 0}100%{background-position:0% 0}}
+    #sc-intro .sc-intro-sub{position:relative;z-index:2;margin:10px 0 24px;font:600 11px var(--ig-mono,ui-monospace,Consolas,monospace);
+        letter-spacing:.18em;text-transform:uppercase;color:#71717a;
+        animation:sc-intro-sub .55s cubic-bezier(.22,1,.36,1) .44s both}
+    @keyframes sc-intro-sub{from{opacity:0;transform:translate3d(0,8px,0)}to{opacity:1;transform:none}}
+    #sc-intro .sc-intro-track{position:relative;z-index:2;width:210px;height:2px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden;
+        animation:sc-intro-sub .4s ease .42s both}
+    #sc-intro .sc-intro-fill{height:100%;width:100%;background:#ffffff;transform-origin:left center;
+        animation:sc-intro-bar 1.38s cubic-bezier(.22,1,.36,1) .36s both}
+    @keyframes sc-intro-bar{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+    #sc-intro .sc-intro-hint{position:absolute;bottom:26px;font:500 10.5px var(--ig-mono,monospace);letter-spacing:.1em;text-transform:uppercase;
+        color:rgba(255,255,255,.28);animation:sc-intro-sub .5s ease .65s both}
     #skycord-panel .st-list{display:flex;flex-direction:column;gap:4px;margin-top:8px}
     #skycord-panel .st-plug{display:flex;align-items:center;gap:8px;font-size:12px;min-width:0}
     #skycord-panel .st-plug span{flex:none;color:var(--ig-title);font-weight:600}
@@ -2511,9 +2562,9 @@
             raf = 0;
             if (stopped || paused || !canvas.isConnected) return;
             if (document.hidden || isLiteMode()) { last = now; return; }
-            if (pauseWhenPanel && panel && panel.isConnected) {
+            if (pauseWhenPanel && ((panel && panel.isConnected) || document.querySelector('[class*="navScroller"], [class*="standardSidebarView"]'))) {
                 last = now;
-                sleepTimer = setTimeout(() => { sleepTimer = 0; wake(); }, 600);
+                sleepTimer = setTimeout(() => { sleepTimer = 0; wake(); }, 650);
                 return;
             }
             const stepMs = focused ? (o.frameMs || 42) : Math.max(o.frameMs || 42, 110);
@@ -5148,6 +5199,7 @@
             { group: "Quick Actions", id: "act:lite", title: isLiteMode() ? "Switch Skycord UI to Standard Mode" : "Switch Skycord UI to Lite Mode (Low-Spec)", sub: "Toggle zero-lag UI mode live", icon: ICON_PERF, filled: true, run: () => { applyLiteMode(isLiteMode() ? "off" : "on"); toast("Skycord UI: " + (isLiteMode() ? "Lite Mode" : "Standard Mode"), "#4ade80", 2200); } },
             { group: "Quick Actions", id: "act:trim", title: "Clear Discord Cache", sub: "Free cached media & check live RAM usage", icon: ICO.refresh, filled: true, run: () => log("cmd:resources:trim") },
             { group: "Quick Actions", id: "act:xmas", title: isXmasOn() ? "Turn Off Christmas Effects" : "Turn On Christmas Effects", sub: "Toggle festive snow & lights", icon: ICO.sparkles, filled: true, run: () => { applyXmasMode(!isXmasOn()); toast("Christmas mode " + (isXmasOn() ? "ON" : "OFF"), "#ffffff", 2000); } },
+            { group: "Quick Actions", id: "act:intro", title: "Replay Skycord Startup Intro", sub: "Play the full-screen Skycord boot animation", icon: ICON_CLOUD, filled: true, run: () => playSkycordIntro(true) },
             { group: "Quick Actions", id: "act:wizard", title: "Run Skycord Quick Setup Wizard", sub: "Pick hardware profile & starter mod bundle", icon: ICON_CLOUD, filled: true, run: () => openOnboarding(true) },
             { group: "Quick Actions", id: "act:rescan", title: "Rescan Plugins Folder", sub: "Reload new or edited plugin files", icon: ICO.refresh, filled: true, run: () => { log("cmd:rescan"); toast("Rescanning plugins…", "#ffffff", 1800); } },
             { group: "Quick Actions", id: "act:reload", title: "Reload Discord UI (Ctrl+R)", sub: "Soft reload renderer without full restart", icon: ICO.refresh, filled: true, run: () => location.reload() },
@@ -5311,6 +5363,48 @@
         arm(durMs);
     }
 
+    // ---------- Cinematic Full-Screen Skycord Startup Intro Animation ----------
+    let introPlayed = false;
+    function playSkycordIntro(force) {
+        if (!force && (introPlayed || SAFE_MODE || (typeof isOverlayRuntime === "function" && isOverlayRuntime()))) return;
+        if (!document.body && !document.documentElement) return;
+        introPlayed = true;
+        ensureStyle();
+        for (const old of document.querySelectorAll("#sc-intro")) old.remove();
+
+        const hwLine = HW.cpuThreads + "T · " + HW.totalRamGb + " GB RAM · MONOCHROME ENGINE";
+        const splash = h("div", { id: "sc-intro", role: "presentation" },
+            h("div", { class: "sc-intro-glow" }),
+            h("div", { class: "sc-intro-mark" },
+                h("div", { class: "sc-intro-ring" }),
+                h("div", { class: "sc-intro-ring2" }),
+                h("div", { class: "sc-intro-emblem" }, svgIcon(ICON_CLOUD))),
+            h("h1", { class: "sc-intro-title" }, "SKYCORD"),
+            h("div", { class: "sc-intro-sub" }, hwLine),
+            h("div", { class: "sc-intro-track" }, h("div", { class: "sc-intro-fill" })),
+            h("div", { class: "sc-intro-hint" }, "Click or press Esc to skip"));
+
+        let done = false, t1 = 0, t2 = 0;
+        const finish = () => {
+            if (done) return;
+            done = true;
+            clearTimeout(t1);
+            document.removeEventListener("keydown", onKey, true);
+            splash.classList.add("out");
+            t2 = setTimeout(() => { splash.remove(); }, 430);
+        };
+        const onKey = e => {
+            if (e.key === "Escape" || e.key === " " || e.key === "Enter") {
+                e.preventDefault(); e.stopPropagation();
+                finish();
+            }
+        };
+        splash.addEventListener("click", finish);
+        document.addEventListener("keydown", onKey, true);
+        (document.body || document.documentElement).append(splash);
+        t1 = setTimeout(finish, 1850);
+    }
+
     // ---------- Interactive First-Launch Setup Wizard ----------
     function openOnboarding(force) {
         if (!force && (SAFE_MODE || config.flags.onboarded)) return;
@@ -5326,6 +5420,7 @@
             ["potato", "Potato / Low-Spec", "1 GB RAM · Lite UI · Zero lag"],
             ["gaming", "Gaming", "2 GB RAM · Keeps game FPS high"],
             ["balanced", "Balanced", "Default Discord resource limits"],
+            ["performance", "Performance", "4 GB RAM · Above Normal CPU · GPU Boost"],
             ["max", "Max Power", "Up to 8 GB RAM · High CPU priority"]
         ];
         const renderPerf = () => {
@@ -5352,11 +5447,21 @@
         renderBundles();
 
         const bg = h("div", { class: "sc-onboard-bg" });
+        const onWizKey = e => {
+            if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeWizard(true); }
+        };
         const closeWizard = markDone => {
+            document.removeEventListener("keydown", onWizKey, true);
             if (markDone) { config.flags.onboarded = true; save(); }
             bg.remove();
         };
-        const launchBtn = btn("Apply & Launch Skycord", ICO.sparkles, () => {
+        document.addEventListener("keydown", onWizKey, true);
+        const mkWizBtn = (label, iconPath, fn, sec) => {
+            const b = h("button", { type: "button", class: "sc-onboard-btn" + (sec ? " sec" : "") }, svgIcon(iconPath), h("span", null, label));
+            b.addEventListener("click", fn);
+            return b;
+        };
+        const launchBtn = mkWizBtn("Apply & Launch Skycord", ICO.sparkles, () => {
             config.flags.onboarded = true;
             const prof = BUILTIN_PROFILES.find(x => x.id === pickBundle);
             const pr = PERF_PRESETS.find(x => x.id === pickPerf);
@@ -5365,12 +5470,11 @@
                 if (pr.lite) applyLiteMode(pr.lite);
                 saveResourcesNow(pr.make(), true);
             }
-            save();
-            bg.remove();
+            closeWizard(true);
             openPanel(0, "plugins");
             toast("Welcome to Skycord! Press Alt+K anytime for Command Palette.", "#4ade80", 4000);
-        });
-        const skipBtn = btn("Keep my current setup", ICO.close, () => closeWizard(true), true);
+        }, false);
+        const skipBtn = mkWizBtn("Keep my current setup", ICO.close, () => closeWizard(true), true);
 
         const card = h("div", { class: "sc-onboard", role: "dialog", "aria-modal": "true" },
             h("div", { class: "sc-onboard-hero" },
@@ -5686,8 +5790,10 @@
         const itemsOf = sec => [...sec.querySelectorAll('li[class*="itemContainer"]')];
         const headerOf = sec => [...sec.children].find(c => c.tagName !== "UL");
         const listOf = sec => [...sec.children].find(c => c.tagName === "UL");
-        const textCount = el => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let n = 0; while (w.nextNode()) if (w.currentNode.nodeValue.trim()) n++; return n; };
-        const plain = li => { const l = li.querySelector('[role="link"]'); return !!l && !/destructive/i.test(l.className) && textCount(l) === 1; };
+        const plain = li => {
+            const l = li.querySelector('[role="link"]');
+            return !!l && !/destructive/i.test(l.className) && !l.querySelector('[class*="badge"], [class*="pill"]');
+        };
 
         const headed = sections.filter(sec => !sec.hasAttribute("data-skycord-sec") && headerOf(sec) && headerOf(sec).textContent.trim() && listOf(sec) && itemsOf(sec).length >= 2);
         const secTpl = headed.find(sec => /^(billing|rozliczenia)$/i.test(headerOf(sec).textContent.trim())) || headed[0];
@@ -5984,6 +6090,7 @@
         openPerformance: () => openPanel(0, "performance"),
         openCommandPalette: () => openCommandPalette(),
         openOnboarding: () => openOnboarding(true),
+        playIntro: () => playSkycordIntro(true),
         openLogs: (view = "logs") => openPanel(0, view),
         openThemes: () => openPanel(0, "themes"),
         isCancelled: id => cancelledNonces.has(String(id)),
@@ -6012,8 +6119,8 @@
                 if (SAFE_MODE) toast(SAFE_MODE === "crash" ? "Skycord safe mode: Discord didn't start properly 3 times, so plugins and themes are off. Click the plug-in icon > Status"
                     : "Skycord safe mode: plugins and themes are off. Click the plug-in icon > Status", "#e8c478", 9000);
                 else {
-                    showLaunchIsland(listedPlugins().length);
-                    if (!config.flags.onboarded) setTimeout(() => openOnboarding(false), 1800);
+                    setTimeout(() => showLaunchIsland(listedPlugins().length), introPlayed ? 1950 : 200);
+                    if (!config.flags.onboarded) setTimeout(() => openOnboarding(false), 2600);
                     // the start counts as good once the plugins ran for 20 s without freezing Discord
                     setTimeout(() => log("cmd:boot-ok"), 20000);
                 }
@@ -6026,6 +6133,7 @@
         }
     };
     window.skycord = window.Skycord;
+    try { playSkycordIntro(false); } catch { }
 
     // ---------- wait for Discord, then start plugins that need its modules (retrying until each one works) ----------
     let tries = 0;

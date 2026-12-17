@@ -9,7 +9,7 @@
    text #e8ecf2 / #aab1bd / #7c8390 / #646b78, accent rgb(157,191,234), pink rgb(242,169,188).
    The font "BC Mono" is JetBrains Mono, loaded by Skycord itself (no download). */
 
-html:not(.platform-overlay):not(:has(#overlay-mount)), html:not(.platform-overlay):not(:has(#overlay-mount)) .theme-dark, html:not(.platform-overlay):not(:has(#overlay-mount)) .theme-darker, html:not(.platform-overlay):not(:has(#overlay-mount)) .theme-midnight, html:not(.platform-overlay):not(:has(#overlay-mount)) .visual-refresh, html:not(.platform-overlay):not(:has(#overlay-mount)).visual-refresh, html:not(.platform-overlay):not(:has(#overlay-mount)).theme-dark {
+html:not(.platform-overlay), html:not(.platform-overlay) .theme-dark, html:not(.platform-overlay) .theme-darker, html:not(.platform-overlay) .theme-midnight, html:not(.platform-overlay) .visual-refresh, html:not(.platform-overlay).visual-refresh, html:not(.platform-overlay).theme-dark {
   /* classic variable names */
   --background-primary: #0f0f0f !important;
   --background-secondary: #0c0c0c !important;
