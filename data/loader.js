@@ -73,7 +73,7 @@ async function injectPlugins(wc) {
             catch (e) { log("cannot read " + f + ": " + e); return null; }
         }));
         const valid = entries.filter(Boolean);
-        const BATCH = 14;
+        const BATCH = 10;
         for (let i = 0; i < valid.length; i += BATCH) {
             if (wc.isDestroyed()) return;
             const chunk = valid.slice(i, i + BATCH);
@@ -92,6 +92,7 @@ async function injectPlugins(wc) {
                     }
                 }
             }
+            if (i + BATCH < valid.length) await new Promise(r => setTimeout(r, 16));
         }
         if (!wc.isDestroyed()) {
             await wc.executeJavaScript(`(window.Skycord||window.skycord)&&(window.Skycord||window.skycord).__finishScan(${JSON.stringify(files)},${JSON.stringify(pluginsDir)})`);

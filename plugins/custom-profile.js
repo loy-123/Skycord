@@ -2228,6 +2228,8 @@ window.Skycord.definePlugin({
         let hadChatNameEdits = false;
         const scan = () => {
             if (document.hidden) return;
+            const scPanel = document.getElementById("skycord-panel");
+            if (scPanel && scPanel.isConnected) return;
             const profiles = getAllProfiles();
             const replaceChat = api.settings.get("replaceChatNames", true) !== false;
             const profKeys = Object.keys(profiles);
@@ -2255,15 +2257,17 @@ window.Skycord.definePlugin({
                     }
                 }
 
-                // Fallback: also catch any visible standalone profile badge rows inside dialogs/popouts not matched by PROF_SEL
-                for (const row of document.querySelectorAll(ROW_SEL)) {
-                    if (!isValidBadgeRow(row) || innerProfs.some(pr => pr.contains(row))) continue;
-                    const uid = ownerId(row) || (() => {
-                        const box = row.closest('[role="dialog"], [class*="outer_"], [class*="layer_"]');
-                        return box ? profileOwnerId(box) : null;
-                    })();
-                    const p = uid && profiles[uid];
-                    appendCustomBadges(row, (p && Array.isArray(p.badges)) ? p.badges : []);
+                // Fallback: only scan standalone badge rows when a popout/dialog is actually open
+                if (innerProfs.length || document.querySelector('[role="dialog"], [class*="layerContainer_"] [class*="outer_"]')) {
+                    for (const row of document.querySelectorAll(ROW_SEL)) {
+                        if (!isValidBadgeRow(row) || innerProfs.some(pr => pr.contains(row))) continue;
+                        const uid = ownerId(row) || (() => {
+                            const box = row.closest('[role="dialog"], [class*="outer_"], [class*="layer_"]');
+                            return box ? profileOwnerId(box) : null;
+                        })();
+                        const p = uid && profiles[uid];
+                        appendCustomBadges(row, (p && Array.isArray(p.badges)) ? p.badges : []);
+                    }
                 }
 
                 const hasAnyCustomName = replaceChat && profKeys.some(k => {
@@ -2299,13 +2303,13 @@ window.Skycord.definePlugin({
             if (document.querySelector('[class*="standardSidebarView_"], [class*="profileCustomization_"]')) {
                 ensureProfileSettingsEditor();
             }
-            if (location.pathname === "/channels/@me" || location.pathname === "/channels/@me/") {
+            if ((location.pathname === "/channels/@me" || location.pathname === "/channels/@me/") && !document.getElementById("bcp-af-card")) {
                 ensureAddFriendByHandle();
             }
         };
 
         refreshCustomProfile = () => { invalidateProfileCache(); applyAllDecorations(); scan(); };
-        api.dom.observe(scan, { throttle: 750 });
+        api.dom.observe(scan, { throttle: 950 });
         api.on(window, "skycord-ranks", () => { invalidateProfileCache(); applyAllDecorations(); scan(); });
         applyAllDecorations();
         scan();

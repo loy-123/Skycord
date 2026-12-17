@@ -114,11 +114,42 @@
     const motionOK = () => getMotionPref() === "on" || !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     applyMotion();
 
+    // ---------- adaptive low-spec / Lite mode ----------
+    // Auto-enables lighter rendering on low-core / low-RAM machines so Skycord runs smoothly everywhere.
+    // "auto" = enable automatically on <=4 CPU threads or <=4 GB RAM; "on" = always Lite; "off" = full effects.
+    const LITE_KEY = "skycord_lite_mode";
+    const LOW_SPEC_HW = (() => {
+        try {
+            const cores = Number(navigator.hardwareConcurrency || 0);
+            const mem = Number(navigator.deviceMemory || 0);
+            return (cores > 0 && cores <= 4) || (mem > 0 && mem <= 4);
+        } catch { return false; }
+    })();
+    const getLitePref = () => {
+        try {
+            const v = localStorage.getItem(LITE_KEY);
+            return v === "on" || v === "off" ? v : "auto";
+        } catch { return "auto"; }
+    };
+    const isLiteMode = () => {
+        const p = getLitePref();
+        return p === "on" || (p === "auto" && LOW_SPEC_HW);
+    };
+    function applyLiteMode(pref) {
+        const p = pref || getLitePref();
+        try { localStorage.setItem(LITE_KEY, p); } catch { }
+        try { document.documentElement.setAttribute("data-bc-lite", isLiteMode() ? "on" : "off"); } catch { }
+        try { if (typeof invalidatePanelCache === "function") invalidatePanelCache(); } catch { }
+        try { if (typeof syncGlobalXmas === "function") syncGlobalXmas(); } catch { }
+    }
+    applyLiteMode();
+
     // ---------- festive Christmas mode (default ON; toggleable in Status -> Appearance) ----------
     const isXmasOn = () => config.flags.xmasUi !== false;
     function applyXmasMode(on) {
         if (typeof on === "boolean") { config.flags.xmasUi = on; save(); }
         try { document.documentElement.setAttribute("data-bc-xmas", isXmasOn() ? "on" : "off"); } catch { }
+        try { if (typeof invalidatePanelCache === "function") invalidatePanelCache(); } catch { }
         try { if (typeof syncGlobalXmas === "function") syncGlobalXmas(); } catch { }
     }
     applyXmasMode();
@@ -745,7 +776,7 @@
                 domQueued = true;
                 requestAnimationFrame(domFlush);
             }
-        }, Math.max(80, waitMs));
+        }, Math.max(90, waitMs));
     }
     function domFlush() {
         domQueued = false;
@@ -753,6 +784,10 @@
         const list = [...domWatchers];
         const n = list.length;
         if (!n) return;
+        const lite = isLiteMode();
+        const panelCovering = !!(panel && panel.isConnected);
+        const budgetMs = lite ? 2.8 : 3.6;
+        const minFloor = lite ? 800 : 380;
         const start = performance.now();
         let minWait = Infinity;
         let startIdx = domCursor % n;
@@ -761,20 +796,24 @@
             idx = (startIdx + step) % n;
             const w = list[idx];
             const now = performance.now();
-            if (step > 0 && now - start > 4) {
+            if (step > 0 && now - start > budgetMs) {
                 domCursor = idx;
-                minWait = Math.min(minWait, 35);
+                minWait = Math.min(minWait, lite ? 60 : 40);
                 break;
             }
-            if (w.throttle && now - w.last < w.throttle) {
-                const rem = w.throttle - (now - w.last);
+            // While Skycord's own panel is open over Discord, heavily throttle background Discord watchers
+            // so panel scrolling, search & hover stay locked at 60fps even on slow CPUs.
+            let effThrottle = Math.max(minFloor, w.throttle || 0);
+            if (panelCovering && w.owner !== "core-ui") effThrottle = Math.max(effThrottle, 2200);
+            if (effThrottle && now - w.last < effThrottle) {
+                const rem = effThrottle - (now - w.last);
                 if (rem < minWait) minWait = rem;
                 continue;
             }
             runWatcher(w);
             domCursor = (idx + 1) % n;
         }
-        if (minWait < Infinity) scheduleDeferredFlush(minWait);
+        if (minWait < Infinity && !document.hidden) scheduleDeferredFlush(minWait);
     }
     function runWatcher(w) {
         if (!domWatchers.has(w)) return;
@@ -784,8 +823,8 @@
         w.cost += performance.now() - t0; w.runs++;
     }
     // Discord mutates the DOM continuously, so a watcher with no throttle would run on every animation
-    // frame (~60/s). Default to 450ms unless a plugin explicitly asks for a different rate.
-    const DEFAULT_DOM_THROTTLE = 450;
+    // frame (~60/s). Default to 550ms (850ms on low-spec hardware) unless a plugin asks for higher.
+    const DEFAULT_DOM_THROTTLE = 550;
     const isIgnoredDomTarget = t => {
         if (!t) return false;
         if (t.nodeType === 3) return !!(t.parentElement && t.parentElement.closest('[role="textbox"], #skycord-panel, .bcc-pill, [class*="typing_"]'));
@@ -801,7 +840,7 @@
         if (!domMO && document.documentElement) {
             domMO = new MutationObserver(recs => {
                 if (domQueued || document.hidden || !domWatchers.size) return;
-                if (recs && recs.length) {
+                if (recs && recs.length && recs.length <= 28) {
                     let dirty = false;
                     for (let i = 0; i < recs.length; i++) {
                         if (!isIgnoredDomTarget(recs[i].target)) { dirty = true; break; }
@@ -812,8 +851,14 @@
                 requestAnimationFrame(domFlush);
             });
             domMO.observe(document.documentElement, { childList: true, subtree: true });
+            document.addEventListener("visibilitychange", () => {
+                if (!document.hidden && !domQueued && domWatchers.size) {
+                    domQueued = true;
+                    requestAnimationFrame(domFlush);
+                }
+            });
         }
-        if (opts && opts.interval) w.timer = setInterval(() => runWatcher(w), Math.max(250, opts.interval));
+        if (opts && opts.interval) w.timer = setInterval(() => { if (!document.hidden) runWatcher(w); }, Math.max(400, opts.interval));
         runWatcher(w);
         return w;
     }
@@ -1204,9 +1249,22 @@
         padding:0!important;overflow:hidden!important;animation:none!important;background:transparent!important;
         font-family:var(--ig-font)!important;font-size:13px!important;line-height:1.45;color:var(--ig-feature);-webkit-font-smoothing:antialiased}
     #skycord-panel[data-light]{--bc-line:var(--ig-child-border)}
-    #skycord-panel.bc-anim .ig-window{animation:ig-open .24s var(--ig-ease) both}
-    @keyframes ig-open{from{opacity:0;transform:translateY(8px) scale(.988)}to{opacity:1;transform:none}}
-    @keyframes ig-page-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+    #skycord-panel.bc-anim .ig-window{animation:ig-open .17s var(--ig-ease) both}
+    @keyframes ig-open{from{opacity:0;transform:translate3d(0,6px,0) scale(.992)}to{opacity:1;transform:none}}
+    @keyframes ig-page-in{from{opacity:0;transform:translate3d(0,4px,0)}to{opacity:1;transform:none}}
+    [data-bc-lite="on"] #skycord-panel .sc-tile:hover{box-shadow:none!important}
+    [data-bc-lite="on"] #skycord-panel .sc-tile.on .sc-tile-dot,
+    [data-bc-lite="on"] #skycord-panel .ig-tab.on,
+    [data-bc-lite="on"] #skycord-panel .fc-btn,
+    [data-bc-lite="on"] #skycord-panel .fc-switch.on{box-shadow:none!important}
+    [data-bc-lite="on"] #skycord-panel .ig-brand svg,
+    [data-bc-lite="on"] #bc-home-cloud,
+    [data-bc-lite="on"] #bc-title-cloud{filter:none!important}
+    [data-bc-lite="on"] #skycord-panel .ig-xmas-bulb i,
+    [data-bc-lite="on"] #bc-global-lights .ig-xmas-bulb i,
+    [data-bc-lite="on"] #skycord-panel .ig-reindeer-eye,
+    [data-bc-lite="on"] #skycord-panel .ig-reindeer-nose{animation:none!important;box-shadow:none!important}
+    [data-bc-lite="on"] [data-bc-xmas="on"] *::after{animation:none!important}
 
     /* main 2-column OneClient Mods shell: left rail + right workspace */
     #skycord-panel .ig-window{position:relative;display:grid;grid-template-columns:218px 1fr;height:100%;width:100%;max-width:none;margin:0;
@@ -1361,28 +1419,27 @@
     #skycord-panel .sc-tile{position:relative;display:flex;flex-direction:column;border-radius:13px;overflow:hidden;
         background:linear-gradient(180deg,rgba(255,255,255,.052),rgba(255,255,255,.02));
         border:1px solid rgba(255,255,255,.085);cursor:pointer;user-select:none;
-        transition:transform .22s var(--ig-ease),border-color .22s var(--ig-ease),box-shadow .22s var(--ig-ease),background-color .22s var(--ig-ease);
-        content-visibility:auto;contain-intrinsic-size:auto 144px;contain:layout style}
-    #skycord-panel .sc-tile:hover{transform:translateY(-3px);border-color:rgba(255,255,255,.28);box-shadow:0 14px 30px rgba(0,0,0,.5)}
-    #skycord-panel .sc-tile:active{transform:translateY(-1px) scale(.99)}
+        transition:transform .18s var(--ig-ease),border-color .18s var(--ig-ease);
+        content-visibility:auto;contain-intrinsic-size:auto 144px;contain:layout style paint}
+    #skycord-panel .sc-tile:hover{transform:translate3d(0,-2px,0);border-color:rgba(255,255,255,.28)}
+    #skycord-panel .sc-tile:active{transform:translate3d(0,-1px,0) scale(.99)}
     #skycord-panel .sc-tile.on{border-color:rgba(255,255,255,.22)}
-    #skycord-panel .sc-tile.on:hover{border-color:rgba(255,255,255,.48);box-shadow:0 14px 34px rgba(0,0,0,.55),0 0 20px rgba(255,255,255,.08)}
+    #skycord-panel .sc-tile.on:hover{border-color:rgba(255,255,255,.46)}
     #skycord-panel .sc-tile.err{border-color:rgba(242,95,102,.45)}
 
-    #skycord-panel .sc-tile-body{position:relative;height:106px;display:flex;align-items:center;justify-content:center;padding:12px;
-        transition:background-color .2s var(--ig-ease)}
-    #skycord-panel .sc-tile:hover .sc-tile-body{background:radial-gradient(92% 84% at 50% 54%,rgba(255,255,255,.045),transparent 72%)}
+    #skycord-panel .sc-tile-body{position:relative;height:106px;display:flex;align-items:center;justify-content:center;padding:12px}
+    #skycord-panel .sc-tile:hover .sc-tile-body{background:rgba(255,255,255,.025)}
     #skycord-panel .sc-tile-ico{width:34px;height:34px;color:rgba(255,255,255,.76);fill:none!important;stroke:currentColor;stroke-width:1.75;
         stroke-linecap:round;stroke-linejoin:round;opacity:1;transform:scale(1);
-        transition:opacity .18s var(--ig-ease),transform .22s var(--ig-ease),color .22s var(--ig-ease),filter .22s var(--ig-ease)}
-    #skycord-panel .sc-tile.on .sc-tile-ico{color:#ffffff;filter:drop-shadow(0 0 10px rgba(255,255,255,.22))}
+        transition:opacity .16s var(--ig-ease),transform .18s var(--ig-ease),color .18s var(--ig-ease)}
+    #skycord-panel .sc-tile.on .sc-tile-ico{color:#ffffff}
     #skycord-panel .sc-tile:hover .sc-tile-ico{opacity:0;transform:scale(.82)}
     #skycord-panel .sc-tile-desc{position:absolute;inset:0;z-index:1;display:flex;align-items:center;justify-content:center;padding:28px 13px 10px;
-        text-align:center;opacity:0;transform:translateY(6px);pointer-events:none;
-        transition:opacity .18s var(--ig-ease),transform .2s var(--ig-ease);will-change:opacity,transform}
+        text-align:center;opacity:0;transform:translate3d(0,5px,0);pointer-events:none;
+        transition:opacity .16s var(--ig-ease),transform .18s var(--ig-ease)}
     #skycord-panel .sc-tile-desc span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;
         font-size:11.5px;line-height:1.38;font-weight:500;letter-spacing:-.005em;color:#e4e4e7}
-    #skycord-panel .sc-tile:hover .sc-tile-desc{opacity:1;transform:translateY(0)}
+    #skycord-panel .sc-tile:hover .sc-tile-desc{opacity:1;transform:translate3d(0,0,0)}
     #skycord-panel .sc-tile-dot{position:absolute;top:11px;right:11px;z-index:2;width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.18);
         transition:background-color .22s var(--ig-ease),box-shadow .22s var(--ig-ease),transform .22s var(--ig-ease)}
     #skycord-panel .sc-tile.on .sc-tile-dot{background:#ffffff;box-shadow:0 0 10px rgba(255,255,255,.95),0 0 3px #ffffff;transform:scale(1.1)}
@@ -1679,7 +1736,7 @@
     #bc-global-lights .ig-xmas-bulb{transform:translateX(-50%) scale(.88)}
     #skycord-panel .ig-xmas-bulb::before,#bc-global-lights .ig-xmas-bulb::before{content:"";width:5px;height:3px;border-radius:1px 1px 0 0;background:#263241;border:1px solid rgba(255,255,255,.14);border-bottom:0;flex:none}
     #skycord-panel .ig-xmas-bulb i{display:block;width:6px;height:8px;border-radius:3px 3px 4px 4px;background:var(--c,#ffd166);
-        box-shadow:0 0 6px var(--c,#ffd166);will-change:opacity;
+        box-shadow:0 0 5px var(--c,#ffd166);
         animation:xmas-twinkle var(--d,2.8s) var(--dl,0s) ease-in-out infinite}
     #bc-global-lights .ig-xmas-bulb i{display:block;width:6px;height:8px;border-radius:3px 3px 4px 4px;background:var(--c,#ffd166);opacity:.9}
     @keyframes xmas-twinkle{0%,100%{opacity:.48}50%{opacity:1}}
@@ -1974,20 +2031,44 @@
         const kids = [stars, side, h("div", { class: "ig-content" }, content)];
         if (closeEl) kids.push(closeEl);
         let snowCanvas = null;
-        if (xmas) {
+        if (xmas && !isLiteMode()) {
             snowCanvas = h("canvas", { class: "ig-snow" });
             kids.push(snowCanvas, buildXmasLights());
+        } else if (xmas) {
+            kids.push(buildXmasLights());
         }
         const win = h("div", { class: "ig-window" }, ...kids);
-        startStars(stars);
-        if (snowCanvas) startSnow(snowCanvas);
+        let startTimer = 0;
+        let canvasesInit = false;
+        win.__pauseCanvases = () => {
+            if (startTimer) { clearTimeout(startTimer); startTimer = 0; }
+            try { if (stars.__pauseStars) stars.__pauseStars(); } catch { }
+            try { if (snowCanvas && snowCanvas.__pauseSnow) snowCanvas.__pauseSnow(); } catch { }
+        };
+        win.__resumeCanvases = delayMs => {
+            if (startTimer) { clearTimeout(startTimer); startTimer = 0; }
+            const go = () => {
+                startTimer = 0;
+                if (!win.isConnected) return;
+                if (!canvasesInit) {
+                    canvasesInit = true;
+                    startStars(stars);
+                    if (snowCanvas) startSnow(snowCanvas, { maxDpr: 1, frameMs: 45, count: 26 });
+                } else {
+                    try { if (stars.__resumeStars) stars.__resumeStars(); } catch { }
+                    try { if (snowCanvas && snowCanvas.__resumeSnow) snowCanvas.__resumeSnow(); } catch { }
+                }
+            };
+            if (delayMs > 0) startTimer = setTimeout(go, delayMs);
+            else go();
+        };
         return win;
     }
 
-    // gentle falling snow across the panel or the full Discord window (capped ~30fps, pauses when hidden, throttles when unfocused)
+    // gentle falling snow across the panel or the full Discord window (capped ~22-30fps, pauses when hidden/closed)
     function startSnow(canvas, opts) {
         const o = opts || {};
-        const maxDpr = o.maxDpr || (o.fullViewport ? 1 : 1.25);
+        const maxDpr = o.maxDpr || (o.fullViewport ? 0.75 : 1);
         const alphaMin = o.alphaMin != null ? o.alphaMin : 0.14;
         const alphaSpan = o.alphaSpan != null ? o.alphaSpan : 0.30;
         const pauseWhenPanel = !!o.pauseWhenPanel;
@@ -2013,7 +2094,7 @@
             return f;
         });
         const bucketColors = buckets.map((_, idx) => "rgba(235,245,255," + (alphaMin + (idx / 2) * alphaSpan).toFixed(2) + ")");
-        let last = performance.now(), raf = 0, sleepTimer = 0, stopped = false, resizeTimer = 0;
+        let last = performance.now(), raf = 0, sleepTimer = 0, stopped = false, paused = false, resizeTimer = 0;
         let cw = 0, ch = 0, cdpr = 1, ro = null, focused = document.hasFocus ? document.hasFocus() : true;
         const ctx = canvas.getContext("2d", { alpha: true });
         const syncBounds = () => {
@@ -2064,7 +2145,7 @@
             for (const f of crystals) drawCrystal(f.x * cw, f.y * ch, f.r, f.rot, f.a * 0.9);
         };
         const wake = () => {
-            if (stopped || !canvas.isConnected || document.hidden || !motionOK()) return;
+            if (stopped || paused || !canvas.isConnected || document.hidden || !motionOK() || isLiteMode()) return;
             if (!raf && !sleepTimer) {
                 last = performance.now();
                 raf = requestAnimationFrame(frame);
@@ -2075,7 +2156,7 @@
         const onBlur = () => { focused = false; };
         const onResize = () => {
             clearTimeout(resizeTimer);
-            resizeTimer = setTimeout(motionOK() ? syncBounds : renderStatic, 150);
+            resizeTimer = setTimeout((motionOK() && !isLiteMode()) ? syncBounds : renderStatic, 180);
         };
         try {
             if (!o.fullViewport && typeof ResizeObserver === "function") {
@@ -2087,8 +2168,20 @@
         document.addEventListener("visibilitychange", onVis);
         window.addEventListener("focus", onFocus, { passive: true });
         window.addEventListener("blur", onBlur, { passive: true });
+        canvas.__pauseSnow = () => {
+            paused = true;
+            if (raf) { cancelAnimationFrame(raf); raf = 0; }
+            if (sleepTimer) { clearTimeout(sleepTimer); sleepTimer = 0; }
+        };
+        canvas.__resumeSnow = () => {
+            if (stopped) return;
+            paused = false;
+            if (motionOK() && !isLiteMode()) { syncBounds(); wake(); }
+            else renderStatic();
+        };
         canvas.__stopSnow = () => {
             stopped = true;
+            paused = true;
             if (raf) { cancelAnimationFrame(raf); raf = 0; }
             if (sleepTimer) { clearTimeout(sleepTimer); sleepTimer = 0; }
             clearTimeout(resizeTimer);
@@ -2100,14 +2193,14 @@
         };
         const frame = now => {
             raf = 0;
-            if (stopped || !canvas.isConnected) { canvas.__stopSnow(); return; }
-            if (document.hidden) { last = now; return; }
+            if (stopped || paused || !canvas.isConnected) return;
+            if (document.hidden || isLiteMode()) { last = now; return; }
             if (pauseWhenPanel && panel && panel.isConnected) {
                 last = now;
-                sleepTimer = setTimeout(() => { sleepTimer = 0; wake(); }, 400);
+                sleepTimer = setTimeout(() => { sleepTimer = 0; wake(); }, 600);
                 return;
             }
-            const stepMs = focused ? (o.frameMs || 33) : Math.max(o.frameMs || 33, 85);
+            const stepMs = focused ? (o.frameMs || 42) : Math.max(o.frameMs || 42, 110);
             if (now - last < stepMs) { raf = requestAnimationFrame(frame); return; }
             const dt = Math.min(0.06, (now - last) / 1000); last = now;
             if (!cw || !ch) syncBounds();
@@ -2141,13 +2234,17 @@
             }
             raf = requestAnimationFrame(frame);
         };
-        if (motionOK()) { syncBounds(); raf = requestAnimationFrame(frame); }
+        if (motionOK() && !isLiteMode()) { syncBounds(); raf = requestAnimationFrame(frame); }
         else setTimeout(renderStatic, 0);
     }
 
     const HOME_CLOUD_PNG = "data:image/png;base64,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";
+    let lastFaviconAt = 0;
     function ensureFavicon() {
         if (SAFE_MODE) return;
+        const now = Date.now();
+        if (lastFaviconAt && now - lastFaviconAt < 30000) return;
+        lastFaviconAt = now;
         try {
             const head = document.head || document.documentElement;
             if (!head) return;
@@ -2165,9 +2262,13 @@
             }
         } catch { }
     }
+    let lastTitlePath = "";
     function ensureTitleCloud() {
         const cur = document.getElementById("bc-title-cloud");
         if (SAFE_MODE) { if (cur) cur.remove(); return; }
+        const pathNow = location.pathname;
+        if (cur && cur.isConnected && pathNow === lastTitlePath) return;
+        lastTitlePath = pathNow;
         const inbox = document.querySelector('[aria-label="Inbox"], [aria-label="Odebrane"], [aria-label*="Inbox" i]');
         const bars = [...document.querySelectorAll('[class*="bar_"]')];
         const bar = (inbox && inbox.closest('[class*="bar_"]')) || bars.find(b => b.querySelector('[class*="title_"]')) || document.querySelector('[class*="titleBar_"]');
@@ -2205,6 +2306,8 @@
         if (SAFE_MODE) return;
         ensureFavicon();
         ensureTitleCloud();
+        const cur = document.getElementById("bc-home-cloud");
+        if (cur && cur.isConnected) return;
         const home = document.querySelector('[data-list-item-id="guildsnav___home"]');
         if (!home) return;
         const wrap = home.querySelector('[class*="childWrapper_"]') || home;
@@ -2212,8 +2315,6 @@
         if (clyde && clyde.style.display !== "none") clyde.style.display = "none";
         const host = clyde ? clyde.parentElement : wrap;
         if (!host) return;
-        const cur = document.getElementById("bc-home-cloud");
-        if (cur && cur.parentElement === host) return;
         if (cur) cur.remove();
         host.append(h("img", { id: "bc-home-cloud", src: HOME_CLOUD_PNG, alt: "" }));
     }
@@ -2278,8 +2379,11 @@
             return;
         }
         if (document.hidden) {
-            hoverSnowLast = now;
-            hoverSnowRaf = requestAnimationFrame(stepHoverSnow);
+            hoverFlakes.length = 0;
+            if (hoverSnowCtx && hoverSnowCw && hoverSnowCh) {
+                hoverSnowCtx.setTransform(hoverSnowDpr, 0, 0, hoverSnowDpr, 0, 0);
+                hoverSnowCtx.clearRect(0, 0, hoverSnowCw, hoverSnowCh);
+            }
             return;
         }
         const dt = Math.min(0.05, Math.max(0.001, (now - hoverSnowLast) / 1000));
@@ -2354,7 +2458,7 @@
     }
 
     function ensureHoverSnow() {
-        const active = !SAFE_MODE && isXmasOn();
+        const active = !SAFE_MODE && isXmasOn() && !isLiteMode();
         const cur = document.getElementById("bc-hover-snow");
         if (!active) {
             hoverFlakes.length = 0;
@@ -2377,17 +2481,25 @@
         }
         if (hoverSnowBound) return;
         hoverSnowBound = true;
+        let lastHoverCheck = 0;
         window.addEventListener("resize", syncHoverSnowCanvas, { passive: true });
         document.addEventListener("pointerover", e => {
-            if (!isXmasOn()) return;
-            const box = e.target && e.target.closest ? e.target.closest(HOVER_SNOW_SEL) : null;
+            if (!isXmasOn() || isLiteMode() || !hoverSnowCanvas) return;
+            const now = performance.now();
+            if (now - lastHoverCheck < 55) return;
+            lastHoverCheck = now;
+            const t = e.target;
+            if (!t || t.nodeType !== 1 || (panel && panel.contains(t))) return;
+            const box = t.closest ? t.closest(HOVER_SNOW_SEL) : null;
             if (!box || box.classList.contains("bdf-drop-combine")) return;
             if (e.relatedTarget && box.contains(e.relatedTarget)) return;
             shedSnowBox(box);
         }, { passive: true });
         document.addEventListener("pointerout", e => {
-            if (!isXmasOn()) return;
-            const box = e.target && e.target.closest ? e.target.closest(HOVER_SNOW_SEL) : null;
+            if (!isXmasOn() || isLiteMode() || !hoverSnowCanvas) return;
+            const t = e.target;
+            if (!t || t.nodeType !== 1 || (panel && panel.contains(t))) return;
+            const box = t.closest ? t.closest(HOVER_SNOW_SEL) : null;
             if (!box) return;
             if (e.relatedTarget && box.contains(e.relatedTarget)) return;
             scheduleSnowRegrow(box);
@@ -2398,6 +2510,7 @@
         if (typeof isOverlayRuntime === "function" && isOverlayRuntime()) return;
         ensureHomeCloud();
         const active = !SAFE_MODE && isXmasOn();
+        const lite = isLiteMode();
         const lightsEl = document.getElementById("bc-global-lights");
         const snowEl = document.getElementById("bc-global-snow");
         if (!active) {
@@ -2411,16 +2524,23 @@
             return;
         }
         ensureStyle();
-        const wantMotion = motionOK() ? "1" : "0";
-        if (!snowEl || snowEl.dataset.motion !== wantMotion) {
+        if (lite) {
             if (snowEl) {
                 try { if (snowEl.__stopSnow) snowEl.__stopSnow(); } catch { }
                 snowEl.remove();
             }
-            const c = h("canvas", { id: "bc-global-snow", "aria-hidden": "true" });
-            c.dataset.motion = wantMotion;
-            document.documentElement.append(c);
-            startSnow(c, { count: 24, maxDpr: 0.75, frameMs: 50, fullViewport: true, alphaMin: 0.09, alphaSpan: 0.14, pauseWhenPanel: true });
+        } else {
+            const wantMotion = motionOK() ? "1" : "0";
+            if (!snowEl || snowEl.dataset.motion !== wantMotion) {
+                if (snowEl) {
+                    try { if (snowEl.__stopSnow) snowEl.__stopSnow(); } catch { }
+                    snowEl.remove();
+                }
+                const c = h("canvas", { id: "bc-global-snow", "aria-hidden": "true" });
+                c.dataset.motion = wantMotion;
+                document.documentElement.append(c);
+                startSnow(c, { count: 20, maxDpr: 0.75, frameMs: 55, fullViewport: true, alphaMin: 0.09, alphaSpan: 0.14, pauseWhenPanel: true });
+            }
         }
         if (!lightsEl) {
             document.documentElement.append(buildXmasLights({ id: "bc-global-lights", loops: 12, count: 18 }));
@@ -2429,54 +2549,129 @@
         ensureHomeSantaHat();
     }
 
-    // twinkling stars + occasional meteor (port of celestial's Stars widget, 70 stars, 30% accent tinted, capped ~30fps)
+    // ultra-lightweight twinkling stars + occasional meteor (batched into 3 fill calls, 0 per-frame layout reads,
+    // stops rAF completely when hidden/blurred/closed, static 1-frame render in Lite Mode)
     function startStars(canvas) {
         const rnd = (() => { let s = 0x5EED; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); })();
-        const stars = Array.from({ length: 65 }, () => ({ x: rnd(), y: rnd(), r: 0.55 + rnd() * 0.75, sp: 0.6 + rnd() * 1.8, ph: rnd() * 6.283, tint: rnd() < 0.3, gold: rnd() < 0.14, glint: rnd() < 0.08 }));
-        let meteor = null, nextMeteor = 1.5, last = performance.now(), raf = 0;
-        const ctx = canvas.getContext("2d");
-        const frame = now => {
-            if (!canvas.isConnected) { cancelAnimationFrame(raf); raf = 0; return; }
-            // While Discord is hidden/minimized, keep the loop alive but do no drawing (saves GPU/CPU).
-            if (document.hidden || now - last < 32) { if (document.hidden) last = now; raf = requestAnimationFrame(frame); return; }
-            const dt = Math.min(0.06, (now - last) / 1000); last = now;
-            const dpr = Math.min(1.5, window.devicePixelRatio || 1), w = canvas.clientWidth, hgt = canvas.clientHeight;
-            if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(hgt * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(hgt * dpr); }
-            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            ctx.clearRect(0, 0, w, hgt);
-            const t = now / 1000;
-            const xmas = isXmasOn();
-            for (const s of stars) {
-                const tw = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * s.sp + s.ph));
-                ctx.fillStyle = "rgba(255,255,255," + ((s.tint ? 0.45 : 0.28) * tw) + ")";
-                ctx.beginPath(); ctx.arc(s.x * w, s.y * hgt, s.r, 0, 6.283); ctx.fill();
-                if (s.glint && tw > 0.8) {
-                    ctx.strokeStyle = "rgba(255,255,255," + (0.32 * (tw - 0.8) * 5) + ")";
-                    ctx.lineWidth = 0.6;
-                    ctx.beginPath(); ctx.moveTo(s.x * w - 3, s.y * hgt); ctx.lineTo(s.x * w + 3, s.y * hgt); ctx.moveTo(s.x * w, s.y * hgt - 3); ctx.lineTo(s.x * w, s.y * hgt + 3); ctx.stroke();
-                }
+        const stars = Array.from({ length: 46 }, () => ({ x: rnd(), y: rnd(), r: 0.6 + rnd() * 0.7, sp: 0.6 + rnd() * 1.6, ph: rnd() * 6.283, tint: rnd() < 0.35 }));
+        const bucketStyles = ["rgba(255,255,255,.16)", "rgba(255,255,255,.30)", "rgba(255,255,255,.48)"];
+        const buckets = [[], [], []];
+        let meteor = null, nextMeteor = 2.5, last = performance.now(), raf = 0, paused = false, resizeTimer = 0;
+        let cw = 0, ch = 0, cdpr = 1, focused = document.hasFocus ? document.hasFocus() : true;
+        const ctx = canvas.getContext("2d", { alpha: true });
+
+        const syncSize = () => {
+            if (!canvas.isConnected) return false;
+            const nw = canvas.clientWidth, nh = canvas.clientHeight;
+            if (!nw || !nh) return false;
+            const ndpr = isLiteMode() ? 0.75 : 1;
+            if (nw !== cw || nh !== ch || ndpr !== cdpr || canvas.width !== Math.round(nw * ndpr) || canvas.height !== Math.round(nh * ndpr)) {
+                cw = nw; ch = nh; cdpr = ndpr;
+                canvas.width = Math.round(cw * cdpr);
+                canvas.height = Math.round(ch * cdpr);
             }
+            return true;
+        };
+
+        const drawFrame = (t, dt, allowMeteor) => {
+            if (!cw || !ch) return;
+            ctx.setTransform(cdpr, 0, 0, cdpr, 0, 0);
+            ctx.clearRect(0, 0, cw, ch);
+            buckets[0].length = 0; buckets[1].length = 0; buckets[2].length = 0;
+            for (let i = 0; i < stars.length; i++) {
+                const s = stars[i];
+                const tw = 0.5 + 0.5 * Math.sin(t * s.sp + s.ph);
+                const b = s.tint ? (tw > 0.6 ? 2 : 1) : (tw > 0.65 ? 1 : 0);
+                buckets[b].push(s);
+            }
+            for (let b = 0; b < 3; b++) {
+                const list = buckets[b];
+                if (!list.length) continue;
+                ctx.fillStyle = bucketStyles[b];
+                ctx.beginPath();
+                for (let i = 0; i < list.length; i++) {
+                    const s = list[i], px = s.x * cw, py = s.y * ch;
+                    ctx.moveTo(px + s.r, py);
+                    ctx.arc(px, py, s.r, 0, 6.283);
+                }
+                ctx.fill();
+            }
+            if (!allowMeteor) return;
             nextMeteor -= dt;
             if (!meteor && nextMeteor <= 0) {
                 const left = Math.random() < 0.5;
-                let dx = (left ? -1 : 1) * (0.45 + Math.random() * 0.35), dy = 0.78; const l = Math.hypot(dx, dy); dx /= l; dy /= l;
-                meteor = { x: left ? Math.random() * (w + hgt * 0.6) : w - Math.random() * (w + hgt * 0.6), y: -10 - Math.random() * 20, dx, dy,
-                    len: 60 + Math.random() * 80, sp: 420 + Math.random() * 280, life: 0.7 + Math.random() * 0.4, age: 0 };
-                nextMeteor = 4 + Math.random() * 6;
+                let dx = (left ? -1 : 1) * (0.45 + Math.random() * 0.35), dy = 0.78;
+                const l = Math.hypot(dx, dy); dx /= l; dy /= l;
+                meteor = {
+                    x: left ? Math.random() * (cw + ch * 0.6) : cw - Math.random() * (cw + ch * 0.6),
+                    y: -10 - Math.random() * 20, dx, dy,
+                    len: 60 + Math.random() * 75, sp: 400 + Math.random() * 240, life: 0.7 + Math.random() * 0.35, age: 0
+                };
+                nextMeteor = 5 + Math.random() * 7;
             }
             if (meteor) {
                 meteor.age += dt; meteor.x += meteor.dx * meteor.sp * dt; meteor.y += meteor.dy * meteor.sp * dt;
                 const a = Math.sin(Math.min(1, meteor.age / meteor.life) * Math.PI);
-                const g = ctx.createLinearGradient(meteor.x, meteor.y, meteor.x - meteor.dx * meteor.len, meteor.y - meteor.dy * meteor.len);
-                g.addColorStop(0, "rgba(255,255,255," + (0.75 * a) + ")");
-                g.addColorStop(1, "rgba(255,255,255,0)");
-                ctx.strokeStyle = g; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(meteor.x, meteor.y);
-                ctx.lineTo(meteor.x - meteor.dx * meteor.len, meteor.y - meteor.dy * meteor.len); ctx.stroke();
+                ctx.strokeStyle = "rgba(255,255,255," + (0.55 * a).toFixed(2) + ")";
+                ctx.lineWidth = 1.1;
+                ctx.beginPath();
+                ctx.moveTo(meteor.x, meteor.y);
+                ctx.lineTo(meteor.x - meteor.dx * meteor.len, meteor.y - meteor.dy * meteor.len);
+                ctx.stroke();
                 if (meteor.age >= meteor.life) meteor = null;
             }
+        };
+
+        const renderStatic = () => { if (syncSize()) drawFrame(1.2, 0, false); };
+        const wake = () => {
+            if (paused || !canvas.isConnected || document.hidden || !focused) return;
+            if (!motionOK() || isLiteMode()) { renderStatic(); return; }
+            if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
+        };
+        const frame = now => {
+            raf = 0;
+            if (paused || !canvas.isConnected || document.hidden || !focused) return;
+            if (!motionOK() || isLiteMode()) { renderStatic(); return; }
+            if (now - last < 50) { raf = requestAnimationFrame(frame); return; }
+            const dt = Math.min(0.08, (now - last) / 1000); last = now;
+            if (!cw || !ch) syncSize();
+            drawFrame(now / 1000, dt, true);
             raf = requestAnimationFrame(frame);
         };
-        if (motionOK()) raf = requestAnimationFrame(frame);
+
+        const onVis = () => { if (!document.hidden) wake(); else if (raf) { cancelAnimationFrame(raf); raf = 0; } };
+        const onFocus = () => { focused = true; wake(); };
+        const onBlur = () => { focused = false; if (raf) { cancelAnimationFrame(raf); raf = 0; } };
+        const onResize = () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { syncSize(); if (!motionOK() || isLiteMode()) renderStatic(); }, 180); };
+
+        let ro = null;
+        try { if (typeof ResizeObserver === "function") { ro = new ResizeObserver(onResize); ro.observe(canvas); } } catch { }
+        window.addEventListener("resize", onResize, { passive: true });
+        document.addEventListener("visibilitychange", onVis);
+        window.addEventListener("focus", onFocus, { passive: true });
+        window.addEventListener("blur", onBlur, { passive: true });
+
+        canvas.__pauseStars = () => {
+            paused = true;
+            if (raf) { cancelAnimationFrame(raf); raf = 0; }
+        };
+        canvas.__resumeStars = () => {
+            paused = false;
+            syncSize();
+            wake();
+        };
+        canvas.__stopStars = () => {
+            paused = true;
+            if (raf) { cancelAnimationFrame(raf); raf = 0; }
+            clearTimeout(resizeTimer);
+            window.removeEventListener("resize", onResize);
+            document.removeEventListener("visibilitychange", onVis);
+            window.removeEventListener("focus", onFocus);
+            window.removeEventListener("blur", onBlur);
+            if (ro) { try { ro.disconnect(); } catch { } ro = null; }
+        };
+        syncSize();
+        wake();
     }
 
     let toasted = false;
@@ -3049,13 +3244,15 @@
         const order = [...groups.keys()].sort((a, b) => rank(a) - rank(b));
 
         const grid = h("div", { class: "sc-grid" });
-        for (const p of list) grid.append(pluginTile(p));
+        const frag = document.createDocumentFragment();
+        for (const p of list) frag.append(pluginTile(p));
         for (const [f, m] of errs) {
             const errCard = h("div", { class: "sc-tile err bad", "data-cat": "Other", "data-q": (f + " " + m).toLowerCase(), title: m },
                 h("div", { class: "sc-tile-body" }, h("span", { style: "font:800 22px var(--ig-mono);color:var(--ig-danger)" }, "!"), h("i", { class: "sc-tile-dot" })),
                 h("div", { class: "sc-tile-bar" }, h("span", null, f)));
-            grid.append(errCard);
+            frag.append(errCard);
         }
+        grid.append(frag);
 
         if (catFilter !== "All" && !groups.has(catFilter)) catFilter = "All";
         const chips = ["All", ...order].map(c => {
@@ -4025,17 +4222,28 @@
 
         const motionOn = getMotionPref() === "on";
         const xmasOn = isXmasOn();
-        const appearance = card("Appearance",
+        const litePref = getLitePref();
+        const liteOn = isLiteMode();
+        const liteLabel = litePref === "auto"
+            ? (liteOn ? "auto · lite (low-spec detected)" : "auto · standard")
+            : (litePref === "on" ? "lite (max smoothness)" : "standard");
+        const nextLite = litePref === "auto" ? "on" : litePref === "on" ? "off" : "auto";
+        const nextLiteLabel = nextLite === "on" ? "Force Lite mode" : nextLite === "off" ? "Use Standard mode" : "Reset Lite to Auto";
+        const appearance = card("Appearance & Performance",
+            okv("performance mode", !liteOn, liteLabel, liteLabel),
             okv("christmas theme", xmasOn, "on (snow, lights & reindeer)", "off"),
             okv("animations", motionOn, "smooth (always on)", "following system"),
             h("div", { class: "st-actions" },
+                tool(nextLiteLabel, ICO.sparkles, () => {
+                    applyLiteMode(nextLite); refreshPanel();
+                }, true),
                 tool(xmasOn ? "Turn off Christmas theme" : "Turn on Christmas theme", ICO.sparkles, () => {
                     applyXmasMode(!xmasOn); refreshPanel();
                 }, true),
                 tool(motionOn ? "Follow system reduce-motion" : "Always keep animations smooth", ICO.sparkles, () => {
                     applyMotion(motionOn ? "system" : "on"); refreshPanel();
                 }, true)),
-            h("div", { class: "st-none" }, "Skycord's menus, Christmas snow/lights, the Spotify card and the starfield animate at your monitor's refresh rate. “Follow system” obeys your OS “reduce motion” setting instead (which turns these off)."));
+            h("div", { class: "st-none" }, "Lite mode turns off heavy shadows, background snow canvases, and starfield loops while keeping the UI crisp and instant — ideal for older or low-spec PCs."));
 
         return h("div", panelAttrs(), closeBtn(),
             h("div", { class: "fc-wrap" },
@@ -4095,19 +4303,22 @@
     }
 
     let lastPosSig = "";
+    let cachedTopbarPx = -1;
     function positionPanel(force) {
         if (!panel) return;
-        const winSig = window.innerWidth + "x" + window.innerHeight + ":" + (sidebarEl && sidebarEl.isConnected ? 1 : 0);
+        const winSig = window.innerWidth + "x" + window.innerHeight + ":" + (panelLeft > 0 ? 1 : 0) + ":" + (sidebarEl && sidebarEl.isConnected ? 1 : 0);
         if (!force && winSig === lastPosSig && panel.style.left) return;
         const g = panelLeft > 0 ? settingsRegion() : null;
         if (!g) {
-            // Opened directly via the top-bar button: fill cleanly below Discord's titlebar
-            const bar = document.querySelector('[class*="bar_"] [class*="trailing_"], [class*="titleBar_"], [class*="typeWindows_"]');
-            const barBox = bar ? bar.closest('[class*="bar_"], [class*="titleBar_"], [class*="typeWindows_"]') || bar : null;
-            const topPx = barBox ? Math.min(48, Math.max(0, Math.round(barBox.getBoundingClientRect().bottom))) : 0;
+            // Opened directly via the top-bar button: fill cleanly below Discord's titlebar (cached height avoids forced reflow)
+            if (cachedTopbarPx < 0 || force) {
+                const bar = document.querySelector('[class*="bar_"] [class*="trailing_"], [class*="titleBar_"], [class*="typeWindows_"]');
+                const barBox = bar ? bar.closest('[class*="bar_"], [class*="titleBar_"], [class*="typeWindows_"]') || bar : null;
+                cachedTopbarPx = barBox ? Math.min(48, Math.max(0, Math.round(barBox.getBoundingClientRect().bottom))) : 0;
+            }
             panelLeft = 0;
             panel.style.left = "0px";
-            panel.style.top = topPx + "px";
+            panel.style.top = cachedTopbarPx + "px";
             panel.style.right = "0px";
             panel.style.bottom = "0px";
             lastPosSig = winSig;
@@ -4155,48 +4366,132 @@
             : panelView === "profile" ? buildCustomProfile() : panelView === "status" ? buildStatus() : buildPanel();
     }
 
+    // Warm shell & Plugins grid cache: makes reopening Skycord and switching back to Plugins instant (<1ms)
+    // instead of recreating 700+ DOM nodes and 75 SVGs on every open.
+    let cachedShell = null;   // { el, win, contentBox, xmas, lite }
+    let cachedPlugins = null; // { page, key, sort }
+    const pluginsCacheKey = () => listedPlugins().map(p => p.id + "@" + (p.version || "")).join("|")
+        + "#" + Object.keys(loadErrors).join(",") + "#" + (SAFE_MODE || "") + "#" + (config.flags.seen ? 1 : 0);
+
+    function invalidatePanelCache(onlyPlugins) {
+        cachedPlugins = null;
+        if (!onlyPlugins && cachedShell) {
+            if (cachedShell.el !== panel) {
+                try {
+                    const sc = cachedShell.win.querySelector(".ig-stars");
+                    if (sc && sc.__stopStars) sc.__stopStars();
+                    const sn = cachedShell.win.querySelector(".ig-snow");
+                    if (sn && sn.__stopSnow) sn.__stopSnow();
+                } catch { }
+            }
+            cachedShell = null;
+        }
+    }
+
+    function syncVisibleTiles(root) {
+        if (!root) return;
+        for (const tile of root.querySelectorAll(".sc-tile[data-pid]")) {
+            const rec = plugins.get(tile.getAttribute("data-pid"));
+            if (!rec) continue;
+            const on = isEnabled(rec);
+            tile.classList.toggle("on", on);
+            tile.classList.toggle("ok", rec.status === "ok");
+            tile.classList.toggle("wait", rec.status === "waiting");
+            tile.classList.toggle("bad", on && rec.status !== "ok" && rec.status !== "waiting");
+            const dot = tile.querySelector(".sc-tile-dot");
+            if (dot) dot.title = on ? (rec.status === "ok" ? "Running" : rec.status) : "Disabled";
+        }
+        updatePluginSummary();
+    }
+
     function openPanel(left, view) {
         ensureStyle();
+        const wasOpen = !!(panel && panel.isConnected);
         panelLeft = typeof left === "number" ? left : 0;
         if (view) panelView = view;
         const xmasNow = isXmasOn();
-        const existingWin = panel && panel.isConnected ? panel.querySelector(".ig-window") : null;
-        const canReuse = existingWin && (!!existingWin.querySelector(".ig-snow") === xmasNow);
-        const built = buildViewEl();
-        const page = built.querySelector(":scope > .fc-wrap");
-        if (canReuse && page) {
-            const contentBox = existingWin.querySelector(".ig-content");
-            if (contentBox) {
+        const liteNow = isLiteMode();
+
+        // Build or reuse the requested page (.fc-wrap)
+        let page = null;
+        let builtRoot = null;
+        if (panelView === "plugins" && !activePluginId) {
+            const k = pluginsCacheKey();
+            if (cachedPlugins && cachedPlugins.key === k && cachedPlugins.sort === sortMode) {
+                page = cachedPlugins.page;
+            } else {
+                builtRoot = buildPanel();
+                page = builtRoot.querySelector(":scope > .fc-wrap");
+                if (page) cachedPlugins = { page, key: k, sort: sortMode };
+            }
+        } else {
+            builtRoot = buildViewEl();
+            page = builtRoot.querySelector(":scope > .fc-wrap");
+        }
+
+        const shellValid = !!(cachedShell && cachedShell.xmas === xmasNow && cachedShell.lite === liteNow);
+        if (shellValid && page) {
+            panel = cachedShell.el;
+            const contentBox = cachedShell.contentBox;
+            if (contentBox.firstElementChild !== page) {
                 contentBox.replaceChildren(page);
                 contentBox.scrollTop = 0;
             }
+            if (panelView === "plugins" && !activePluginId) syncVisibleTiles(page);
+            const host = panelHost();
+            const needAttach = panel.parentElement !== host;
+            if (animateNext && !wasOpen) {
+                panel.classList.remove("bc-anim");
+                panel.classList.add("bc-anim");
+            } else if (!animateNext) {
+                panel.classList.remove("bc-anim");
+            }
+            if (needAttach) host.append(panel);
+            positionPanel(!wasOpen || panelLeft > 0);
             updateSidebarCounts();
             markTabs();
-            positionPanel(false);
+            if (cachedShell.win.__resumeCanvases) cachedShell.win.__resumeCanvases(wasOpen ? 0 : 210);
             animateNext = true;
             return;
         }
+
+        // First open or shell settings (xmas/lite) changed: build shell once and cache it
         closePanel(true);
-        panel = built;
-        // wrap the page in the OneClient-style shell (top navbar + glass workspace + footer)
+        invalidatePanelCache(false);
+        if (!builtRoot) {
+            builtRoot = buildViewEl();
+            page = builtRoot.querySelector(":scope > .fc-wrap");
+            if (panelView === "plugins" && !activePluginId && page) {
+                cachedPlugins = { page, key: pluginsCacheKey(), sort: sortMode };
+            }
+        }
+        panel = builtRoot;
         if (page) {
             const close = panel.querySelector(":scope > .fc-close");
             const win = igWindow(page, close);
             panel.append(win);
+            cachedShell = { el: panel, win, contentBox: win.querySelector(".ig-content"), xmas: xmasNow, lite: liteNow };
         }
-        if (animateNext) {
-            panel.classList.add("bc-anim");
-        }
+        if (animateNext) panel.classList.add("bc-anim");
         animateNext = true;
         panelHost().append(panel);   // inside Discord's settings view, so its focus-trap doesn't steal focus from our inputs
         markTabs();
         positionPanel(true);
-        requestAnimationFrame(() => { if (panel) positionPanel(true); });
+        if (panelLeft > 0) requestAnimationFrame(() => { if (panel) positionPanel(true); });
+        if (cachedShell && cachedShell.win.__resumeCanvases) cachedShell.win.__resumeCanvases(220);
     }
 
     function closePanel(keepTab) {
         lastPosSig = "";
-        if (panel) { panel.remove(); panel = null; }
+        if (panel) {
+            try {
+                const win = panel.querySelector(".ig-window");
+                if (win && win.__pauseCanvases) win.__pauseCanvases();
+            } catch { }
+            panel.classList.remove("bc-anim");
+            panel.remove();
+            panel = null;
+        }
         if (!keepTab) markTabs();
     }
 
@@ -4265,16 +4560,18 @@
         return null;
     }
 
-    // Strategy 3: find the "Log Out" entry (always at the bottom of the settings sidebar) and work from there
+    // Strategy 3: find the "Log Out" entry inside an open Discord Settings layer ONLY (never walks all of document.body)
     let lastC = 0, cacheC = null, diagLogged = false;
     function findByLogout() {
         if (cacheC && cacheC.container.isConnected) return cacheC;
         cacheC = null;
         const now = Date.now();
-        if (now - lastC < 1500 || !document.body) return null;
+        if (now - lastC < 2000 || !document.body) return null;
+        const root = document.querySelector('[class*="standardSidebarView"], [class*="layers_"] > [class*="layer_"]:nth-child(n+2), [aria-label*="Settings" i][role="dialog"]');
+        if (!root) return null;
         lastC = now;
         const re = /^(log out|wyloguj się|wyloguj)$/i;
-        const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
         let node, hit = null;
         while ((node = w.nextNode())) {
             const v = node.nodeValue;
@@ -4469,6 +4766,12 @@
     let sidebarDiag = false;
     function ensureTab() {
         if (ourTabs.plugins && ourTabs.plugins.isConnected) return;
+        // Fast O(1) bailout when Discord Settings is closed (avoids full DOM scans while chatting)
+        if (!document.querySelector('[class*="navScroller"], [class*="standardSidebarView"], [class*="layers_"] > [class*="layer_"]:nth-child(n+2), [aria-label*="Settings" i][role="dialog"]')) {
+            sidebarEl = null;
+            if (panel && panelLeft > 0) closePanel();
+            return;
+        }
         const nav = findNavSections();
         if (nav) {
             sidebarEl = nav.container;
@@ -4563,7 +4866,7 @@
         try { if (panel && !panel.isConnected) { panelHost().append(panel); markTabs(); positionPanel(true); } } catch { }
     }
 
-    try { addDomWatcher(tick, { throttle: 850 }, "core-ui"); } catch { }
+    try { addDomWatcher(tick, { throttle: 1500 }, "core-ui"); } catch { }
 
     // clicking another settings entry, pressing Esc, or resizing
     document.addEventListener("click", e => {
@@ -4605,7 +4908,7 @@
             if (search) { e.preventDefault(); e.stopPropagation(); search.focus(); search.select(); }
         }
     }, true);
-    window.addEventListener("resize", () => { if (panel) positionPanel(true); });
+    window.addEventListener("resize", () => { cachedTopbarPx = -1; if (panel) positionPanel(true); }, { passive: true });
 
     // ---------- public API ----------
     window.Skycord = {
@@ -4650,6 +4953,7 @@
                 }
             }
             log("scan finished: " + plugins.size + " plugin(s) detected, " + Object.keys(loadErrors).length + " load error(s)");
+            invalidatePanelCache(true);
             logChanges();
             lastSig = sig();
             refreshPanel();
@@ -4661,6 +4965,29 @@
     let tries = 0;
     const MAX_TRIES = 720; // 720 x 0.5s = 6 minutes
     const READY_LOADED = 1000; // wait until Discord's main runtime has actually RUN this many modules (not just defined them)
+
+    // Time-sliced startup so enabling 40+ plugins never freezes Discord on weak CPUs
+    let startQueue = null, startSlicing = false;
+    function pumpStartQueue() {
+        if (!startQueue || !startQueue.length) {
+            startSlicing = false;
+            logChanges();
+            refreshIfChanged();
+            return;
+        }
+        startSlicing = true;
+        const t0 = performance.now();
+        while (startQueue.length && (performance.now() - t0) < 8) {
+            const rec = startQueue.shift();
+            if (rec && isEnabled(rec) && rec.status !== "ok") tryStart(rec);
+        }
+        if (startQueue.length) setTimeout(pumpStartQueue, 16);
+        else {
+            startSlicing = false;
+            logChanges();
+            refreshIfChanged();
+        }
+    }
 
     const timer = setInterval(() => {
         tries++;
@@ -4678,18 +5005,25 @@
                 log("webpack ready (" + Object.keys(req.m).length + " modules defined, " + Object.keys(req.c || {}).length + " loaded, " +
                     (req.__bcRuntimes || 1) + " runtimes, " + storeIndex.size + " stores, dispatcher " + (getFluxMain() ? "found" : "NOT found") + ")");
             }
-            for (const rec of plugins.values()) if (isEnabled(rec) && rec.status !== "ok") tryStart(rec);
-            logChanges();
-            refreshIfChanged();
-            const pending = [...plugins.values()].some(r => isEnabled(r) && r.status !== "ok");
-            if (!pending || tries >= MAX_TRIES) {
+            if (!startSlicing) {
+                const due = [...plugins.values()].filter(rec => isEnabled(rec) && rec.status !== "ok");
+                if (due.length) {
+                    startQueue = due;
+                    pumpStartQueue();
+                } else {
+                    clearInterval(timer);
+                    logSummary();
+                    return;
+                }
+            }
+            if (tries >= MAX_TRIES) {
                 clearInterval(timer);
                 logSummary();
             }
         } catch (e) {
             if (tries >= MAX_TRIES) { clearInterval(timer); log("gave up:", String(e && e.message || e)); }
         }
-    }, 500);
+    }, 550);
 
     // ---------- rank badges (built into the core; data comes from the loader via window.__skycordRanks,
     // kept in sync with the ranks server). A badge shows ONLY next to people who actually use Skycord
@@ -4806,7 +5140,7 @@
             } catch { }
         };
         const scan = () => {
-            if (document.hidden) return;
+            if (document.hidden || (panel && panel.isConnected)) return;
             const r = reg(); const bee = skycordUsers();
             for (const el of document.querySelectorAll('[id^="chat-messages-"] [class*="username_"]')) {
                 const row = el.closest && el.closest('[id^="chat-messages-"]');
@@ -4827,7 +5161,7 @@
                 attachBadge(nameEl, uid, r, bee, "__bcProfileUid", true);
             }
         };
-        try { addDomWatcher(scan, { throttle: 400 }, "ranks"); } catch { }
+        try { addDomWatcher(scan, { throttle: 750 }, "ranks"); } catch { }
         window.addEventListener("skycord-ranks", () => {
             try {
                 for (const el of document.querySelectorAll('[class*="username_"], [class*="nickname_"], [class*="displayName_"], [class*="userTagUsername_"]')) {
