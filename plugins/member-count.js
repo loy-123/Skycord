@@ -19,8 +19,21 @@ window.Skycord.definePlugin({
         if (!GS || !SGS) return false;
 
         api.addStyle(`
+            [data-sc-mc-wrap="1"] {
+                display: flex !important;
+                flex-direction: column !important;
+                align-items: stretch !important;
+            }
+            [data-sc-mc-wrap="1"] > :not(.sc-mc-bar) {
+                flex: 1 1 auto !important;
+                min-height: 0 !important;
+                width: 100% !important;
+            }
             .sc-mc-bar {
-                flex: 0 0 auto;
+                flex: 0 0 auto !important;
+                height: auto !important;
+                align-self: stretch !important;
+                box-sizing: border-box;
                 display: flex; align-items: center; justify-content: space-between; gap: 8px;
                 margin: 10px 10px 4px; padding: 7px 11px; border-radius: 10px;
                 background: var(--background-secondary-alt, rgba(128, 128, 128, .08));
@@ -80,10 +93,14 @@ window.Skycord.definePlugin({
             const { total, online } = getCounts(gid);
             if (!total && !online) return;
 
-            // Remove any stray bars in other containers
+            // Remove any stray bars or attributes on old containers
             for (const old of document.querySelectorAll(".sc-mc-bar")) {
                 if (old.parentElement !== wrap) old.remove();
             }
+            for (const oldW of document.querySelectorAll('[data-sc-mc-wrap="1"]')) {
+                if (oldW !== wrap) oldW.removeAttribute("data-sc-mc-wrap");
+            }
+            wrap.setAttribute("data-sc-mc-wrap", "1");
             let bar = wrap.querySelector(":scope > .sc-mc-bar");
             const sig = gid + ":" + online + ":" + total;
             if (bar && bar.dataset.sig === sig) return;
@@ -113,6 +130,7 @@ window.Skycord.definePlugin({
 
         api.cleanup(() => {
             for (const el of document.querySelectorAll(".sc-mc-bar")) el.remove();
+            for (const w of document.querySelectorAll('[data-sc-mc-wrap="1"]')) w.removeAttribute("data-sc-mc-wrap");
         });
     },
 
