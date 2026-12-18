@@ -1,12 +1,12 @@
-// DM Profile Media Gallery: shows all shared pictures & videos from the current DM
+// DM Profile Media Gallery: loads ALL shared pictures, GIFs, videos & spoiler media from the current DM
 // directly inside the right-hand user profile sidebar (underneath Game Status / Bio / Member Since),
-// with a 1-click Hide/Show button right next to the header, All/Photos/Videos filters, Load More, and full lightbox viewer.
+// with a 1-click Hide/Show button right next to the header, All/Photos/Videos filters, auto-paging full history, and full lightbox viewer.
 window.Skycord.definePlugin({
     id: "profile-media",
     name: "DM Profile Media",
-    description: "Shows all shared photos and videos from your DM right inside the user profile sidebar under their game status, with a 1-click Hide/Show button.",
+    description: "Loads ALL shared photos, videos, GIFs & spoiler media from your DM right inside the user profile sidebar under their game status, with a 1-click Hide/Show button.",
     author: "Skycord",
-    version: "1.0.0",
+    version: "1.1.0",
     category: "Look",
     enabledByDefault: true,
     webpack: true,
@@ -28,17 +28,31 @@ window.Skycord.definePlugin({
             api.toast("Could not jump to message", "#e8c478", 1800);
         };
 
-        const IMG_EXT = /\.(png|jpe?g|webp|gif|avif|bmp)(?:[?#]|$)/i;
-        const VID_EXT = /\.(mp4|webm|mov|m4v)(?:[?#]|$)/i;
+        const IMG_EXT = /\.(png|jpe?g|webp|gif|avif|bmp|heic|jfif)(?:[?#]|$)/i;
+        const VID_EXT = /\.(mp4|webm|mov|m4v|mkv|ogv|avi)(?:[?#]|$)/i;
+        const RAW_MEDIA_URL = /https?:\/\/[^\s<>|)]+?\.(?:png|jpe?g|webp|gif|avif|mp4|webm|mov)(?:\?[^\s<>|)]*)?/gi;
 
-        // Per-channel media cache: cid -> { items: Map<urlKey, item>, offset, total, hasMore, fetchedAt, loading, searchFailed }
+        let stopped = false;
+
+        // Per-channel media cache:
+        // cid -> { items: Map<key, item>, cursors: { image, video, file }, done: { image, video, file },
+        //          running: boolean, allDone: boolean, totalEst: number, searchFailed: boolean, fallbackDone: boolean }
         const chanCache = new Map();
         const getBucket = cid => {
             let b = chanCache.get(cid);
             if (!b) {
-                b = { items: new Map(), offset: 0, total: 0, hasMore: true, fetchedAt: 0, loading: false, searchFailed: false };
+                b = {
+                    items: new Map(),
+                    cursors: { image: 0, video: 0, file: 0 },
+                    done: { image: false, video: false, file: false },
+                    totals: { image: 0, video: 0, file: 0 },
+                    running: false,
+                    allDone: false,
+                    searchFailed: false,
+                    fallbackDone: false
+                };
                 chanCache.set(cid, b);
-                if (chanCache.size > 40) chanCache.delete(chanCache.keys().next().value);
+                if (chanCache.size > 35) chanCache.delete(chanCache.keys().next().value);
             }
             return b;
         };
@@ -48,17 +62,13 @@ window.Skycord.definePlugin({
             try {
                 const u = new URL(url);
                 const h = u.hostname.toLowerCase();
-                if (h === "media.discordapp.net" || h === "cdn.discordapp.com") {
+                if (h === "media.discordapp.net") {
                     if (kind === "video") {
-                        // Discord media proxy serves a crisp static frame thumbnail when format=webp is requested on media.discordapp.net
-                        if (h === "media.discordapp.net") {
-                            u.searchParams.set("format", "webp");
-                            u.searchParams.set("width", "320");
-                            return u.toString();
-                        }
-                        return "";
+                        u.searchParams.set("format", "webp");
+                        u.searchParams.set("width", "320");
+                        return u.toString();
                     }
-                    u.searchParams.set("width", "280");
+                    u.searchParams.set("width", "300");
                     return u.toString();
                 }
             } catch { }
@@ -71,11 +81,16 @@ window.Skycord.definePlugin({
             const ts = msg.timestamp ? new Date(msg.timestamp).getTime() : Date.now();
             const author = msg.author ? (msg.author.globalName || msg.author.global_name || msg.author.username || "Unknown") : "Unknown";
             const mid = String(msg.id);
+            const rawContent = typeof msg.content === "string" ? msg.content : "";
+            const seenInMsg = new Set();
 
-            const push = (url, proxyUrl, kind, isGif, thumb) => {
+            const push = (url, proxyUrl, kind, isGif, isSpoiler, thumb) => {
                 const full = url || proxyUrl;
                 if (!full || !/^https?:\/\//i.test(full)) return;
-                const key = mid + "|" + full.split("?")[0];
+                const cleanBase = full.split("?")[0];
+                const key = mid + "|" + cleanBase;
+                if (seenInMsg.has(key)) return;
+                seenInMsg.add(key);
                 out.push({
                     key,
                     cid: String(cid),
@@ -84,6 +99,7 @@ window.Skycord.definePlugin({
                     author,
                     kind, // "image" | "video"
                     isGif: !!isGif,
+                    isSpoiler: !!isSpoiler,
                     url: full,
                     thumb: thumb || thumbUrlFor(proxyUrl || full, kind)
                 });
@@ -93,12 +109,17 @@ window.Skycord.definePlugin({
                 for (const a of msg.attachments) {
                     if (!a) continue;
                     const ct = String(a.content_type || a.contentType || "").toLowerCase();
-                    const fn = String(a.filename || a.url || "");
-                    if (ct.startsWith("video/") || VID_EXT.test(fn)) {
-                        push(a.url, a.proxy_url || a.proxyUrl, "video", false, thumbUrlFor(a.proxy_url || a.proxyUrl || "", "video"));
-                    } else if (ct.startsWith("image/") || IMG_EXT.test(fn)) {
-                        const isGif = ct === "image/gif" || /\.gif(?:[?#]|$)/i.test(fn);
-                        push(a.url, a.proxy_url || a.proxyUrl, "image", isGif, thumbUrlFor(a.proxy_url || a.proxyUrl || a.url, "image"));
+                    const fn = String(a.filename || "");
+                    const url = String(a.url || "");
+                    const proxy = String(a.proxy_url || a.proxyUrl || "");
+                    const isSpoiler = /^SPOILER_/i.test(fn) || /\/SPOILER_/i.test(url) || !!(a.flags && (a.flags & 1));
+                    const isVid = ct.startsWith("video/") || VID_EXT.test(fn) || VID_EXT.test(url);
+                    const isImg = ct.startsWith("image/") || IMG_EXT.test(fn) || IMG_EXT.test(url) || (!isVid && (Number(a.width) > 0 || Number(a.height) > 0));
+                    if (isVid) {
+                        push(url, proxy, "video", false, isSpoiler, thumbUrlFor(proxy, "video"));
+                    } else if (isImg) {
+                        const isGif = ct === "image/gif" || /\.gif(?:[?#]|$)/i.test(fn) || /\.gif(?:[?#]|$)/i.test(url);
+                        push(url, proxy, "image", isGif, isSpoiler, thumbUrlFor(proxy || url, "image"));
                     }
                 }
             }
@@ -107,25 +128,40 @@ window.Skycord.definePlugin({
                 for (const e of msg.embeds) {
                     if (!e) continue;
                     const type = String(e.type || "").toLowerCase();
+                    const embedUrl = String(e.url || "");
+                    const isSpoiler = !!(embedUrl && rawContent.includes("||") && rawContent.indexOf(embedUrl) >= 0 && /\|\|[^|]*https?:\/\//i.test(rawContent));
                     if (type === "gifv" && e.video && (e.video.url || e.video.proxyURL || e.video.proxy_url)) {
                         const vUrl = e.video.proxyURL || e.video.proxy_url || e.video.url;
                         const th = e.thumbnail && (e.thumbnail.proxyURL || e.thumbnail.proxy_url || e.thumbnail.url);
-                        push(vUrl, vUrl, "video", true, th || "");
+                        push(vUrl, vUrl, "video", true, isSpoiler, th || "");
                     } else if (e.video && (e.video.url || e.video.proxyURL || e.video.proxy_url)) {
                         const vUrl = e.video.proxyURL || e.video.proxy_url || e.video.url;
-                        if (VID_EXT.test(vUrl) || type === "video") {
-                            const th = e.thumbnail && (e.thumbnail.proxyURL || e.thumbnail.proxy_url || e.thumbnail.url);
-                            push(vUrl, vUrl, "video", false, th || "");
+                        const th = e.thumbnail && (e.thumbnail.proxyURL || e.thumbnail.proxy_url || e.thumbnail.url);
+                        if (VID_EXT.test(vUrl) || type === "video" || th) {
+                            push(vUrl, vUrl, "video", false, isSpoiler, th || "");
                         }
                     } else if (e.image && (e.image.url || e.image.proxyURL || e.image.proxy_url)) {
                         const iUrl = e.image.url || e.image.proxyURL || e.image.proxy_url;
                         const pUrl = e.image.proxyURL || e.image.proxy_url || iUrl;
-                        push(iUrl, pUrl, "image", /\.gif(?:[?#]|$)/i.test(iUrl), thumbUrlFor(pUrl, "image"));
-                    } else if (type === "image" && e.thumbnail && (e.thumbnail.url || e.thumbnail.proxyURL || e.thumbnail.proxy_url)) {
+                        push(iUrl, pUrl, "image", /\.gif(?:[?#]|$)/i.test(iUrl), isSpoiler, thumbUrlFor(pUrl, "image"));
+                    } else if ((type === "image" || type === "gifv") && e.thumbnail && (e.thumbnail.url || e.thumbnail.proxyURL || e.thumbnail.proxy_url)) {
                         const iUrl = e.thumbnail.url || e.thumbnail.proxyURL || e.thumbnail.proxy_url;
                         const pUrl = e.thumbnail.proxyURL || e.thumbnail.proxy_url || iUrl;
-                        push(iUrl, pUrl, "image", /\.gif(?:[?#]|$)/i.test(iUrl), thumbUrlFor(pUrl, "image"));
+                        push(iUrl, pUrl, "image", /\.gif(?:[?#]|$)/i.test(iUrl), isSpoiler, thumbUrlFor(pUrl, "image"));
                     }
+                }
+            }
+
+            // Also capture direct media URLs pasted inside spoiler tags ||https://...|| or plain text
+            if (rawContent && rawContent.includes("http")) {
+                RAW_MEDIA_URL.lastIndex = 0;
+                let m;
+                while ((m = RAW_MEDIA_URL.exec(rawContent))) {
+                    const u = m[0];
+                    const before = rawContent.slice(Math.max(0, m.index - 24), m.index);
+                    const isSpoiler = before.includes("||");
+                    const isVid = VID_EXT.test(u);
+                    push(u, u, isVid ? "video" : "image", /\.gif(?:[?#]|$)/i.test(u), isSpoiler, isVid ? "" : thumbUrlFor(u, "image"));
                 }
             }
             return out;
@@ -147,81 +183,154 @@ window.Skycord.definePlugin({
             } catch { return 0; }
         };
 
-        const fetchSearchPage = async (cid, reset) => {
+        const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+        const searchOnce = async (Rest, cid, hasType, offset) => {
+            for (let attempt = 0; attempt < 4; attempt++) {
+                if (stopped || cid !== getCurrentDmId()) return { aborted: true };
+                try {
+                    const res = await Rest.get({
+                        url: `/channels/${cid}/messages/search`,
+                        query: { has: hasType, offset, sort_by: "timestamp", sort_order: "desc" }
+                    });
+                    // 202 = Discord is warming the search index for this DM -> wait and retry
+                    if (res && res.status === 202) {
+                        const wait = Math.min(4000, Math.max(800, Number(res.body && res.body.retry_after || 1.2) * 1000));
+                        await sleep(wait);
+                        continue;
+                    }
+                    if (res && res.body) return { ok: true, body: res.body };
+                    return { ok: false };
+                } catch (err) {
+                    const st = err && (err.status || (err.body && err.body.status));
+                    if (st === 429) {
+                        const wait = Math.min(6000, Math.max(900, Number(err.body && err.body.retry_after || 1.5) * 1000 + 250));
+                        await sleep(wait);
+                        continue;
+                    }
+                    if (st === 202) {
+                        await sleep(1400);
+                        continue;
+                    }
+                    return { ok: false };
+                }
+            }
+            return { ok: false };
+        };
+
+        // Automatically paginate ALL pages of image + video + file (catches every photo, video, GIF, embed & SPOILER_ attachment!)
+        const loadAllMediaForDm = async (cid, reset) => {
             const b = getBucket(cid);
-            if (b.loading) return;
+            if (reset) {
+                b.cursors = { image: 0, video: 0, file: 0 };
+                b.done = { image: false, video: false, file: false };
+                b.totals = { image: 0, video: 0, file: 0 };
+                b.allDone = false;
+                b.searchFailed = false;
+                b.fallbackDone = false;
+            }
+            if (b.running || b.allDone) return;
             const Rest = getRest();
             if (!Rest || typeof Rest.get !== "function") {
                 b.searchFailed = true;
+                await loadAllViaHistoryFallback(cid);
                 return;
             }
-            b.loading = true;
+
+            b.running = true;
             renderCard(cid);
+            const KINDS = ["image", "video", "file"];
+            let anySearchOk = false;
+
             try {
-                const offset = reset ? 0 : b.offset;
-                // Run two clean queries or a combined query via Discord's own search endpoint
-                const fetchKind = async hasType => {
-                    try {
-                        const res = await Rest.get({
-                            url: `/channels/${cid}/messages/search`,
-                            query: { has: hasType, offset, sort_by: "timestamp", sort_order: "desc" }
-                        });
-                        return res && res.body ? res.body : null;
-                    } catch { return null; }
-                };
-                const [imgBody, vidBody] = await Promise.all([fetchKind("image"), fetchKind("video")]);
-                const bodies = [imgBody, vidBody].filter(Boolean);
-                if (!bodies.length) {
+                // Round-robin through image -> video -> file so photos, videos & spoilers all appear immediately
+                let safetyPages = 0;
+                while (!stopped && cid === getCurrentDmId() && safetyPages < 400) {
+                    const pendingKinds = KINDS.filter(k => !b.done[k]);
+                    if (!pendingKinds.length) {
+                        b.allDone = true;
+                        break;
+                    }
+                    let progressed = false;
+                    for (const k of pendingKinds) {
+                        if (stopped || cid !== getCurrentDmId()) break;
+                        const off = b.cursors[k];
+                        const r = await searchOnce(Rest, cid, k, off);
+                        if (r.aborted) break;
+                        if (!r.ok || !r.body) {
+                            b.done[k] = true;
+                            continue;
+                        }
+                        anySearchOk = true;
+                        progressed = true;
+                        safetyPages++;
+                        const body = r.body;
+                        const groups = Array.isArray(body.messages) ? body.messages : [];
+                        const totalRes = Number(body.total_results) || 0;
+                        b.totals[k] = Math.max(b.totals[k], totalRes);
+
+                        let addedNow = 0;
+                        for (const grp of groups) {
+                            const hit = Array.isArray(grp) ? (grp.find(x => x && x.hit) || grp[0]) : grp;
+                            if (!hit) continue;
+                            for (const item of extractMediaFromMsg(hit, cid)) {
+                                if (!b.items.has(item.key)) { b.items.set(item.key, item); addedNow++; }
+                            }
+                        }
+
+                        b.cursors[k] = off + groups.length;
+                        if (groups.length < 25 || (totalRes > 0 && b.cursors[k] >= totalRes)) {
+                            b.done[k] = true;
+                        }
+                        if (addedNow > 0 || b.done[k]) renderCard(cid);
+                        // Gentle pacing so Discord never rate-limits us while loading full DM history
+                        await sleep(320);
+                    }
+                    if (!progressed) break;
+                }
+
+                if (!anySearchOk && !stopped && cid === getCurrentDmId()) {
                     b.searchFailed = true;
+                    b.running = false;
+                    await loadAllViaHistoryFallback(cid);
                     return;
                 }
-                let maxGot = 0, totalEst = 0;
-                for (const body of bodies) {
-                    const groups = Array.isArray(body.messages) ? body.messages : [];
-                    if (groups.length > maxGot) maxGot = groups.length;
-                    totalEst += Number(body.total_results) || 0;
-                    for (const grp of groups) {
-                        const hit = Array.isArray(grp) ? (grp.find(x => x && x.hit) || grp[0]) : grp;
-                        if (!hit) continue;
-                        for (const item of extractMediaFromMsg(hit, cid)) {
-                            b.items.set(item.key, item);
-                        }
-                    }
-                }
-                b.offset = offset + 25;
-                b.total = Math.max(b.items.size, totalEst);
-                b.hasMore = maxGot >= 25;
-                b.fetchedAt = Date.now();
-                b.searchFailed = false;
-            } catch {
-                b.searchFailed = true;
             } finally {
-                b.loading = false;
-                renderCard(cid);
+                b.running = false;
+                if (cid === getCurrentDmId()) renderCard(cid);
             }
         };
 
-        const fetchOlderFallback = async cid => {
+        const loadAllViaHistoryFallback = async cid => {
             const b = getBucket(cid);
-            if (b.loading) return;
+            if (b.running || b.fallbackDone) return;
             const MA = api.webpack.findByProps(["fetchMessages"], "fetchMessages");
             const MS = getStore("MessageStore");
             if (!MA || typeof MA.fetchMessages !== "function") return;
-            b.loading = true;
+            b.running = true;
             renderCard(cid);
             try {
-                for (let i = 0; i < 2; i++) {
+                let lastOldest = "";
+                for (let page = 0; page < 15; page++) {
+                    if (stopped || cid !== getCurrentDmId()) break;
                     const col = MS && MS.getMessages && MS.getMessages(cid);
                     const arr = col ? (Array.isArray(col._array) ? col._array : (typeof col.toArray === "function" ? col.toArray() : [])) : [];
-                    const oldest = arr.length ? arr[0].id : undefined;
-                    await MA.fetchMessages({ channelId: cid, limit: 100, before: oldest });
-                    ingestFromMessageStore(cid);
-                    await new Promise(r => setTimeout(r, 380));
+                    const oldest = arr.length ? String(arr[0].id) : "";
+                    if (page > 0 && (!oldest || oldest === lastOldest)) { b.fallbackDone = true; b.allDone = true; break; }
+                    lastOldest = oldest;
+                    const beforeCount = arr.length;
+                    await MA.fetchMessages({ channelId: cid, limit: 100, before: oldest || undefined });
+                    const added = ingestFromMessageStore(cid);
+                    if (added > 0) renderCard(cid);
+                    const col2 = MS && MS.getMessages && MS.getMessages(cid);
+                    const arr2 = col2 ? (Array.isArray(col2._array) ? col2._array : (typeof col2.toArray === "function" ? col2.toArray() : [])) : [];
+                    if (arr2.length <= beforeCount) { b.fallbackDone = true; b.allDone = true; break; }
+                    await sleep(420);
                 }
             } catch { }
             finally {
-                b.loading = false;
-                renderCard(cid);
+                b.running = false;
+                if (cid === getCurrentDmId()) renderCard(cid);
             }
         };
 
@@ -257,7 +366,7 @@ window.Skycord.definePlugin({
                 display: flex; align-items: center; justify-content: space-between; gap: 6px;
             }
             .sc-pm-title {
-                display: inline-flex; align-items: center; gap: 6px;
+                display: inline-flex; align-items: center; gap: 6px; min-width: 0;
                 font: 700 11.5px "gg sans", "Inter", system-ui, sans-serif;
                 text-transform: uppercase; letter-spacing: .04em;
                 color: var(--header-secondary, #b5bac1);
@@ -267,7 +376,11 @@ window.Skycord.definePlugin({
                 padding: 1px 6px; border-radius: 999px;
                 background: rgba(255, 255, 255, .09); color: var(--header-primary, #f2f3f5);
             }
-            .sc-pm-acts { display: inline-flex; align-items: center; gap: 5px; }
+            .sc-pm-loading {
+                font: 600 10px ui-monospace, Consolas, monospace;
+                color: #9dbfea; text-transform: none; letter-spacing: 0;
+            }
+            .sc-pm-acts { display: inline-flex; align-items: center; gap: 5px; flex: none; }
             .sc-pm-hbtn {
                 all: unset; box-sizing: border-box;
                 height: 22px; padding: 0 8px; border-radius: 6px; cursor: pointer;
@@ -281,8 +394,8 @@ window.Skycord.definePlugin({
             .sc-pm-tabs { display: flex; gap: 5px; }
             .sc-pm-tab {
                 all: unset; box-sizing: border-box; flex: 1; text-align: center;
-                height: 24px; padding: 0 6px; border-radius: 7px; cursor: pointer;
-                font: 600 11px "gg sans", "Inter", system-ui, sans-serif;
+                height: 24px; padding: 0 5px; border-radius: 7px; cursor: pointer;
+                font: 600 10.5px "gg sans", "Inter", system-ui, sans-serif;
                 color: var(--text-muted, #949ba4); background: rgba(255, 255, 255, .04);
                 border: 1px solid rgba(255, 255, 255, .06);
                 transition: background .12s, color .12s, border-color .12s;
@@ -291,7 +404,7 @@ window.Skycord.definePlugin({
             .sc-pm-tab.on { background: rgba(255, 255, 255, .92); color: #09090b; border-color: transparent; font-weight: 700; }
             .sc-pm-grid {
                 display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
-                max-height: 290px; overflow-y: auto; scrollbar-width: thin;
+                max-height: 380px; overflow-y: auto; scrollbar-width: thin;
             }
             .sc-pm-tile {
                 position: relative; aspect-ratio: 1 / 1; border-radius: 8px; overflow: hidden;
@@ -307,8 +420,15 @@ window.Skycord.definePlugin({
             .sc-pm-badge {
                 position: absolute; bottom: 4px; right: 4px;
                 padding: 1px 5px; border-radius: 5px;
-                background: rgba(0, 0, 0, .74); color: #ffffff;
-                font: 700 9.5px ui-monospace, Consolas, monospace;
+                background: rgba(0, 0, 0, .78); color: #ffffff;
+                font: 700 9px ui-monospace, Consolas, monospace;
+                pointer-events: none;
+            }
+            .sc-pm-sp {
+                position: absolute; top: 4px; left: 4px;
+                padding: 1px 4px; border-radius: 4px;
+                background: rgba(240, 178, 50, .88); color: #09090b;
+                font: 800 8.5px ui-monospace, Consolas, monospace;
                 pointer-events: none;
             }
             .sc-pm-play {
@@ -320,14 +440,6 @@ window.Skycord.definePlugin({
             .sc-pm-empty {
                 padding: 14px 8px; text-align: center; font-size: 11.5px; color: var(--text-muted, #949ba4);
             }
-            .sc-pm-more {
-                all: unset; box-sizing: border-box; width: 100%; height: 28px; border-radius: 7px; cursor: pointer;
-                text-align: center; font: 700 11.5px "gg sans", "Inter", system-ui, sans-serif;
-                color: var(--text-normal, #e4e4e7); background: rgba(255, 255, 255, .07);
-                border: 1px solid rgba(255, 255, 255, .1);
-            }
-            .sc-pm-more:hover { background: rgba(255, 255, 255, .15); color: #ffffff; }
-            .sc-pm-more:disabled { opacity: .5; cursor: default; }
 
             .sc-pm-lb {
                 position: fixed; inset: 0; z-index: 100070; background: rgba(5,5,9,.86);
@@ -413,17 +525,19 @@ window.Skycord.definePlugin({
             closeBtn.addEventListener("click", closeLightbox);
 
             const dt = new Date(item.ts).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+            const tag = item.isSpoiler ? " · SPOILER" : "";
             const bar = api.ui.h("div", { class: "sc-pm-lb-bar" },
                 lbList.length > 1 ? prevBtn : api.ui.h("span"),
-                api.ui.h("span", { style: "color:#a1a1aa;padding:0 6px" }, `${item.author} · ${dt} (${lbIdx + 1}/${lbList.length})`),
+                api.ui.h("span", { style: "color:#a1a1aa;padding:0 6px" }, `${item.author} · ${dt}${tag} (${lbIdx + 1}/${lbList.length})`),
                 lbList.length > 1 ? nextBtn : api.ui.h("span"),
                 jumpBtn, openBtn, closeBtn);
 
             lightbox.append(stage, bar);
         };
 
-        // ---------- Profile Panel Mount & Rendering ----------
+        // ---------- Profile Panel Mount & Smooth Chunked Rendering ----------
         let filterMode = "all"; // "all" | "image" | "video"
+        let renderLimit = 48;
         let cardEl = null;
         let mountedCid = "";
         let loggedMount = false;
@@ -431,13 +545,11 @@ window.Skycord.definePlugin({
         const findProfileBody = () => {
             const isExcluded = el => !el || !!el.closest('[role="dialog"], [class*="modal_"], [class*="layerContainer_"], #skycord-panel');
 
-            // Strategy 1: Classic profile panel wrappers
             let panel = document.querySelector(
                 'aside[class*="profilePanel_"], div[class*="profilePanel_"], [class*="userPanelOuter_"], aside[class*="userProfile"], [class*="userProfileSidebar"]'
             );
             if (panel && isExcluded(panel)) panel = null;
 
-            // Strategy 2: Right-hand sibling of main[class*="chatContent_"] (modern 2025/2026 Discord DM profile sidebar)
             if (!panel) {
                 const main = document.querySelector('main[class*="chatContent_"]');
                 const parent = main && main.parentElement;
@@ -456,7 +568,6 @@ window.Skycord.definePlugin({
                 }
             }
 
-            // Strategy 3: Right-edge non-modal profile container with avatar/banner/footer
             if (!panel) {
                 for (const el of document.querySelectorAll('aside, [class*="outer_"]')) {
                     if (isExcluded(el)) continue;
@@ -471,7 +582,6 @@ window.Skycord.definePlugin({
                 }
             }
 
-            // Strategy 4: Anchor directly off the "View Full Profile" footer button inside the DM sidebar
             if (!panel) {
                 for (const btn of document.querySelectorAll("button")) {
                     if (isExcluded(btn)) continue;
@@ -485,7 +595,6 @@ window.Skycord.definePlugin({
             }
             if (!panel) return null;
 
-            // Pick the scrollable profile body container right underneath Game Status / Member Since (and above View Full Profile footer)
             const body =
                 panel.querySelector('[class*="userPanelInner_"] [class*="body_"]')
                 || panel.querySelector('[class*="inner_"] [class*="body_"]')
@@ -496,6 +605,51 @@ window.Skycord.definePlugin({
                 || panel.querySelector('[class*="scrollerBase_"]')
                 || panel.querySelector('[class*="inner_"]');
             return body || panel;
+        };
+
+        const makeTile = (item, idx, listRef) => {
+            const tile = document.createElement("div");
+            tile.className = "sc-pm-tile";
+            tile.title = `${item.author} · ${new Date(item.ts).toLocaleDateString()}${item.isSpoiler ? " (Spoiler)" : ""}`;
+            if (item.kind === "video" && !item.thumb) {
+                const v = document.createElement("video");
+                v.src = item.url + (item.url.includes("#") ? "" : "#t=0.1");
+                v.muted = true;
+                v.preload = "metadata";
+                v.playsInline = true;
+                tile.append(v);
+            } else {
+                const img = document.createElement("img");
+                img.src = item.thumb || item.url;
+                img.loading = "lazy";
+                img.decoding = "async";
+                img.onerror = () => {
+                    if (item.kind === "video") {
+                        img.remove();
+                        const v = document.createElement("video");
+                        v.src = item.url + (item.url.includes("#") ? "" : "#t=0.1");
+                        v.muted = true; v.preload = "metadata"; v.playsInline = true;
+                        tile.prepend(v);
+                    } else if (img.src !== item.url) {
+                        img.src = item.url;
+                    }
+                };
+                tile.append(img);
+            }
+            if (item.isSpoiler) {
+                tile.append(api.ui.h("span", { class: "sc-pm-sp" }, "SPOILER"));
+            }
+            if (item.kind === "video") {
+                tile.append(api.ui.h("div", { class: "sc-pm-play" }, "▶"));
+                tile.append(api.ui.h("span", { class: "sc-pm-badge" }, item.isGif ? "GIF" : "VID"));
+            } else if (item.isGif) {
+                tile.append(api.ui.h("span", { class: "sc-pm-badge" }, "GIF"));
+            }
+            tile.addEventListener("click", () => {
+                lbList = listRef;
+                showLightboxAt(idx);
+            });
+            return tile;
         };
 
         const renderCard = cid => {
@@ -511,7 +665,6 @@ window.Skycord.definePlugin({
                     cardEl = document.createElement("div");
                     cardEl.className = "sc-pm-card";
                 }
-                // Match horizontal alignment if body itself has no left/right padding
                 try {
                     const pl = parseFloat(getComputedStyle(body).paddingLeft) || 0;
                     cardEl.style.margin = pl < 6 ? "10px 12px 10px" : "10px 0 6px";
@@ -524,6 +677,9 @@ window.Skycord.definePlugin({
                     api.log("mounted Shared Media in DM profile sidebar (" + (body.className || body.tagName).slice(0, 60) + ")");
                 }
             }
+
+            const prevGrid = cardEl.querySelector(".sc-pm-grid");
+            const prevScrollTop = prevGrid ? prevGrid.scrollTop : 0;
 
             const b = getBucket(cid);
             const allItems = [...b.items.values()].sort((a, c) => c.ts - a.ts);
@@ -546,18 +702,22 @@ window.Skycord.definePlugin({
             const refreshBtn = api.ui.h("button", {
                 type: "button",
                 class: "sc-pm-hbtn",
-                title: "Refresh media from DM history"
+                title: "Rescan all media in this DM"
             }, "↻");
             refreshBtn.addEventListener("click", e => {
                 e.preventDefault(); e.stopPropagation();
+                renderLimit = 48;
                 ingestFromMessageStore(cid);
-                fetchSearchPage(cid, true);
+                loadAllMediaForDm(cid, true);
             });
 
+            const titleWrap = api.ui.h("span", { class: "sc-pm-title" },
+                "Shared Media",
+                api.ui.h("span", { class: "sc-pm-cnt" }, String(allItems.length)),
+                b.running ? api.ui.h("span", { class: "sc-pm-loading" }, "loading all…") : api.ui.h("span"));
+
             const head = api.ui.h("div", { class: "sc-pm-head" },
-                api.ui.h("span", { class: "sc-pm-title" },
-                    "Shared Media",
-                    api.ui.h("span", { class: "sc-pm-cnt" }, String(allItems.length))),
+                titleWrap,
                 api.ui.h("div", { class: "sc-pm-acts" },
                     !hidden ? refreshBtn : api.ui.h("span"),
                     toggleBtn));
@@ -569,7 +729,7 @@ window.Skycord.definePlugin({
             const vidCnt = allItems.filter(x => x.kind === "video").length;
             const mkTab = (id, lbl) => {
                 const t = api.ui.h("button", { type: "button", class: "sc-pm-tab" + (filterMode === id ? " on" : "") }, lbl);
-                t.addEventListener("click", () => { filterMode = id; renderCard(cid); });
+                t.addEventListener("click", () => { filterMode = id; renderLimit = 48; renderCard(cid); });
                 return t;
             };
             cardEl.append(api.ui.h("div", { class: "sc-pm-tabs" },
@@ -579,66 +739,32 @@ window.Skycord.definePlugin({
 
             if (!filtered.length) {
                 cardEl.append(api.ui.h("div", { class: "sc-pm-empty" },
-                    b.loading ? "Scanning DM media…" : "No shared " + (filterMode === "all" ? "media" : filterMode + "s") + " found yet."));
-            } else {
-                const grid = api.ui.h("div", { class: "sc-pm-grid" });
-                filtered.forEach((item, idx) => {
-                    const tile = document.createElement("div");
-                    tile.className = "sc-pm-tile";
-                    tile.title = `${item.author} · ${new Date(item.ts).toLocaleDateString()}`;
-                    if (item.kind === "video" && !item.thumb) {
-                        const v = document.createElement("video");
-                        v.src = item.url + (item.url.includes("#") ? "" : "#t=0.1");
-                        v.muted = true;
-                        v.preload = "metadata";
-                        v.playsInline = true;
-                        tile.append(v);
-                    } else {
-                        const img = document.createElement("img");
-                        img.src = item.thumb || item.url;
-                        img.loading = "lazy";
-                        img.decoding = "async";
-                        img.onerror = () => {
-                            if (item.kind === "video") {
-                                img.remove();
-                                const v = document.createElement("video");
-                                v.src = item.url + (item.url.includes("#") ? "" : "#t=0.1");
-                                v.muted = true; v.preload = "metadata"; v.playsInline = true;
-                                tile.prepend(v);
-                            }
-                        };
-                        tile.append(img);
-                    }
-                    if (item.kind === "video") {
-                        tile.append(api.ui.h("div", { class: "sc-pm-play" }, "▶"));
-                        tile.append(api.ui.h("span", { class: "sc-pm-badge" }, item.isGif ? "GIF" : "VID"));
-                    } else if (item.isGif) {
-                        tile.append(api.ui.h("span", { class: "sc-pm-badge" }, "GIF"));
-                    }
-                    tile.addEventListener("click", () => {
-                        lbList = filtered;
-                        showLightboxAt(idx);
-                    });
-                    grid.append(tile);
-                });
-                cardEl.append(grid);
+                    b.running ? "Loading all media in this DM…" : "No shared " + (filterMode === "all" ? "media" : filterMode + "s") + " found."));
+                return;
             }
 
-            if (b.hasMore || b.searchFailed) {
-                const moreBtn = api.ui.h("button", { type: "button", class: "sc-pm-more" },
-                    b.loading ? "Loading…" : "Load More Media");
-                moreBtn.disabled = b.loading;
-                moreBtn.addEventListener("click", () => {
-                    if (b.searchFailed) fetchOlderFallback(cid);
-                    else fetchSearchPage(cid, false);
-                });
-                cardEl.append(moreBtn);
-            }
+            const grid = api.ui.h("div", { class: "sc-pm-grid" });
+            const slice = filtered.slice(0, renderLimit);
+            slice.forEach((item, idx) => grid.append(makeTile(item, idx, filtered)));
+
+            // Smooth infinite scroll inside the grid so even 1,000+ photos/videos stay 60fps
+            grid.addEventListener("scroll", () => {
+                if (renderLimit >= filtered.length) return;
+                if (grid.scrollTop + grid.clientHeight >= grid.scrollHeight - 120) {
+                    const prev = renderLimit;
+                    renderLimit = Math.min(filtered.length, renderLimit + 48);
+                    for (let i = prev; i < renderLimit; i++) {
+                        grid.append(makeTile(filtered[i], i, filtered));
+                    }
+                }
+            }, { passive: true });
+
+            cardEl.append(grid);
+            if (prevScrollTop > 0) grid.scrollTop = prevScrollTop;
         };
 
-        let loggedMiss = false;
         const syncPanel = () => {
-            if (document.hidden) return;
+            if (document.hidden || stopped) return;
             const cid = getCurrentDmId();
             if (!cid) {
                 mountedCid = "";
@@ -646,34 +772,23 @@ window.Skycord.definePlugin({
                 return;
             }
             const body = findProfileBody();
-            if (!body) {
-                if (!loggedMiss) {
-                    loggedMiss = true;
-                    const main = document.querySelector('main[class*="chatContent_"]');
-                    const sibs = main && main.parentElement ? [...main.parentElement.children].map(c => c.tagName + "." + String(c.className || "").slice(0, 30)).join(", ") : "no-main";
-                    api.log("DM " + cid + " profile sidebar not open/found yet (sibs: " + sibs + ")");
-                }
-                return;
-            }
-            loggedMiss = false;
+            if (!body) return;
             const changedDm = cid !== mountedCid;
             const detached = !cardEl || cardEl.parentElement !== body;
             if (!changedDm && !detached) return;
 
+            if (changedDm) renderLimit = 48;
             mountedCid = cid;
             ingestFromMessageStore(cid);
             renderCard(cid);
 
             const b = getBucket(cid);
-            // Auto-fetch full DM media search once per DM (cached 90s)
-            if (!b.loading && (Date.now() - b.fetchedAt > 90000)) {
-                fetchSearchPage(cid, b.offset === 0);
+            if (!b.allDone && !b.running) {
+                loadAllMediaForDm(cid, false);
             }
         };
 
         api.on(document, "visibilitychange", () => { if (!document.hidden) setTimeout(syncPanel, 60); });
-
-        // Live updates when switching DMs or sending/receiving/deleting media
         api.flux.subscribe("CHANNEL_SELECT", () => setTimeout(syncPanel, 90));
         api.flux.subscribe("LOAD_MESSAGES_SUCCESS", payload => {
             const cid = payload && payload.channelId ? String(payload.channelId) : "";
@@ -715,6 +830,7 @@ window.Skycord.definePlugin({
 
         this.__refresh = () => { const c = getCurrentDmId(); if (c) renderCard(c); };
         api.cleanup(() => {
+            stopped = true;
             this.__refresh = null;
             closeLightbox();
             if (cardEl) { cardEl.remove(); cardEl = null; }
@@ -727,7 +843,7 @@ window.Skycord.definePlugin({
     options(api) {
         const self = this;
         return [
-            api.ui.note("Shows all photos and videos shared in the active DM right inside the right-hand user profile sidebar (under their game status / bio), with a 1-click Hide/Show button."),
+            api.ui.note("Automatically loads ALL photos, videos, GIFs & spoiler media from the entire DM right inside the right-hand user profile sidebar, with a 1-click Hide/Show button."),
             api.ui.row("Hide shared media by default", api.ui.toggle(!!api.settings.get("hidden", false), v => {
                 api.settings.set("hidden", v);
                 if (self.__refresh) self.__refresh();
