@@ -1396,6 +1396,7 @@
     #bc-topbar-plugins-btn:hover{color:#ffffff;background:rgba(255,255,255,.09);transform:translateY(-1px)}
     #bc-topbar-plugins-btn:active{transform:scale(.93)}
     #bc-topbar-plugins-btn.on{color:#ffffff;background:rgba(255,255,255,.15);box-shadow:0 0 12px rgba(255,255,255,.16)}
+    #bc-topbar-plugins-btn.sc-fixed{position:fixed!important;top:4px!important;right:144px!important;z-index:99998!important}
     #bc-topbar-plugins-btn svg{width:19px;height:19px;fill:currentColor;display:block;transition:filter .18s}
     #bc-topbar-plugins-btn:hover svg,#bc-topbar-plugins-btn.on svg{filter:drop-shadow(0 0 6px rgba(255,255,255,.45))}
     section[class*="panels_"]{background:var(--background-secondary,var(--background-base-lower,#0a0f18))!important;border:none!important;border-radius:10px!important;outline:none!important;box-shadow:0 -10px 24px rgba(0,0,0,.32)!important}
@@ -6428,31 +6429,57 @@
     }
 
     function ensureTopbarPluginsBtn() {
+        const isTopVisible = el => {
+            if (!el || !el.isConnected) return false;
+            const r = el.getBoundingClientRect();
+            return r.width >= 12 && r.height >= 12 && r.top >= -4 && r.top < 72 && r.right > 0 && r.left < window.innerWidth;
+        };
         const existing = document.getElementById("bc-topbar-plugins-btn");
-        if (existing && existing.isConnected) {
+        if (existing && isTopVisible(existing) && !existing.classList.contains("sc-fixed")) {
+            existing.classList.toggle("on", !!(panel && panel.isConnected));
+            return;
+        }
+
+        // Priority 1: visible Inbox / Recents icon in the top bar
+        let anchor = null;
+        for (const el of document.querySelectorAll('[aria-label="Inbox"], [aria-label="Odebrane"], [aria-label*="Inbox" i], [aria-label*="Skrzynk" i], [class*="recentsIcon"]')) {
+            if (isTopVisible(el)) { anchor = el; break; }
+        }
+
+        // Priority 2: visible top-right titleBar / trailing bar (insert before first icon button or before Minimize)
+        if (!anchor) {
+            const bars = [...document.querySelectorAll('[class*="bar_"] [class*="trailing_"], [class*="titleBar_"], [class*="typeWindows_"], [class*="trailing_"]')]
+                .filter(el => {
+                    const r = el.getBoundingClientRect();
+                    return r.width >= 40 && r.height >= 16 && r.top >= -4 && r.top < 68 && r.right > window.innerWidth - 420;
+                })
+                .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+            for (const bar of bars) {
+                const btns = [...bar.querySelectorAll('button, [role="button"], a[href]')].filter(el => el.id !== "bc-topbar-plugins-btn" && isTopVisible(el));
+                if (!btns.length) continue;
+                const nonWin = btns.find(el => {
+                    const al = (el.getAttribute("aria-label") || "").toLowerCase();
+                    return !/\b(minimi|maximi|close|zamknij|minimalizuj|maksymalizuj)\b/.test(al) && !!el.querySelector("svg");
+                });
+                anchor = nonWin || btns[0];
+                if (anchor) break;
+            }
+        }
+
+        if (anchor) {
+            while (anchor.parentElement && anchor.parentElement.children.length === 1 && anchor.parentElement !== document.body) {
+                anchor = anchor.parentElement;
+            }
+        }
+        const host = anchor && anchor.parentElement;
+
+        // If we already mounted a fixed fallback and still found no real topbar host, keep it
+        if (!host && existing && existing.isConnected && existing.classList.contains("sc-fixed")) {
             existing.classList.toggle("on", !!(panel && panel.isConnected));
             return;
         }
         if (existing) existing.remove();
-        const bar = document.querySelector('[class*="trailing_"], [class*="titleBar_"], [class*="typeWindows_"]');
-        let inbox = (bar && bar.querySelector('[aria-label="Inbox"], [aria-label="Odebrane"], [aria-label*="Inbox" i], [class*="recentsIcon"]'))
-            || document.querySelector('[aria-label="Inbox"], [aria-label="Odebrane"], [class*="recentsIcon"]');
-        if (!inbox && bar) {
-            // Locale-independent structural fallback inside Discord's topbar trailing group
-            inbox = [...bar.querySelectorAll('button, [role="button"], a[href]')].find(el => {
-                if (el.id === "bc-topbar-plugins-btn") return false;
-                const al = (el.getAttribute("aria-label") || "").toLowerCase();
-                if (/\b(minimi|maximi|close|zamknij|minimalizuj|maksymalizuj)\b/.test(al)) return false;
-                return !!el.querySelector("svg");
-            }) || null;
-        }
-        if (!inbox) return;
-        let anchor = inbox;
-        while (anchor.parentElement && anchor.parentElement.children.length === 1 && anchor.parentElement !== document.body) {
-            anchor = anchor.parentElement;
-        }
-        const host = anchor.parentElement;
-        if (!host) return;
+
         ensureStyle();
         const b = document.createElement("button");
         b.id = "bc-topbar-plugins-btn";
@@ -6474,7 +6501,13 @@
             e.stopPropagation();
             openQuickTools(b);
         });
-        host.insertBefore(b, anchor);
+        if (host && anchor) {
+            host.insertBefore(b, anchor);
+        } else if (document.body) {
+            // Priority 3 failsafe: always visible in top-right next to window controls
+            b.classList.add("sc-fixed");
+            document.body.append(b);
+        }
     }
 
     function tick() {
@@ -7300,4 +7333,6 @@
 
     coreReady = true;
     tick();
+    setTimeout(() => { try { ensureTopbarPluginsBtn(); } catch { } }, 400);
+    setTimeout(() => { try { ensureTopbarPluginsBtn(); } catch { } }, 1800);
 })();

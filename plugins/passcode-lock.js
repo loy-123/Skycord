@@ -316,7 +316,8 @@ window.Skycord.definePlugin({
             const cancelBtn = !isUnlock ? h("button", { type: "button", class: "pcl-link" }, "Cancel") : null;
 
             wrap.append(lk, input, submit);
-            card.append(topEl, nm, badge, sub, wrap, meterWrap, delay, recToggle, cancelBtn);
+            card.append(topEl, nm, badge, sub, wrap, meterWrap, delay, recToggle);
+            if (cancelBtn) card.append(cancelBtn);
             overlay.append(h("div", { class: "pcl-glow" }), card);
 
             const syncModeUi = () => {
@@ -714,21 +715,38 @@ window.Skycord.definePlugin({
     options(api) {
         const h = api.ui.h;
         const self = this;
-        const has = () => self.__hasCode && self.__hasCode();
+        const has = () => {
+            if (self.__hasCode) return !!self.__hasCode();
+            const infoPcl = window.__skycordInfo && window.__skycordInfo.pcl;
+            const leg = api.settings.get("data", null);
+            return !!((infoPcl && infoPcl.configured) || (leg && typeof leg === "object" && leg.hash));
+        };
+        const ensureEnabledThen = fn => {
+            if (self.__openEditor) { fn(); return; }
+            try {
+                if (window.Skycord && typeof window.Skycord.enable === "function") {
+                    window.Skycord.enable("passcode-lock", true);
+                }
+            } catch { }
+            setTimeout(() => {
+                if (self.__openEditor) fn();
+                else api.toast("Turn Passcode Lock ON first, then try again.", "#e8c478", 2400);
+            }, 35);
+        };
 
         const row = h("div", { style: "display:flex;gap:10px;flex-wrap:wrap;margin:2px 0 4px" });
         const setBtn = h("button", { type: "button", class: "fc-btn", style: "height:32px" }, has() ? "Change passcode" : "Set up passcode");
         const lockBtn = h("button", { type: "button", class: "fc-btn sec", style: "height:32px" }, "Lock now");
         const clearBtn = h("button", { type: "button", class: "fc-btn sec", style: "height:32px" }, "Remove passcode");
         const refresh = () => { setBtn.textContent = has() ? "Change passcode" : "Set up passcode"; clearBtn.style.display = has() ? "" : "none"; };
-        setBtn.addEventListener("click", () => { if (self.__openEditor) self.__openEditor(refresh); });
+        setBtn.addEventListener("click", () => ensureEnabledThen(() => { if (self.__openEditor) self.__openEditor(refresh); }));
         lockBtn.addEventListener("click", () => {
             if (!has()) { api.toast("Set a passcode first", "#e8c478", 2200); return; }
-            if (self.__lock) self.__lock();
+            ensureEnabledThen(() => { if (self.__lock) self.__lock(); });
         });
         clearBtn.addEventListener("click", () => {
-            if (!has() || !self.__clearCode) return;
-            self.__clearCode(refresh);
+            if (!has()) return;
+            ensureEnabledThen(() => { if (self.__clearCode) self.__clearCode(refresh); });
         });
         refresh();
         row.append(setBtn, lockBtn, clearBtn);
