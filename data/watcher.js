@@ -213,10 +213,12 @@ function copyDirInto(srcDir, dstDir, onlyExt, skipNames) {
     if (!fs.existsSync(srcDir)) return changed;
     try { fs.mkdirSync(dstDir, { recursive: true }); } catch { }
     for (const name of fs.readdirSync(srcDir)) {
-        if (skipNames && skipNames.has(name.toLowerCase())) continue;
+        if (name === "." || name === ".." || (skipNames && skipNames.has(name.toLowerCase()))) continue;
         const s = path.join(srcDir, name), d = path.join(dstDir, name);
-        let st; try { st = fs.statSync(s); } catch { continue; }
+        let st; try { st = fs.lstatSync(s); } catch { continue; }
+        if (st.isSymbolicLink()) continue; // never follow symlinks from extracted archives
         if (st.isDirectory()) { changed.push(...copyDirInto(s, d, onlyExt, skipNames)); continue; }
+        if (!st.isFile()) continue;
         if (onlyExt && !onlyExt.some(e => name.toLowerCase().endsWith(e))) continue;
         let buf; try { buf = fs.readFileSync(s); } catch { continue; }
         let old = null; try { old = fs.readFileSync(d); } catch { }
@@ -224,25 +226,31 @@ function copyDirInto(srcDir, dstDir, onlyExt, skipNames) {
     }
     return changed;
 }
-// Extract a .zip on Windows. tar.exe reads an argument like "C:\x.zip" as a remote host ("host:path"),
-// failing with "Cannot connect to C:", so we run it from the archive's folder with bare filenames.
-// Falls back to PowerShell's Expand-Archive, which handles drive-letter paths fine.
+// Safe Zip-Slip-proof archive extractor: validates every entry resolves strictly inside `dir` before writing.
 function extractZip(zip, dir) {
-    try {
-        execFileSync("tar.exe", ["-xf", path.basename(zip), "-C", path.basename(dir)],
-            { windowsHide: true, cwd: path.dirname(zip) });
-        return;
-    } catch (e1) {
-        try {
-            execFileSync("powershell.exe",
-                ["-NoProfile", "-NonInteractive", "-Command",
-                    "Expand-Archive -LiteralPath " + JSON.stringify(zip) + " -DestinationPath " + JSON.stringify(dir) + " -Force"],
-                { windowsHide: true });
-            return;
-        } catch (e2) {
-            throw new Error("extract failed (tar: " + (e1 && e1.message) + "; ps: " + (e2 && e2.message) + ")");
-        }
-    }
+    const ps = [
+        "Add-Type -AssemblyName System.IO.Compression.FileSystem;",
+        "$zipPath = $env:SC_ZIP;",
+        "$dest = [System.IO.Path]::GetFullPath($env:SC_DEST);",
+        "if (-not $dest.EndsWith([System.IO.Path]::DirectorySeparatorChar)) { $dest += [System.IO.Path]::DirectorySeparatorChar };",
+        "$arc = [System.IO.Compression.ZipFile]::OpenRead($zipPath);",
+        "try {",
+        "  foreach ($e in $arc.Entries) {",
+        "    $name = $e.FullName -replace '/', '\\';",
+        "    if ([string]::IsNullOrWhiteSpace($name) -or $name.StartsWith('\\') -or $name -match '^[A-Za-z]:') { throw ('Unsafe zip path: ' + $e.FullName) };",
+        "    $out = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($dest, $name));",
+        "    if (-not $out.StartsWith($dest, [System.StringComparison]::OrdinalIgnoreCase)) { throw ('Zip Slip blocked: ' + $e.FullName) };",
+        "    if ($e.FullName.EndsWith('/')) { [System.IO.Directory]::CreateDirectory($out) | Out-Null; continue };",
+        "    $parent = [System.IO.Path]::GetDirectoryName($out);",
+        "    if ($parent) { [System.IO.Directory]::CreateDirectory($parent) | Out-Null };",
+        "    [System.IO.Compression.ZipFileExtensions]::ExtractToFile($e, $out, $true);",
+        "  }",
+        "} finally { $arc.Dispose() }"
+    ].join(" ");
+    execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], {
+        windowsHide: true,
+        env: Object.assign({}, process.env, { SC_ZIP: path.resolve(zip), SC_DEST: path.resolve(dir) })
+    });
 }
 let lastCommitEtag = null;
 async function ghFetch(url, token, asBuffer, etag) {
@@ -266,11 +274,16 @@ async function syncFromRepo(force) {
     if (isSyncing) return;
     const cfg = readUpdateConfig();
     if (!cfg || cfg.enabled === false || !cfg.owner || !cfg.repo || /YOUR_GITHUB/i.test(String(cfg.owner))) return; // not configured yet
+    if (!/^[A-Za-z0-9_.-]{1,100}$/.test(String(cfg.owner)) || !/^[A-Za-z0-9_.-]{1,100}$/.test(String(cfg.repo))) {
+        log("[Update] rejected invalid owner/repo in update.json");
+        return;
+    }
     isSyncing = true;
     const tmpZip = path.join(os.tmpdir(), "skycord-update-" + process.pid + ".zip");
     const tmpDir = path.join(os.tmpdir(), "skycord-update-" + process.pid);
     try {
-        const branch = cfg.branch || "main";
+        const branch = String(cfg.branch || "main");
+        if (!/^[A-Za-z0-9_./-]{1,100}$/.test(branch) || branch.includes("..")) throw new Error("invalid branch name");
         let latest, latestMsg = "";
         try {
             const resp = await ghFetch(`https://api.github.com/repos/${cfg.owner}/${cfg.repo}/commits/${encodeURIComponent(branch)}?per_page=1`, cfg.token, false, force ? null : lastCommitEtag);
@@ -280,13 +293,20 @@ async function syncFromRepo(force) {
             latest = commitObj && commitObj.sha;
             latestMsg = String((commitObj && commitObj.commit && commitObj.commit.message) || "").split(/\r?\n/)[0].trim();
         } catch { return; } // offline / rate-limited / repo not found -> stay quiet, retry next tick
-        if (!latest) return;
+        if (!latest || !/^[a-f0-9]{40}$/i.test(latest)) return;
         const prevState = readUpdateState();
         const prevSha = prevState.sha || null;
         if (!force && prevSha === latest) return; // already up to date
 
         log("[Update] new version " + latest.slice(0, 7) + " on " + cfg.owner + "/" + cfg.repo + " - downloading");
         const buf = await ghFetch(`https://codeload.github.com/${cfg.owner}/${cfg.repo}/zip/${latest}`, cfg.token, true);
+        if (cfg.publicKey && typeof cfg.publicKey === "string") {
+            const crypto = require("crypto");
+            const sigBuf = await ghFetch(`https://raw.githubusercontent.com/${cfg.owner}/${cfg.repo}/${latest}/data/release.sig`, cfg.token, true);
+            const sigBytes = Buffer.from(sigBuf.toString("utf8").trim(), "base64");
+            const ok = crypto.verify(null, buf, cfg.publicKey, sigBytes);
+            if (!ok) throw new Error("update archive signature verification failed");
+        }
         fs.writeFileSync(tmpZip, buf);
         try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { }
         fs.mkdirSync(tmpDir, { recursive: true });

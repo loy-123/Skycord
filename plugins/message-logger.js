@@ -279,7 +279,7 @@ window.Skycord.definePlugin({
         const syncToDisk = r => {
             try {
                 const cat = r.guild ? "servers" : "dms";
-                console.log("[skycord] cmd:log-entry:" + JSON.stringify({
+                api.command("log-entry:" + JSON.stringify({
                     category: cat,
                     id: r.id,
                     ch: r.ch,
@@ -972,7 +972,7 @@ window.Skycord.definePlugin({
             if (rec) {
                 const cat = rec.guild ? "servers" : "dms";
                 for (const a of rec.attachments || []) if (a.key) { mediaDel(a.key); const u = objUrls.get(a.key); if (u) { URL.revokeObjectURL(u); objUrls.delete(a.key); } }
-                try { console.log("[skycord] cmd:log-remove:" + JSON.stringify({ category: cat, id })); } catch { }
+                try { api.command("log-remove:" + JSON.stringify({ category: cat, id })); } catch { }
             }
             log = log.filter(q => q.id !== id);
             logged.delete(id);
@@ -1000,7 +1000,7 @@ window.Skycord.definePlugin({
                 syncDiskLogCache("servers");
                 save();
                 saveDismissed();
-                try { console.log("[skycord] cmd:log-clear:servers"); } catch { }
+                try { api.command("log-clear:servers"); } catch { }
                 document.querySelectorAll("li.blx-del").forEach(el => {
                     if (el.getAttribute("data-guild")) el.remove();
                 });
@@ -1014,7 +1014,7 @@ window.Skycord.definePlugin({
                 syncDiskLogCache("dms");
                 save();
                 saveDismissed();
-                try { console.log("[skycord] cmd:log-clear:dms"); } catch { }
+                try { api.command("log-clear:dms"); } catch { }
                 document.querySelectorAll("li.blx-del").forEach(el => {
                     if (!el.getAttribute("data-guild")) el.remove();
                 });
@@ -1029,7 +1029,7 @@ window.Skycord.definePlugin({
             syncDiskLogCache("all");
             save();
             saveDismissed();
-            try { console.log("[skycord] cmd:log-clear:all"); } catch { }
+            try { api.command("log-clear:all"); } catch { }
             document.querySelectorAll("li.blx-del").forEach(el => el.remove());
             changed();
         }

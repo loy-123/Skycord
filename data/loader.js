@@ -4,12 +4,16 @@
 // Runs media.ps1 for the "Spotify Controls" plugin to bridge Windows media controls.
 
 const electron = require("electron");
-const { app, shell, nativeImage, Tray } = electron;
+const { app, shell, nativeImage, Tray, safeStorage } = electron;
 const { spawn } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const os = require("os");
+const dns = require("dns");
+const net = require("net");
+
+const IPC_NONCE = crypto.randomBytes(16).toString("hex");
 
 const skycordDir = path.join(__dirname, "..");
 const logsDir = path.join(skycordDir, "logs");
@@ -639,27 +643,90 @@ function clearCategoryFromDisk(category) {
     }
 }
 
-// ---------- disk config & folders persistence (debounced async writes) ----------
+// ---------- disk config & folders persistence (debounced async writes + DPAPI secret protection) ----------
 const configFile = path.join(skycordDir, "config.json");
 const foldersFile = path.join(skycordDir, "data", "folders.json");
+const clientAuthFile = path.join(skycordDir, "data", "client-auth.bin");
 let pendingConfigData = null, configWriteTimer = null;
 let pendingFoldersData = null, foldersWriteTimer = null;
+
+function canUseSafeStorage() {
+    try { return !!(safeStorage && typeof safeStorage.isEncryptionAvailable === "function" && safeStorage.isEncryptionAvailable()); }
+    catch { return false; }
+}
+function dpapiProtect(plain) {
+    if (!plain || typeof plain !== "string" || plain.startsWith("dpapi:")) return plain;
+    if (!canUseSafeStorage()) return plain;
+    try { return "dpapi:" + safeStorage.encryptString(plain).toString("base64"); } catch { return plain; }
+}
+function dpapiUnprotect(val) {
+    if (!val || typeof val !== "string" || !val.startsWith("dpapi:")) return val;
+    if (!canUseSafeStorage()) return "";
+    try { return safeStorage.decryptString(Buffer.from(val.slice(6), "base64")); } catch { return ""; }
+}
+function cloneWithProtectedSecrets(cfg, protect) {
+    if (!cfg || typeof cfg !== "object") return cfg;
+    const out = Object.assign({}, cfg);
+    if (cfg.settings && typeof cfg.settings === "object") {
+        out.settings = Object.assign({}, cfg.settings);
+        const ec = cfg.settings["encrypt-chat"];
+        if (ec && typeof ec === "object" && typeof ec.password === "string" && ec.password) {
+            out.settings["encrypt-chat"] = Object.assign({}, ec, {
+                password: protect ? dpapiProtect(ec.password) : dpapiUnprotect(ec.password)
+            });
+        }
+    }
+    return out;
+}
+function scrubExportConfig(cfg) {
+    if (!cfg || typeof cfg !== "object") return { enabled: {}, settings: {}, themes: [], flags: {} };
+    const out = JSON.parse(JSON.stringify(cfg));
+    if (out.settings && typeof out.settings === "object") {
+        if (out.settings["encrypt-chat"]) delete out.settings["encrypt-chat"].password;
+        if (out.settings["passcode-lock"]) delete out.settings["passcode-lock"].data;
+        if (out.settings["leak-guard"]) delete out.settings["leak-guard"].words;
+    }
+    return out;
+}
+
+let cachedClientSecret = null;
+function getClientSecret() {
+    if (cachedClientSecret) return cachedClientSecret;
+    try {
+        if (fs.existsSync(clientAuthFile)) {
+            const raw = fs.readFileSync(clientAuthFile, "utf8").trim();
+            const dec = raw.startsWith("dpapi:") ? dpapiUnprotect(raw) : raw;
+            if (/^[a-f0-9]{64}$/i.test(dec)) { cachedClientSecret = dec; return dec; }
+        }
+    } catch { }
+    const fresh = crypto.randomBytes(32).toString("hex");
+    cachedClientSecret = fresh;
+    try { atomicWriteFileSync(clientAuthFile, dpapiProtect(fresh)); } catch { }
+    return fresh;
+}
+function clientAuthTokenFor(userId) {
+    const uid = String(userId || "").trim();
+    if (!/^\d{15,22}$/.test(uid)) return "";
+    try { return crypto.createHmac("sha256", getClientSecret()).update("skycord-user:" + uid).digest("hex"); }
+    catch { return ""; }
+}
 
 function loadDiskConfig() {
     if (pendingConfigData) return pendingConfigData;
     try {
-        if (fs.existsSync(configFile)) return JSON.parse(fs.readFileSync(configFile, "utf8"));
+        if (fs.existsSync(configFile)) return cloneWithProtectedSecrets(JSON.parse(fs.readFileSync(configFile, "utf8")), false);
     } catch (e) { log("cannot read config.json: " + e); }
     return null;
 }
 
 function saveDiskConfig(data) {
+    if (!data || typeof data !== "object" || Array.isArray(data)) return;
     pendingConfigData = data;
     if (configWriteTimer) clearTimeout(configWriteTimer);
     configWriteTimer = setTimeout(() => {
         configWriteTimer = null;
         const snap = pendingConfigData;
-        if (snap) atomicWriteFile(configFile, JSON.stringify(snap, null, 2)).catch(e => log("cannot write config.json: " + e));
+        if (snap) atomicWriteFile(configFile, JSON.stringify(cloneWithProtectedSecrets(snap, true), null, 2)).catch(e => log("cannot write config.json: " + e));
     }, 200);
 }
 
@@ -672,6 +739,7 @@ function loadDiskFolders() {
 }
 
 function saveDiskFolders(data) {
+    if (!Array.isArray(data)) return;
     pendingFoldersData = data;
     if (foldersWriteTimer) clearTimeout(foldersWriteTimer);
     foldersWriteTimer = setTimeout(() => {
@@ -696,7 +764,7 @@ function flushPendingDiskWrites() {
     logTextQueues.clear();
     if (configWriteTimer && pendingConfigData) {
         clearTimeout(configWriteTimer); configWriteTimer = null;
-        try { atomicWriteFileSync(configFile, JSON.stringify(pendingConfigData, null, 2)); } catch { }
+        try { atomicWriteFileSync(configFile, JSON.stringify(cloneWithProtectedSecrets(pendingConfigData, true), null, 2)); } catch { }
     }
     if (foldersWriteTimer && pendingFoldersData) {
         clearTimeout(foldersWriteTimer); foldersWriteTimer = null;
@@ -913,7 +981,10 @@ function skycordInteract(path, payload) {
     if (path === "/poll/vote") pollSeq++;
     const run = async () => {
         try {
-            const res = await fetch(base + path, fetchOpts({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }));
+            const signed = Object.assign({}, payload);
+            const tok = clientAuthTokenFor(signed.userId);
+            if (tok) signed.authToken = tok;
+            const res = await fetch(base + path, fetchOpts({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(signed) }));
             let d = null;
             try { d = await res.json(); } catch { }
             if (res.ok && d && d.poll && livePages().size) {
@@ -947,7 +1018,10 @@ function skycordProfileSave(payload, targetWc) {
     if (!base || typeof fetch !== "function") { emit({ reqId, ok: false, error: "Ranks server not configured" }); return; }
     (async () => {
         try {
-            const res = await fetch(base + "/profile/save", fetchOpts({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }));
+            const signed = Object.assign({}, payload);
+            const tok = clientAuthTokenFor(signed.userId);
+            if (tok) signed.authToken = tok;
+            const res = await fetch(base + "/profile/save", fetchOpts({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(signed) }));
             let d = {};
             try { d = await res.json(); } catch { }
             if (res.ok && d && d.ok) {
@@ -1164,23 +1238,6 @@ function skycordTranslate(payload, targetWc) {
                 }
             }
         } catch { }
-        if (sl !== "auto") {
-            try {
-                const mmUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(q)}&langpair=${encodeURIComponent(sl + "|" + tl)}`;
-                const res = await fetch(mmUrl, {
-                    cache: "no-store",
-                    signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(1600) : undefined
-                });
-                if (res.ok) {
-                    const data = await res.json();
-                    const text = data && data.responseData && data.responseData.translatedText;
-                    if (text && Number(data.responseStatus) === 200) {
-                        emit({ reqId, ok: true, text: String(text), detectedSrc: sl, engine: "mymemory" });
-                        return;
-                    }
-                }
-            } catch { }
-        }
         emit({ reqId, ok: false, error: "Translation unavailable" });
     })();
 }
@@ -1364,17 +1421,68 @@ function listThemes() {
     return out;
 }
 
+function isPrivateIp(addr) {
+    const ip = String(addr || "").replace(/^::ffff:/i, "");
+    const v = net.isIP(ip);
+    if (v === 4) {
+        const p = ip.split(".").map(Number);
+        if (p[0] === 0 || p[0] === 10 || p[0] === 127) return true;
+        if (p[0] === 100 && p[1] >= 64 && p[1] <= 127) return true;
+        if (p[0] === 169 && p[1] === 254) return true;
+        if (p[0] === 172 && p[1] >= 16 && p[1] <= 31) return true;
+        if (p[0] === 192 && p[1] === 168) return true;
+        if (p[0] >= 224) return true;
+        return false;
+    }
+    if (v === 6) {
+        const low = ip.toLowerCase();
+        if (low === "::1" || low === "::" || low.startsWith("fc") || low.startsWith("fd") || low.startsWith("fe8") || low.startsWith("fe9") || low.startsWith("fea") || low.startsWith("feb") || low.startsWith("ff")) return true;
+        return false;
+    }
+    return true;
+}
+async function assertSafePublicHttpsUrl(rawUrl) {
+    let u;
+    try { u = new URL(rawUrl); } catch { throw new Error("invalid URL"); }
+    if (u.protocol !== "https:") throw new Error("only https:// links are allowed");
+    if (u.username || u.password) throw new Error("credentials in URL are not allowed");
+    const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+    if (!host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".arpa")) {
+        throw new Error("local/private hosts are blocked");
+    }
+    if (net.isIP(host)) {
+        if (isPrivateIp(host)) throw new Error("private IP addresses are blocked");
+        return u.href;
+    }
+    let addrs = [];
+    try { addrs = await dns.promises.lookup(host, { all: true }); }
+    catch { throw new Error("could not resolve host"); }
+    if (!addrs.length || addrs.some(a => isPrivateIp(a.address))) {
+        throw new Error("host resolved to a private/local IP");
+    }
+    return u.href;
+}
 async function httpGet(url, maxBytes, asText) {
-    if (!/^https?:\/\//i.test(url)) throw new Error("only http(s) links are allowed");
-    const doFetch = (electron.net && typeof electron.net.fetch === "function") ? electron.net.fetch.bind(electron.net) : fetch;
+    let cur = await assertSafePublicHttpsUrl(url);
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 20000);
     try {
-        const res = await doFetch(url, { signal: ctrl.signal, redirect: "follow" });
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        const buf = Buffer.from(await res.arrayBuffer());
-        if (buf.length > maxBytes) throw new Error("file too large (" + Math.round(buf.length / 1024) + " KB)");
-        return asText ? buf.toString("utf8") : { buf, type: (res.headers.get("content-type") || "").split(";")[0].trim() };
+        for (let hops = 0; hops < 5; hops++) {
+            const res = await fetch(cur, { signal: ctrl.signal, redirect: "manual", cache: "no-store", headers: { "User-Agent": "Skycord/1.0" } });
+            if (res.status >= 300 && res.status < 400) {
+                const loc = res.headers.get("location");
+                if (!loc) throw new Error("HTTP " + res.status);
+                cur = await assertSafePublicHttpsUrl(new URL(loc, cur).href);
+                continue;
+            }
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            const cl = Number(res.headers.get("content-length") || 0);
+            if (cl > maxBytes) throw new Error("file too large (" + Math.round(cl / 1024) + " KB)");
+            const buf = Buffer.from(await res.arrayBuffer());
+            if (buf.length > maxBytes) throw new Error("file too large (" + Math.round(buf.length / 1024) + " KB)");
+            return asText ? buf.toString("utf8") : { buf, type: (res.headers.get("content-type") || "").split(";")[0].trim() };
+        }
+        throw new Error("too many redirects");
     } finally { clearTimeout(timer); }
 }
 
@@ -1458,10 +1566,20 @@ async function downloadUrlTheme(url) {
 const cacheDir = path.join(themesDir, ".cache");
 const bundling = new Map();
 const needsBundle = css => /@import\s+(url\()?\s*['"]?\s*(https?:)?\/\//i.test(css) || /url\(\s*['"]?\s*https?:\/\//i.test(css);
+function validateThemeFileName(raw) {
+    const f = path.basename(String(raw || ""));
+    if (!f || f.startsWith(".") || f.startsWith("_") || !/\.css$/i.test(f)) throw new Error("invalid theme filename");
+    return f;
+}
+function validateThemeUrlKey(raw) {
+    const k = path.basename(String(raw || ""));
+    if (!/^[a-f0-9]{12}$/i.test(k)) throw new Error("invalid theme key");
+    return k;
+}
 async function themeCss(id) {
-    if (id.startsWith("url:")) return fs.readFileSync(path.join(remoteDir, path.basename(id.slice(4)) + ".css"), "utf8");
+    if (id.startsWith("url:")) return fs.readFileSync(path.join(remoteDir, validateThemeUrlKey(id.slice(4)) + ".css"), "utf8");
     if (!id.startsWith("file:")) throw new Error("unknown theme");
-    const f = path.basename(id.slice(5));
+    const f = validateThemeFileName(id.slice(5));
     const p = path.join(themesDir, f);
     const st = fs.statSync(p);
     const raw = fs.readFileSync(p, "utf8");
@@ -1525,12 +1643,12 @@ async function themesCommand(wc, msg) {
         if (op === "remove") {
             const id = String(arg.id || "");
             if (id.startsWith("url:")) {
-                const key = path.basename(id.slice(4));
+                const key = validateThemeUrlKey(id.slice(4));
                 writeUrlThemes(readUrlThemes().filter(t => t.key !== key));
                 try { fs.rmSync(path.join(remoteDir, key + ".css"), { force: true }); } catch { }
             } else if (id.startsWith("file:")) {
                 // local files are moved to themes\.trash instead of being deleted
-                const f = path.basename(id.slice(5));
+                const f = validateThemeFileName(id.slice(5));
                 const trash = path.join(themesDir, ".trash");
                 fs.mkdirSync(trash, { recursive: true });
                 fs.renameSync(path.join(themesDir, f), path.join(trash, Date.now() + "-" + f));
@@ -1765,10 +1883,26 @@ async function exportSettings(wc) {
     const res = await electron.dialog.showSaveDialog(win, { title: "Export Skycord settings", defaultPath: "skycord-settings-" + stamp + ".json",
         filters: [{ name: "Skycord settings", extensions: ["json"] }] });
     if (res.canceled || !res.filePath) return { ok: false, msg: "Cancelled." };
-    const cfg = loadDiskConfig() || { enabled: {}, settings: {}, themes: [], flags: {} };
+    const cfg = scrubExportConfig(loadDiskConfig() || { enabled: {}, settings: {}, themes: [], flags: {} });
     const data = { skycord: 1, exported: new Date().toISOString(), config: cfg, folders: loadDiskFolders(), urlThemes: readUrlThemes() };
     atomicWriteFileSync(res.filePath, JSON.stringify(data, null, 2));
-    return { ok: true, msg: "Exported to " + res.filePath };
+    return { ok: true, msg: "Exported to " + res.filePath + " (passwords & private words excluded)" };
+}
+function sanitizeImportedFolders(raw) {
+    if (!Array.isArray(raw)) return null;
+    const out = [];
+    for (const f of raw.slice(0, 200)) {
+        if (!f || typeof f !== "object" || !Array.isArray(f.channelIds)) continue;
+        const c = String(f.color || "#9bd0ff").trim();
+        out.push({
+            id: String(f.id || "").slice(0, 48),
+            name: String(f.name || "Folder").slice(0, 32),
+            color: /^#[0-9a-fA-F]{6}$/.test(c) ? c : "#9bd0ff",
+            collapsed: !!f.collapsed,
+            channelIds: f.channelIds.map(x => String(x || "")).filter(x => /^\d{15,22}$/.test(x)).slice(0, 200)
+        });
+    }
+    return out;
 }
 async function importSettings(wc) {
     const win = electron.BrowserWindow.fromWebContents(wc);
@@ -1787,15 +1921,16 @@ async function importSettings(wc) {
     const importedCfg = { enabled: c.enabled || {}, settings: c.settings || {}, themes: Array.isArray(c.themes) ? c.themes : [], flags: c.flags || {} };
     pendingConfigData = importedCfg;
     if (configWriteTimer) { clearTimeout(configWriteTimer); configWriteTimer = null; }
-    atomicWriteFileSync(configFile, JSON.stringify(importedCfg, null, 2));
-    if (data.folders) {
-        pendingFoldersData = data.folders;
+    atomicWriteFileSync(configFile, JSON.stringify(cloneWithProtectedSecrets(importedCfg, true), null, 2));
+    const cleanFolders = sanitizeImportedFolders(data.folders);
+    if (cleanFolders) {
+        pendingFoldersData = cleanFolders;
         if (foldersWriteTimer) { clearTimeout(foldersWriteTimer); foldersWriteTimer = null; }
-        atomicWriteFileSync(foldersFile, JSON.stringify(data.folders, null, 2));
+        atomicWriteFileSync(foldersFile, JSON.stringify(cleanFolders, null, 2));
     }
     if (Array.isArray(data.urlThemes)) {
         const have = readUrlThemes();
-        for (const t of data.urlThemes) if (t && t.key && t.url && !have.some(x => x.key === t.key)) have.push(t);
+        for (const t of data.urlThemes) if (t && /^[a-f0-9]{12}$/i.test(String(t.key || "")) && /^https:\/\//i.test(String(t.url || "")) && !have.some(x => x.key === t.key)) have.push(t);
         writeUrlThemes(have);
     }
     setTimeout(() => { if (!wc.isDestroyed()) wc.reload(); }, 250);
@@ -1908,10 +2043,18 @@ app.on("browser-window-created", (_event, win) => {
 
     wc.on("console-message", (...args) => {
         const msg = typeof args[2] === "string" ? args[2] : (args[0] && args[0].message);
-        if (typeof msg !== "string" || (!msg.includes("[skycord]") && !msg.includes("[beecord]") && !msg.includes("[blxstncord]"))) return;
-        const mCmd = /^\[(?:skycord|beecord|blxstncord)\]\s+(cmd:.*)$/s.exec(msg);
-        if (!mCmd) { log(msg); return; }
-        const cmd = mCmd[1];
+        if (typeof msg !== "string") return;
+        const mAuthCmd = /^\[skycord:([a-f0-9]{32})\]\s+(cmd:.*)$/s.exec(msg);
+        if (mAuthCmd) {
+            if (mAuthCmd[1] !== IPC_NONCE) return;
+        } else {
+            if (!msg.includes("[skycord]") && !msg.includes("[beecord]") && !msg.includes("[blxstncord]")) return;
+            // Reject unauthenticated cmd: messages (requires per-boot IPC_NONCE)
+            if (/^\[(?:skycord|beecord|blxstncord)\]\s+cmd:/s.test(msg)) return;
+            log(msg);
+            return;
+        }
+        const cmd = mAuthCmd[2];
         if (cmd.startsWith("cmd:themes:")) { themesCommand(wc, cmd); return; }
         if (cmd === "cmd:boot-ok") { writeBoot({ pending: 0, at: Date.now() }); return; }
         if (cmd.startsWith("cmd:safe-mode:")) {
@@ -1992,13 +2135,17 @@ app.on("browser-window-created", (_event, win) => {
         if (cmd.startsWith("cmd:media:")) { mediaCommand(wc, cmd); return; }
         if (cmd.startsWith("cmd:save-config:")) {
             try {
-                saveDiskConfig(JSON.parse(cmd.slice(16)));
+                const raw = cmd.slice(16);
+                if (raw.length > 2 * 1024 * 1024) { log("save-config rejected: payload too large"); return; }
+                saveDiskConfig(JSON.parse(raw));
             } catch (e) { log("save-config err: " + e.message); }
             return;
         }
         if (cmd.startsWith("cmd:save-folders:")) {
             try {
-                saveDiskFolders(JSON.parse(cmd.slice(17)));
+                const raw = cmd.slice(17);
+                if (raw.length > 512 * 1024) { log("save-folders rejected: payload too large"); return; }
+                saveDiskFolders(JSON.parse(raw));
             } catch (e) { log("save-folders err: " + e.message); }
             return;
         }
@@ -2011,6 +2158,8 @@ app.on("browser-window-created", (_event, win) => {
                 const base = ranksServerUrl();
                 if (base && payload && /^\d{15,22}$/.test(String(payload.userId || "")) && typeof fetch === "function") {
                     try { payload.hwid = machineHwid(); } catch { }   // so the owner can ban this user's device
+                    const tok = clientAuthTokenFor(payload.userId);
+                    if (tok) payload.authToken = tok;
                     fetch(base + "/seen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).catch(() => { });
                 }
             } catch { }
@@ -2042,7 +2191,9 @@ app.on("browser-window-created", (_event, win) => {
         }
         if (cmd.startsWith("cmd:log-entry:")) {
             try {
-                saveLogEntryToDisk(JSON.parse(cmd.slice(14)));
+                const raw = cmd.slice(14);
+                if (raw.length > 64 * 1024) return;
+                saveLogEntryToDisk(JSON.parse(raw));
             } catch (e) { log("log-entry parse err: " + e.message); }
             return;
         }
@@ -2142,6 +2293,7 @@ app.on("browser-window-created", (_event, win) => {
                 hardware: HW_INFO, resources: activeResources, bootResources,
                 metrics: getLiveMetrics(), resourcesNeedsRestart: resourcesNeedRestart(activeResources, bootResources) };
             await wc.executeJavaScript(
+                `window.__skycordIpcNonce = ${JSON.stringify(IPC_NONCE)};\n` +
                 `window.__skycordDiskLogs = ${JSON.stringify(diskLogs)};\n` +
                 `window.__skycordDiskConfig = ${JSON.stringify(diskConfig)};\n` +
                 `window.__skycordDiskFolders = ${JSON.stringify(diskFolders)};\n` +

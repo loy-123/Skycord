@@ -657,7 +657,7 @@ window.Skycord.definePlugin({
                 }, timeoutMs);
                 pending.set(reqId, { resolve, timer });
                 try {
-                    console.log("[skycord] cmd:bc:translate:" + JSON.stringify(Object.assign({ reqId }, payload)));
+                    api.command("bc:translate:" + JSON.stringify(Object.assign({ reqId }, payload)));
                 } catch {
                     clearTimeout(timer);
                     pending.delete(reqId);

@@ -30,6 +30,10 @@
     },
     {
       "tag": "FIX",
+      "text": "Security hardening — authenticated IPC nonce, SSRF/Zip-Slip protection, DPAPI-encrypted secrets, safe exports & Worker auth."
+    },
+    {
+      "tag": "FIX",
       "text": "Core stability, simplified monochrome UI, and performance fixes across loader, themes & all plugins."
     }
   ]

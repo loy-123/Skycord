@@ -198,7 +198,7 @@ window.Skycord.definePlugin({
                     window.__skycordDiskLogs.friends = window.__skycordDiskLogs.friends.filter(r => r && r.id !== id);
                 }
                 saveLog();
-                try { console.log("[skycord] cmd:log-remove:" + JSON.stringify({ category: "friends", id })); } catch { }
+                try { api.command("log-remove:" + JSON.stringify({ category: "friends", id })); } catch { }
                 changed();
                 return true;
             },
@@ -207,7 +207,7 @@ window.Skycord.definePlugin({
                     entries = [];
                     if (window.__skycordDiskLogs) window.__skycordDiskLogs.friends = [];
                     saveLog();
-                    try { console.log("[skycord] cmd:log-clear:friends"); } catch { }
+                    try { api.command("log-clear:friends"); } catch { }
                     changed();
                     return true;
                 }
@@ -317,7 +317,7 @@ window.Skycord.definePlugin({
             entries.unshift(entry);
             if (entries.length > MAX_LOG) entries.length = MAX_LOG;
             saveLog();
-            try { console.log("[skycord] cmd:log-entry:" + JSON.stringify(entry)); } catch { }
+            try { api.command("log-entry:" + JSON.stringify(entry)); } catch { }
             handled.add(kind + ":" + id);
             emittedAt[kind + ":" + id] = Date.now();
             changed();

@@ -8,7 +8,7 @@
 window.Skycord.definePlugin({
     id: "passcode-lock",
     name: "Passcode Lock",
-    description: "Protect Discord with a passcode. Lock with Ctrl+L, from the panel, or automatically after being away.",
+    description: "Local privacy screen for Discord with a passcode (Ctrl+L or idle). Casual shoulder-surfing protection — not tamper-proof against local DevTools/file access.",
     author: "arg0NNY (ported by Skycord)",
     version: "1.0.0",
     category: "Privacy & Safety",
@@ -42,8 +42,14 @@ window.Skycord.definePlugin({
             const hash = await derive(code, saltHex, iterations);
             return { hash, salt: saltHex, iterations };
         }
+        function safeHexEq(a, b) {
+            if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+            let diff = 0;
+            for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+            return diff === 0;
+        }
         async function checkCode(code, d) {
-            try { return !!d.hash && (await derive(code, d.salt, d.iterations)) === d.hash; }
+            try { return !!d.hash && safeHexEq(await derive(code, d.salt, d.iterations), String(d.hash)); }
             catch { return false; }
         }
 

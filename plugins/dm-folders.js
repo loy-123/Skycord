@@ -110,10 +110,12 @@ window.Skycord.definePlugin({
                     }
                 }
                 if (ids.length === 0) continue;
+                const rawColor = String(f.color || "#9bd0ff").trim();
+                const safeColor = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor : "#9bd0ff";
                 out.push({
                     id: String(f.id || "dmf_" + Math.random().toString(36).slice(2, 9)),
-                    name: String(f.name || "Folder"),
-                    color: String(f.color || "#9bd0ff"),
+                    name: String(f.name || "Folder").slice(0, 32),
+                    color: safeColor,
                     collapsed: !!f.collapsed,
                     channelIds: ids
                 });
@@ -166,7 +168,7 @@ window.Skycord.definePlugin({
                 api.settings.set("folders", clean);
                 try { localStorage.setItem("skycord_dm_folders", JSON.stringify(clean)); } catch { }
                 saveToIDB(clean);
-                try { console.log("[skycord] cmd:save-folders:" + JSON.stringify(clean)); } catch { }
+                try { api.command("save-folders:" + JSON.stringify(clean)); } catch { }
             } catch (err) {
                 api.log("saveState error:", err && err.message ? err.message : String(err));
             }
@@ -206,8 +208,10 @@ window.Skycord.definePlugin({
 
         // ==================== Icons & CSS (100% Theme Variable Aware) ====================
         const ICONS = {
-            folder: (color) =>
-                `<svg viewBox="0 0 24 24" class="bdf-icon-svg" style="fill:${color};"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>`,
+            folder: (color) => {
+                const safe = /^#[0-9a-fA-F]{3,8}$/.test(String(color || "").trim()) ? String(color).trim() : "#9bd0ff";
+                return `<svg viewBox="0 0 24 24" class="bdf-icon-svg" style="fill:${safe};"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>`;
+            },
             chevron:
                 `<svg viewBox="0 0 24 24"><path fill="currentColor" d="M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z"/></svg>`,
             arrowUp:
@@ -3024,7 +3028,7 @@ window.Skycord.definePlugin({
                         try { localStorage.removeItem("skycord_dm_folders"); } catch { }
                         try { localStorage.removeItem("beecord_dm_folders"); } catch { }
                         try { indexedDB.deleteDatabase("skycord_dm_folders_db"); } catch { }
-                        try { console.log("[skycord] cmd:save-folders:[]"); } catch { }
+                        try { api.command("save-folders:[]"); } catch { }
                         setTimeout(() => location.reload(), 160);
                     }
                 });

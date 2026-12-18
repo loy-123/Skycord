@@ -127,11 +127,10 @@ window.Skycord.definePlugin({
             return Array.isArray(arr) ? arr : [];
         };
 
-        // ---------- DSP Core Source (runs inside AudioWorklet OR low-latency ScriptProcessor fallback) ----------
+        // ---------- DSP Core (runs inside AudioWorklet via toString() OR directly in ScriptProcessor fallback without new Function/eval) ----------
         // Dual-tap pitch-synchronous Hann overlap-add delay line + fast YIN pitch detector.
         // Average pitch-shifter latency = 0.5 * windowMs (~7.5ms at 15ms window) + ~7ms IO = ~15ms total.
-        const DSP_FACTORY_SRC = `
-function createAutotuneCore(sampleRate) {
+        function createAutotuneCore(sampleRate) {
     const sr = sampleRate || 48000;
     const BUF_SIZE = 4096;
     const BUF_MASK = BUF_SIZE - 1;
@@ -401,9 +400,8 @@ function createAutotuneCore(sampleRate) {
 
     return { updateParams, processBlock, getTelemetry };
 }
-`;
 
-        const WORKLET_CODE = DSP_FACTORY_SRC + `
+        const WORKLET_CODE = createAutotuneCore.toString() + `\n
 class SkycordAutotuneProcessor extends AudioWorkletProcessor {
     constructor() {
         super();
@@ -428,11 +426,8 @@ class SkycordAutotuneProcessor extends AudioWorkletProcessor {
 registerProcessor("skycord-autotune-proc", SkycordAutotuneProcessor);
 `;
 
-        // Compile fallback factory once (only invoked if CSP blocks AudioWorklet)
-        let localCreateCore = null;
-        try {
-            localCreateCore = new Function(DSP_FACTORY_SRC + "\nreturn createAutotuneCore;")();
-        } catch { }
+        // Direct fallback factory reference (no eval / new Function needed)
+        const localCreateCore = createAutotuneCore;
 
         // ---------- Audio Engine State ----------
         let ac = null;

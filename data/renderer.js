@@ -5,6 +5,9 @@
 
 (() => {
     if (window.Skycord || window.skycord) return;
+    const IPC_NONCE = typeof window.__skycordIpcNonce === "string" ? window.__skycordIpcNonce : "";
+    try { delete window.__skycordIpcNonce; } catch { }
+    const emitIpc = cmd => { try { console.log((IPC_NONCE ? "[skycord:" + IPC_NONCE + "] " : "[skycord] ") + cmd); } catch { } };
     // never run in Discord's in-game overlay (Skycord HUDs & themes would cover the game you're playing)
     let overlayDisabled = false;
     const isOverlayRuntime = () => {
@@ -68,6 +71,19 @@
     const wasMigrated = !!config.migrated;
     delete config.migrated;
     if (wasMigrated) setTimeout(() => save(), 0);
+    const configForLocalStorage = () => {
+        try {
+            if (config && config.settings && config.settings["encrypt-chat"] && config.settings["encrypt-chat"].password) {
+                const clone = Object.assign({}, config, {
+                    settings: Object.assign({}, config.settings, {
+                        "encrypt-chat": Object.assign({}, config.settings["encrypt-chat"], { password: "" })
+                    })
+                });
+                return JSON.stringify(clone);
+            }
+            return JSON.stringify(config);
+        } catch { return ""; }
+    };
     let lsSaveTimer = 0, saveTimer = 0, lsDirty = false, ipcDirty = false;
     const flushSave = () => {
         if (lsSaveTimer) { clearTimeout(lsSaveTimer); lsSaveTimer = 0; }
@@ -77,11 +93,11 @@
         try { json = JSON.stringify(config); } catch { return; }
         if (lsDirty) {
             lsDirty = false;
-            try { localStorage.setItem(KEY, json); } catch { }
+            try { const lsJson = configForLocalStorage(); if (lsJson) localStorage.setItem(KEY, lsJson); } catch { }
         }
         if (ipcDirty) {
             ipcDirty = false;
-            try { console.log("[skycord] cmd:save-config:" + json); } catch { }
+            emitIpc("cmd:save-config:" + json);
         }
     };
     const save = () => {
@@ -92,7 +108,7 @@
                 lsSaveTimer = 0;
                 if (!lsDirty) return;
                 lsDirty = false;
-                try { localStorage.setItem(KEY, JSON.stringify(config)); } catch { }
+                try { const lsJson = configForLocalStorage(); if (lsJson) localStorage.setItem(KEY, lsJson); } catch { }
             }, 60);
         }
         clearTimeout(saveTimer);
@@ -100,7 +116,7 @@
             saveTimer = 0;
             if (!ipcDirty) return;
             ipcDirty = false;
-            try { console.log("[skycord] cmd:save-config:" + JSON.stringify(config)); } catch { }
+            try { emitIpc("cmd:save-config:" + JSON.stringify(config)); } catch { }
         }, 250);
     };
     try {
@@ -113,8 +129,9 @@
     const PROBLEM_RE = /\b(error|errors?:|failed|failure|not found|cannot|could not|couldn't|gave up|exception)\b/i;
     const log = (...a) => {
         const line = a.map(x => typeof x === "string" ? x : JSON.stringify(x)).join(" ");
+        if (/^cmd:/.test(line)) { emitIpc(line); return; }
         console.log("[skycord] " + line);
-        if (PROBLEM_RE.test(line) && !/^cmd:/.test(line) && !/errors=0\b|0 load error/.test(line)) {
+        if (PROBLEM_RE.test(line) && !/errors=0\b|0 load error/.test(line)) {
             problems.push({ t: Date.now(), line: line.slice(0, 400) });
             if (problems.length > 60) problems.shift();
         }
@@ -2355,7 +2372,7 @@
         const minGap = synced ? 30000 : 5000;
         if (!force && now - lastRanksRefreshAt < minGap) return;
         lastRanksRefreshAt = now;
-        try { console.log("[skycord] cmd:ranks:refresh"); } catch { }
+        emitIpc("cmd:ranks:refresh");
     }
 
     function getSidebarUserInfo() {
@@ -6699,7 +6716,7 @@
                 const US = getStore("UserStore"); const me = US && US.getCurrentUser && US.getCurrentUser();
                 if (me && me.id) {
                     const p = { userId: me.id, username: me.username || null, globalName: me.globalName || null, avatar: me.avatar || null };
-                    console.log("[skycord] cmd:ranks:seen:" + JSON.stringify(p));
+                    emitIpc("cmd:ranks:seen:" + JSON.stringify(p));
                     seenDone = true;
                 }
             } catch { }
@@ -6756,7 +6773,8 @@
             const b = document.createElement("span");
             b.className = "bc-rank-badge" + (rank.glow ? " bc-glow" : "");
             b.textContent = rank.label || "";
-            b.style.setProperty("--rc", rank.color || "#9dbfea");
+            const safeRc = /^#[0-9a-fA-F]{3,8}$/.test(String(rank.color || "")) ? rank.color : "#9dbfea";
+            b.style.setProperty("--rc", safeRc);
             b.title = (u && u.uid !== undefined && u.uid !== null && String(u.uid).trim() !== "")
                 ? (rank.label + " · UID " + String(u.uid).trim())
                 : rank.label;
@@ -7068,7 +7086,7 @@
             try { if (window.localStorage) window.localStorage.setItem(k, val); } catch { }
         };
         const accent = c => (c && /^#?[0-9a-fA-F]{6}$/.test(c)) ? c.replace(/^#?/, "#") : null;
-        const emit = (marker, obj) => { try { console.log("[skycord] " + marker + JSON.stringify(obj)); } catch { } };
+        const emit = (marker, obj) => { try { emitIpc(marker + JSON.stringify(obj)); } catch { } };
 
         let styled = false;
         const ensure = () => {
@@ -7115,7 +7133,7 @@
             const c = accent(m.color); if (c) motdEl.style.setProperty("--bcc", c);
             if (m.emoji) { const e = document.createElement("span"); e.className = "bc-motd-em"; e.textContent = m.emoji; motdEl.append(e); }
             const t = document.createElement("span"); t.className = "bc-motd-tx"; t.textContent = m.text; motdEl.append(t);
-            if (m.link) { const a = document.createElement("a"); a.className = "bc-motd-link"; a.textContent = "Open"; a.href = m.link; a.target = "_blank"; a.rel = "noreferrer"; motdEl.append(a); }
+            if (m.link && /^https?:\/\//i.test(String(m.link))) { const a = document.createElement("a"); a.className = "bc-motd-link"; a.textContent = "Open"; a.href = m.link; a.target = "_blank"; a.rel = "noopener noreferrer"; motdEl.append(a); }
             const x = document.createElement("span"); x.className = "bc-motd-x"; x.textContent = "✕"; x.title = "Hide"; x.onclick = () => { LSset("bc_motd_" + m.id, "1"); if (motdEl) { motdEl.remove(); motdEl = null; } }; motdEl.append(x);
             (document.body || document.documentElement).append(motdEl);
         };

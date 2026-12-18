@@ -35,7 +35,7 @@ window.Skycord.definePlugin({
             chevron: "M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"
         };
 
-        const send = cmd => console.log("[skycord] cmd:media:" + cmd);
+        const send = cmd => api.command("media:" + cmd);
 
         const ico = d => {
             const s = document.createElementNS(NS, "svg");

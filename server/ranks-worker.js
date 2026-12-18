@@ -49,11 +49,70 @@ const DEFAULT = {
 const CORS = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
     "Content-Type": "application/json",
-    "Cache-Control": "no-store, no-cache, must-revalidate"
+    "Cache-Control": "no-store, no-cache, must-revalidate",
+    "X-Content-Type-Options": "nosniff"
 };
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: CORS });
+
+const te = new TextEncoder();
+async function sha256Hex(str) {
+    const buf = await crypto.subtle.digest("SHA-256", te.encode(String(str || "")));
+    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+async function timingSafeEq(a, b) {
+    if (typeof a !== "string" || typeof b !== "string" || !a || !b) return false;
+    const [ha, hb] = await Promise.all([
+        crypto.subtle.digest("SHA-256", te.encode(a)),
+        crypto.subtle.digest("SHA-256", te.encode(b))
+    ]);
+    const ua = new Uint8Array(ha), ub = new Uint8Array(hb);
+    if (typeof crypto.subtle.timingSafeEqual === "function") {
+        try { return crypto.subtle.timingSafeEqual(ua, ub); } catch { }
+    }
+    let diff = 0;
+    for (let i = 0; i < ua.length; i++) diff |= ua[i] ^ ub[i];
+    return diff === 0;
+}
+function safeHexColor(val, fallback) {
+    const s = String(val || "").trim();
+    if (!s) return fallback;
+    return /^#?[0-9a-fA-F]{6}$/.test(s) ? s.replace(/^#?/, "#") : fallback;
+}
+async function readJsonBody(req, maxBytes = 16384) {
+    const raw = await req.text();
+    if (raw.length > maxBytes) throw new Error("too_large");
+    return JSON.parse(raw);
+}
+const ipHits = new Map();
+function checkRate(ip, bucket, limit, windowMs) {
+    const now = Date.now();
+    const key = bucket + ":" + (ip || "unknown");
+    let rec = ipHits.get(key);
+    if (!rec || now > rec.reset) rec = { n: 0, reset: now + windowMs };
+    rec.n++;
+    ipHits.set(key, rec);
+    if (ipHits.size > 4000) {
+        for (const [k, v] of ipHits) { if (now > v.reset) ipHits.delete(k); }
+    }
+    return rec.n <= limit;
+}
+async function verifyOrClaimUser(env, uid, rawToken) {
+    const tok = String(rawToken || "").trim();
+    if (!/^[a-f0-9]{32,128}$/i.test(tok)) return { ok: false, status: 401, error: "Update Skycord to authenticate this action" };
+    const tokHash = await sha256Hex("skycord-own:" + uid + ":" + tok.toLowerCase());
+    const key = "own:" + uid;
+    let stored = null;
+    try { stored = await env.RANKS.get(key); } catch { }
+    if (!stored) {
+        try { await env.RANKS.put(key, tokHash); } catch { }
+        return { ok: true, claimed: true };
+    }
+    const match = await timingSafeEq(stored, tokHash);
+    if (!match) return { ok: false, status: 403, error: "This Discord user ID is bound to another Skycord install" };
+    return { ok: true };
+}
 
 const publicPoll = p => {
     if (!p || typeof p !== "object") return p;
@@ -113,6 +172,7 @@ export default {
     async fetch(req, env) {
         if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
         const url = new URL(req.url);
+        const clientIp = req.headers.get("CF-Connecting-IP") || "unknown";
         let _reg = null;
         const getReg = () => _reg || (_reg = load(env));
 
@@ -180,9 +240,12 @@ export default {
         // p:<id> = recently-active set (14d, timestamp in metadata); a:<id> = ever-seen (permanent, "downloads");
         // u:<id> = {username, globalName, avatar} so the admin can show profiles instead of raw ids.
         if (req.method === "POST" && url.pathname === "/seen") {
-            let body; try { body = await req.json(); } catch { return json({ error: "bad json" }, 400); }
+            if (!checkRate(clientIp, "pub", 45, 60000)) return json({ error: "rate limited" }, 429);
+            let body; try { body = await readJsonBody(req, 4096); } catch (e) { return json({ error: e && e.message === "too_large" ? "payload too large" : "bad json" }, e && e.message === "too_large" ? 413 : 400); }
             const id = String(body.userId || "").trim();
             if (!/^\d{15,22}$/.test(id)) return json({ error: "invalid userId" }, 400);
+            const auth = await verifyOrClaimUser(env, id, body.authToken);
+            if (!auth.ok) return json({ error: auth.error }, auth.status);
             const prof = {};
             if (body.username) prof.username = String(body.username).slice(0, 40);
             if (body.globalName) prof.globalName = String(body.globalName).slice(0, 40);
@@ -221,17 +284,21 @@ export default {
 
         // ---- public HWID ban check: a client asks whether THIS machine is banned (no admin key) ----
         if (req.method === "GET" && url.pathname === "/banned") {
+            if (!checkRate(clientIp, "ban", 30, 60000)) return json({ error: "rate limited" }, 429);
             const hwid = (url.searchParams.get("hwid") || "").toLowerCase();
             if (!/^[a-f0-9]{16,64}$/.test(hwid)) return json({ banned: false });
             try { const s = await env.RANKS.get("ban:" + hwid); if (s) { const b = JSON.parse(s); return json({ banned: true, reason: String(b.reason || "") }); } } catch { }
             return json({ banned: false });
         }
 
-        // ---- public interactions: vote in a poll / join a giveaway (no admin key; one per user) ----
+        // ---- public interactions: vote in a poll / join a giveaway (bound per-user; one per user) ----
         if (req.method === "POST" && url.pathname === "/poll/vote") {
-            let b; try { b = await req.json(); } catch { return json({ error: "bad json" }, 400); }
+            if (!checkRate(clientIp, "pub", 45, 60000)) return json({ error: "rate limited" }, 429);
+            let b; try { b = await readJsonBody(req, 4096); } catch (e) { return json({ error: e && e.message === "too_large" ? "payload too large" : "bad json" }, e && e.message === "too_large" ? 413 : 400); }
             const uid = String(b.userId || ""); const opt = Number(b.opt);
             if (!/^\d{15,22}$/.test(uid)) return json({ error: "bad user" }, 400);
+            const auth = await verifyOrClaimUser(env, uid, b.authToken);
+            if (!auth.ok) return json({ error: auth.error }, auth.status);
             const s = await env.RANKS.get("poll"); if (!s) return json({ error: "no poll" }, 404);
             const poll = JSON.parse(s);
             if (!poll.open || (poll.endsAt && Date.now() >= Number(poll.endsAt))) {
@@ -262,9 +329,12 @@ export default {
             return json({ ok: true, poll: publicPoll(recountPoll(poll)) });
         }
         if (req.method === "POST" && url.pathname === "/giveaway/join") {
-            let b; try { b = await req.json(); } catch { return json({ error: "bad json" }, 400); }
+            if (!checkRate(clientIp, "pub", 45, 60000)) return json({ error: "rate limited" }, 429);
+            let b; try { b = await readJsonBody(req, 4096); } catch (e) { return json({ error: e && e.message === "too_large" ? "payload too large" : "bad json" }, e && e.message === "too_large" ? 413 : 400); }
             const uid = String(b.userId || "");
             if (!/^\d{15,22}$/.test(uid)) return json({ error: "bad user" }, 400);
+            const auth = await verifyOrClaimUser(env, uid, b.authToken);
+            if (!auth.ok) return json({ error: auth.error }, auth.status);
             const s = await env.RANKS.get("giveaway"); if (!s) return json({ error: "none" }, 404);
             const g = JSON.parse(s);
             if (!g.open) return json({ error: "closed" }, 409);
@@ -275,9 +345,12 @@ export default {
         }
 
         if (req.method === "POST" && url.pathname === "/profile/save") {
-            let b; try { b = await req.json(); } catch { return json({ error: "bad json" }, 400); }
+            if (!checkRate(clientIp, "pub", 45, 60000)) return json({ error: "rate limited" }, 429);
+            let b; try { b = await readJsonBody(req, 12288); } catch (e) { return json({ error: e && e.message === "too_large" ? "payload too large" : "bad json" }, e && e.message === "too_large" ? 413 : 400); }
             const uid = String(b.userId || "").trim();
             if (!/^\d{15,22}$/.test(uid)) return json({ error: "invalid userId" }, 400);
+            const auth = await verifyOrClaimUser(env, uid, b.authToken);
+            if (!auth.ok) return json({ error: auth.error }, auth.status);
             const cp = await loadCustomProfiles(env);
             const handleRaw = typeof b.handle === "string" ? b.handle.trim().replace(/^@+/, "") : "";
             if (handleRaw && (!HANDLE_RE.test(handleRaw) || handleRaw.includes(".."))) {
@@ -354,9 +427,25 @@ export default {
 
         // ---- owner-only writes ----
         if (req.method === "POST") {
+            if (!checkRate(clientIp, "adm_fail_chk", 1000, 1)) return json({ error: "rate limited" }, 429);
             let body;
-            try { body = await req.json(); } catch { return json({ error: "bad json" }, 400); }
-            if (!env.ADMIN_KEY || body.adminKey !== env.ADMIN_KEY) return json({ error: "unauthorized" }, 401);
+            try { body = await readJsonBody(req, 65536); } catch (e) { return json({ error: e && e.message === "too_large" ? "payload too large" : "bad json" }, e && e.message === "too_large" ? 413 : 400); }
+            const authHdr = String(req.headers.get("Authorization") || "");
+            const bearer = /^Bearer\s+(.+)$/i.exec(authHdr);
+            const suppliedKey = bearer ? bearer[1].trim() : String(body.adminKey || "");
+            const failRec = ipHits.get("admfail:" + clientIp);
+            if (failRec && Date.now() <= failRec.reset && failRec.n >= 10) return json({ error: "too many failed admin attempts" }, 429);
+            if (!env.ADMIN_KEY || !(await timingSafeEq(suppliedKey, String(env.ADMIN_KEY)))) {
+                checkRate(clientIp, "admfail", 10, 5 * 60 * 1000);
+                return json({ error: "unauthorized" }, 401);
+            }
+
+            if (url.pathname === "/profile/reset-auth") {
+                const userId = String(body.userId || "").trim();
+                if (!/^\d{15,22}$/.test(userId)) return json({ error: "invalid userId" }, 400);
+                try { await env.RANKS.delete("own:" + userId); } catch { }
+                return json({ ok: true, userId });
+            }
 
             if (url.pathname === "/stats") {
                 let total = 0, active = 0, activeNow = 0; const cutoff = Date.now() - 15 * 60 * 1000;
@@ -420,7 +509,7 @@ export default {
                 if (body.clear) { try { await env.RANKS.delete("motd"); } catch { } return json({ ok: true, cleared: true }); }
                 const text = String(body.text || "").slice(0, 300);
                 if (!text) return json({ error: "empty" }, 400);
-                const motd = { id: Date.now(), text, emoji: String(body.emoji || "").slice(0, 16), color: String(body.color || "").slice(0, 32), link: (/^https?:\/\//.test(body.link || "") ? String(body.link).slice(0, 300) : ""), at: Date.now() };
+                const motd = { id: Date.now(), text, emoji: String(body.emoji || "").slice(0, 16), color: safeHexColor(body.color, ""), link: (/^https?:\/\//.test(body.link || "") ? String(body.link).slice(0, 300) : ""), at: Date.now() };
                 await env.RANKS.put("motd", JSON.stringify(motd)); return json({ ok: true, motd });
             }
             if (url.pathname === "/poll") {
@@ -458,7 +547,7 @@ export default {
                 if (body.clear) { try { await env.RANKS.delete("countdown"); } catch { } return json({ ok: true, cleared: true }); }
                 const target = Number(body.target);
                 if (!isFinite(target) || target <= 0) return json({ error: "bad target" }, 400);
-                const cd = { id: Date.now(), label: String(body.label || "").slice(0, 120), target, color: String(body.color || "").slice(0, 32), confetti: !!body.confetti };
+                const cd = { id: Date.now(), label: String(body.label || "").slice(0, 120), target, color: safeHexColor(body.color, ""), confetti: !!body.confetti };
                 await env.RANKS.put("countdown", JSON.stringify(cd)); return json({ ok: true, countdown: cd });
             }
             if (url.pathname === "/accent") {
@@ -478,7 +567,7 @@ export default {
                 if (typeof src.text === "string") data.text = src.text.slice(0, 500);
                 if (typeof src.title === "string") data.title = src.title.slice(0, 120);
                 if (typeof src.emoji === "string") data.emoji = src.emoji.slice(0, 40);
-                if (typeof src.color === "string") data.color = src.color.slice(0, 32);
+                if (typeof src.color === "string") { const sc = safeHexColor(src.color, ""); if (sc) data.color = sc; }
                 if (typeof src.url === "string" && /^https:\/\//i.test(src.url)) data.url = src.url.slice(0, 500);
                 if (src.dur != null) { const dn = Number(src.dur); if (isFinite(dn)) data.dur = Math.min(60, Math.max(1, dn)); }
                 const target = (body.target && /^\d{15,22}$/.test(String(body.target))) ? String(body.target) : null;
@@ -491,7 +580,7 @@ export default {
                 const id = String(body.id || "").trim();
                 if (!id) return json({ error: "missing rank id" }, 400);
                 if (body.delete) delete reg.ranks[id];
-                else reg.ranks[id] = { label: body.label || id.toUpperCase(), color: body.color || "#9dbfea", glow: !!body.glow, priority: Number(body.priority) || 10 };
+                else reg.ranks[id] = { label: String(body.label || id.toUpperCase()).slice(0, 32), color: safeHexColor(body.color, "#9dbfea"), glow: !!body.glow, priority: Number(body.priority) || 10 };
                 await save(env, reg);
                 return json({ ok: true, ranks: reg.ranks });
             }

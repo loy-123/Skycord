@@ -559,7 +559,7 @@ window.Skycord.definePlugin({
                 if (bcpSavePending.has(reqId)) { bcpSavePending.delete(reqId); resolve({ ok: false, status: 0, error: "Server timeout — quit Discord completely (tray) & reopen to update loader.js" }); }
             }, 6000);
             bcpSavePending.set(reqId, res => { clearTrackedTimeout(timer); resolve(res); });
-            console.log("[skycord] cmd:bc:profile-save:" + JSON.stringify({
+            api.command("bc:profile-save:" + JSON.stringify({
                 reqId, userId: uid, handle: cleanHandle, discordTag: selfTag, badges: cleanBadges,
                 decoration, nameplate, profileEffect, profileFrame, themeColors
             }));
@@ -572,7 +572,7 @@ window.Skycord.definePlugin({
                 if (bcpCheckPending.has(reqId)) { bcpCheckPending.delete(reqId); resolve({ ok: false, available: !findLocalOwner(handle, uid) }); }
             }, 4000);
             bcpCheckPending.set(reqId, res => { clearTrackedTimeout(timer); resolve(res); });
-            console.log("[skycord] cmd:bc:handle-check:" + JSON.stringify({ reqId, handle, userId: uid }));
+            api.command("bc:handle-check:" + JSON.stringify({ reqId, handle, userId: uid }));
         });
 
         // ---------- safe DOM text + badge rendering ----------

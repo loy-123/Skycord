@@ -286,23 +286,15 @@ public static class BlxVol
 $script:volOk = $false
 $script:volErrLogged = $false
 try {
-    $dllPath = if ($CmdDir) { Join-Path $CmdDir "BlxVol.v2.dll" } else { $null }
-    if ($dllPath -and (Test-Path $dllPath)) {
-        Add-Type -Path $dllPath -ErrorAction Stop
-        $script:volOk = $true
-    } elseif ($dllPath) {
-        try {
-            Add-Type -TypeDefinition $volCode -Language CSharp -OutputAssembly $dllPath -ErrorAction Stop
-            Add-Type -Path $dllPath -ErrorAction Stop
-            $script:volOk = $true
-        } catch {
-            Add-Type -TypeDefinition $volCode -Language CSharp -ErrorAction Stop
-            $script:volOk = $true
+    # Always compile BlxVol in-memory instead of loading an unsigned DLL from user-writable %APPDATA%
+    if ($CmdDir) {
+        foreach ($staleDll in @("BlxVol.dll", "BlxVol.v2.dll")) {
+            $sp = Join-Path $CmdDir $staleDll
+            if (Test-Path $sp) { try { Remove-Item -LiteralPath $sp -Force -ErrorAction SilentlyContinue } catch { } }
         }
-    } else {
-        Add-Type -TypeDefinition $volCode -Language CSharp -ErrorAction Stop
-        $script:volOk = $true
     }
+    Add-Type -TypeDefinition $volCode -Language CSharp -ErrorAction Stop
+    $script:volOk = $true
 } catch { [Console]::Error.WriteLine("vol: cannot compile the volume helper: " + $_.Exception.Message) }
 
 $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {

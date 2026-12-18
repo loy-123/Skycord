@@ -284,7 +284,7 @@ window.Skycord.definePlugin({
                 const t = setTimeout(() => done(null), bridgeKnown === true ? 7000 : 1200);
                 const orig = pendingReqs.get(reqId);
                 pendingReqs.set(reqId, res => { clearTimeout(t); orig(res); });
-                console.log("[skycord] cmd:bc:lyrics:" + JSON.stringify({ reqId, title, artist, durSec: Math.round(durSec || 0) }));
+                api.command("bc:lyrics:" + JSON.stringify({ reqId, title, artist, durSec: Math.round(durSec || 0) }));
             });
         }
 
@@ -845,7 +845,7 @@ window.Skycord.definePlugin({
         mountSpButton();
         api.dom.observe(() => { try { mountSpButton(); } catch { } }, { throttle: 900 });
         // Start/attach to existing Windows media helper (idempotent; replays last track immediately)
-        console.log("[skycord] cmd:media:start");
+        api.command("media:start");
         // Quick presence check in case user is on mobile/web Spotify
         setTimeout(pollDiscordPresence, 1500);
 
@@ -861,7 +861,7 @@ window.Skycord.definePlugin({
             delete this.__toggleLyrics;
             // Only stop media helper if Spotify Controls plugin isn't using it
             if (!document.querySelector('[data-bsp="1"]')) {
-                console.log("[skycord] cmd:media:stop");
+                api.command("media:stop");
             }
         });
     },
