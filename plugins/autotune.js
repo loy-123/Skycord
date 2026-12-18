@@ -561,6 +561,7 @@ registerProcessor("skycord-autotune-proc", SkycordAutotuneProcessor);
         async function startEngine() {
             if (isRunning) return true;
             try {
+                await refreshDevices();
                 const micId = api.settings.get("micId", "");
                 const constraints = {
                     audio: {
@@ -988,6 +989,11 @@ registerProcessor("skycord-autotune-proc", SkycordAutotuneProcessor);
             return h("div", { class: "sc-at-field" }, h("div", { class: "sc-at-lbl" }, h("span", {}, label), valEl), rng);
         }
 
+        const isVirtualCapture = lbl => /sonar.*(stream|aux)|cable output|vb-audio|voicemeeter out/i.test(lbl || "");
+        const isSonarAux = lbl => /steelseries sonar.*aux/i.test(lbl || "");
+        const isSonarAny = lbl => /steelseries sonar/i.test(lbl || "");
+        const isVbCable = lbl => /cable input|vb-audio|voicemeeter input/i.test(lbl || "");
+
         let cachedDevices = { mics: [], outs: [] };
         async function refreshDevices() {
             if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return cachedDevices;
@@ -997,13 +1003,58 @@ registerProcessor("skycord-autotune-proc", SkycordAutotuneProcessor);
                     mics: list.filter(d => d.kind === "audioinput"),
                     outs: list.filter(d => d.kind === "audiooutput")
                 };
-                // Auto-select VB-Cable Input if user hasn't picked an output yet
-                if (!api.settings.get("sinkId", "")) {
-                    const vb = cachedDevices.outs.find(d => /cable input|vb-audio|voicemeeter input/i.test(d.label || ""));
-                    if (vb && vb.deviceId) api.settings.set("sinkId", vb.deviceId);
+                // Auto-pick best virtual VC output: SteelSeries Sonar Aux > VB-Cable > VoiceMeeter
+                const curSink = api.settings.get("sinkId", "");
+                const curSinkValid = curSink && cachedDevices.outs.some(d => d.deviceId === curSink);
+                if (!curSinkValid) {
+                    const sonarAux = cachedDevices.outs.find(d => isSonarAux(d.label));
+                    const vb = cachedDevices.outs.find(d => isVbCable(d.label));
+                    const picked = sonarAux || vb;
+                    if (picked && picked.deviceId) api.settings.set("sinkId", picked.deviceId);
+                }
+                // Feedback-loop guard: if saved mic is empty or points to Sonar Stream / CABLE Output, pick real physical mic
+                const curMic = api.settings.get("micId", "");
+                const curMicObj = cachedDevices.mics.find(d => d.deviceId === curMic);
+                if (!curMic || !curMicObj || isVirtualCapture(curMicObj.label)) {
+                    const realMic = cachedDevices.mics.find(d => d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications" && d.label && !isVirtualCapture(d.label) && !/sonar/i.test(d.label));
+                    if (realMic && realMic.deviceId) api.settings.set("micId", realMic.deviceId);
                 }
             } catch { }
             return cachedDevices;
+        }
+
+        function setDiscordInputToVirtual(matchRe, friendlyName) {
+            try {
+                const wp = window.Skycord && window.Skycord.wp;
+                if (!wp || typeof wp.findStore !== "function") {
+                    api.toast("Set Discord Input manually in Voice & Video Settings", "#f0b232", 2600);
+                    return false;
+                }
+                const MediaEngineStore = wp.findStore("MediaEngineStore");
+                const Dispatcher = wp.FluxDispatcher || (wp.find && wp.find(m => m && typeof m.dispatch === "function" && typeof m.subscribe === "function"));
+                if (!MediaEngineStore || !Dispatcher) {
+                    api.toast("Open Voice & Video Settings to pick " + friendlyName, "#f0b232", 2600);
+                    return false;
+                }
+                const devs = MediaEngineStore.getInputDevices ? Object.values(MediaEngineStore.getInputDevices() || {}) : [];
+                const target = devs.find(d => d && matchRe.test(d.name || d.id || ""));
+                if (!target) {
+                    api.toast(friendlyName + " not found yet — enable Streamer Mode in Sonar", "#f0b232", 3000);
+                    return false;
+                }
+                Dispatcher.dispatch({ type: "AUDIO_SET_INPUT_DEVICE", context: "default", id: target.id });
+                // Turn off Discord noise suppression so Krisp doesn't cut autotuned vocals
+                try {
+                    Dispatcher.dispatch({ type: "AUDIO_SET_NOISE_SUPPRESSION", context: "default", enabled: false });
+                    Dispatcher.dispatch({ type: "AUDIO_SET_NOISE_CANCELLATION", context: "default", enabled: false });
+                } catch { }
+                api.toast("Discord Input set to " + (target.name || friendlyName) + "!", "#1ed760", 2600);
+                return true;
+            } catch (e) {
+                api.log("setDiscordInput failed: " + (e && e.message || e));
+                api.toast("Open Discord Voice & Video Settings to pick " + friendlyName, "#f0b232", 2600);
+                return false;
+            }
         }
 
         function renderModalBody() {
@@ -1165,7 +1216,7 @@ registerProcessor("skycord-autotune-proc", SkycordAutotuneProcessor);
                     sliderField("Studio Hall Reverb", 0, 65, 1, cfg.reverbMix, v => v + "%", v => { cfg.reverbMix = v; activePresetId = "custom"; })
                 );
             } else {
-                // Audio Routing tab
+                // Audio Routing tab (SteelSeries Sonar + VB-Cable)
                 const micSel = h("select", { class: "sc-at-sel" }, h("option", { value: "" }, "Default System Microphone"));
                 const savedMic = api.settings.get("micId", "");
                 for (const d of cachedDevices.mics) {
@@ -1180,10 +1231,11 @@ registerProcessor("skycord-autotune-proc", SkycordAutotuneProcessor);
 
                 const outSel = h("select", { class: "sc-at-sel" }, h("option", { value: "" }, "None (Monitor / Test Only)"));
                 const savedSink = api.settings.get("sinkId", "");
-                let hasVb = false;
+                const sonarAuxDev = cachedDevices.outs.find(d => isSonarAux(d.label));
+                const sonarStreamMic = cachedDevices.mics.find(d => /steelseries sonar.*stream/i.test(d.label || ""));
+                const vbDev = cachedDevices.outs.find(d => isVbCable(d.label));
                 for (const d of cachedDevices.outs) {
                     const lbl = d.label || ("Output " + d.deviceId.slice(0, 6));
-                    if (/cable input|vb-audio|voicemeeter/i.test(lbl)) hasVb = true;
                     const opt = h("option", { value: d.deviceId }, lbl);
                     if (d.deviceId === savedSink) opt.selected = true;
                     outSel.append(opt);
@@ -1208,23 +1260,63 @@ registerProcessor("skycord-autotune-proc", SkycordAutotuneProcessor);
                     renderModalBody();
                 });
 
-                const refreshBtn = h("button", { type: "button", class: "sc-at-chip" }, "\u21BB Refresh Audio Devices");
+                const refreshBtn = h("button", { type: "button", class: "sc-at-chip" }, "\u21BB Refresh Devices");
                 refreshBtn.addEventListener("click", async () => {
                     await refreshDevices();
                     renderModalBody();
                 });
 
-                const tip = h("div", { class: "sc-at-tip" + (hasVb ? " ok" : "") });
-                if (hasVb) {
-                    tip.innerHTML = "<b>Virtual Cable detected!</b><br>1. Keep <b>VC Output</b> set to <b>CABLE Input</b> above.<br>2. In Discord Settings &rarr; Voice &amp; Video &rarr; set <b>Input Device</b> to <b>CABLE Output</b> (and turn off Krisp / Noise Suppression so it doesn't fight autotune).<br>3. Press <b>Alt+Shift+P</b> anytime to toggle Bypass mid-call.";
+                const btnRow = h("div", { style: "display:flex;gap:6px;flex-wrap:wrap" }, refreshBtn);
+                if (sonarAuxDev) {
+                    const bindSonarBtn = h("button", { type: "button", class: "sc-at-chip active" }, "\u26A1 1-Click Set Discord Mic \u2192 Sonar Stream");
+                    bindSonarBtn.addEventListener("click", async () => {
+                        api.settings.set("sinkId", sonarAuxDev.deviceId);
+                        if (isRunning) {
+                            if (!vcAudioEl && vcDest) {
+                                vcAudioEl = new Audio();
+                                vcAudioEl.autoplay = true;
+                                vcAudioEl.srcObject = vcDest.stream;
+                            }
+                            await routeOutputDevice(sonarAuxDev.deviceId);
+                            if (vcAudioEl) vcAudioEl.play().catch(() => { });
+                        }
+                        setDiscordInputToVirtual(/steelseries sonar.*stream/i, "SteelSeries Sonar - Stream");
+                        renderModalBody();
+                    });
+                    btnRow.append(bindSonarBtn);
+                } else if (vbDev) {
+                    const bindVbBtn = h("button", { type: "button", class: "sc-at-chip active" }, "\u26A1 1-Click Set Discord Mic \u2192 CABLE Output");
+                    bindVbBtn.addEventListener("click", async () => {
+                        api.settings.set("sinkId", vbDev.deviceId);
+                        if (isRunning && vcAudioEl) await routeOutputDevice(vbDev.deviceId);
+                        setDiscordInputToVirtual(/cable output|vb-audio/i, "CABLE Output");
+                        renderModalBody();
+                    });
+                    btnRow.append(bindVbBtn);
+                }
+
+                const tip = h("div", { class: "sc-at-tip" + ((sonarAuxDev || vbDev) ? " ok" : "") });
+                if (sonarAuxDev) {
+                    tip.innerHTML = "<b>SteelSeries Sonar detected!</b>" +
+                        (sonarStreamMic ? " (<b>Sonar - Stream</b> ready)" : " (Enable <b>Streamer Mode</b> in Sonar Mixer to expose <b>Sonar - Stream</b>)") +
+                        "<br>1. In <b>SteelSeries GG &rarr; Sonar &rarr; Mixer</b>, turn on <b>Streamer Mode</b>.<br>" +
+                        "2. Under <b>Stream Mix</b>, enable <b>ONLY Aux</b> (mute Game/Chat/Media/raw Mic in Stream Mix so friends don't hear double voice).<br>" +
+                        "3. Keep <b>Real Microphone</b> = your physical mic, <b>VC Output</b> = <b>SteelSeries Sonar - Aux</b>, then click <b>1-Click Set Discord Mic &rarr; Sonar Stream</b> above.<br>" +
+                        "4. Press <b>Alt+Shift+P</b> anytime to Bypass mid-call!";
+                } else if (vbDev) {
+                    tip.innerHTML = "<b>Virtual Cable detected!</b><br>1. Keep <b>VC Output</b> set to <b>CABLE Input</b> above.<br>2. Click <b>1-Click Set Discord Mic &rarr; CABLE Output</b> above (also turns off Krisp so it won't fight autotune).<br>3. Press <b>Alt+Shift+P</b> anytime to Bypass mid-call.";
                 } else {
-                    tip.innerHTML = "<b>Want others in Discord VC to hear your Autotune?</b><br>1. Install free <b>VB-Cable</b> (vb-audio.com/Cable) — 10-second virtual mic driver.<br>2. Click <b>Refresh Audio Devices</b> &rarr; select <b>CABLE Input</b> as VC Output.<br>3. Set Discord's Input Device to <b>CABLE Output</b>.<br><br>You can test all presets right now using <b>Monitor: ON</b> in your headphones!";
+                    tip.innerHTML = "<b>SteelSeries Sonar Setup (No extra download needed):</b><br>" +
+                        "1. Open <b>SteelSeries GG</b> &rarr; turn <b>Sonar ON</b> &rarr; enable <b>Streamer Mode</b> in Mixer.<br>" +
+                        "2. In Sonar's <b>Stream Mix</b>, route <b>ONLY Aux</b> (turn off Game/Chat/Media/raw Mic in Stream Mix).<br>" +
+                        "3. Click <b>Refresh Devices</b> above &rarr; it will auto-select <b>SteelSeries Sonar - Aux</b> and give you a 1-click button to set Discord's mic to <b>Sonar - Stream</b>!<br><br>" +
+                        "You can test presets right now with <b>Monitor: ON</b> in your headphones.";
                 }
 
                 body.append(
-                    h("div", { class: "sc-at-field" }, h("div", { class: "sc-at-lbl" }, "Real Microphone Input"), micSel),
-                    h("div", { class: "sc-at-field" }, h("div", { class: "sc-at-lbl" }, "VC Output Device (Virtual Cable)"), outSel),
-                    h("div", { style: "display:flex;gap:6px;flex-wrap:wrap" }, refreshBtn),
+                    h("div", { class: "sc-at-field" }, h("div", { class: "sc-at-lbl" }, "Real Microphone Input (Physical Mic)"), micSel),
+                    h("div", { class: "sc-at-field" }, h("div", { class: "sc-at-lbl" }, "VC Output Device (Sonar Aux / Virtual Cable)"), outSel),
+                    btnRow,
                     tip
                 );
             }
