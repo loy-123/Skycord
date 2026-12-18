@@ -443,7 +443,8 @@ registerProcessor("skycord-autotune-proc", SkycordAutotuneProcessor);
         let shaper = null, driveWet = null, driveDry = null, compNode = null;
         let delayNode = null, delayFb = null, delayLp = null, delayWet = null;
         let revConv = null, revWet = null, limiter = null;
-        let monitorGain = null, vcDest = null, vcAudioEl = null;
+        let vcOutGain = null, monitorGain = null, monDest = null, monAudioEl = null;
+        let usingDirectSink = false;
         let isRunning = false;
         let isBypass = false;
         let monitorOn = !!api.settings.get("monitor", false);
@@ -524,6 +525,7 @@ registerProcessor("skycord-autotune-proc", SkycordAutotuneProcessor);
                     delayFb.gain.setTargetAtTime(dryPass ? 0 : Math.min(0.48, 0.18 + (cfg.delayMix / 100) * 0.35), t, 0.02);
                 }
                 if (revWet) revWet.gain.setTargetAtTime(dryPass ? 0 : (cfg.reverbMix / 100) * 0.65, t, 0.02);
+                if (vcOutGain) vcOutGain.gain.setTargetAtTime(1.0, t, 0.015);
                 if (monitorGain) monitorGain.gain.setTargetAtTime(monitorOn ? 0.9 : 0, t, 0.015);
             } catch { }
         }
@@ -548,13 +550,77 @@ registerProcessor("skycord-autotune-proc", SkycordAutotuneProcessor);
             return false;
         }
 
-        async function routeOutputDevice(sinkId) {
-            if (!vcAudioEl) return;
-            if (typeof vcAudioEl.setSinkId !== "function") return;
+        async function applySinkToContext(ctx, sinkId) {
+            if (!ctx || !sinkId) return false;
+            if (typeof ctx.setSinkId === "function") {
+                try {
+                    await ctx.setSinkId(sinkId);
+                    return true;
+                } catch (e) {
+                    api.log("AudioContext.setSinkId failed: " + (e && e.message || e));
+                }
+            }
+            return false;
+        }
+
+        async function attachAudioSinkElement(stream, sinkId) {
+            const el = document.createElement("audio");
+            el.autoplay = true;
+            el.volume = 1.0;
+            el.muted = false;
+            el.style.display = "none";
+            el.srcObject = stream;
+            document.body.append(el);
+            if (sinkId && typeof el.setSinkId === "function") {
+                try { await el.setSinkId(sinkId); }
+                catch (e) { api.log("audio.setSinkId failed: " + (e && e.message || e)); }
+            }
+            try { await el.play(); } catch (e) { api.log("audio.play failed: " + (e && e.message || e)); }
+            return el;
+        }
+
+        async function sendTestBeepToVc() {
+            await refreshDevices();
+            const sinkId = api.settings.get("sinkId", "");
+            const devObj = cachedDevices.outs.find(d => d.deviceId === sinkId);
+            const devName = devObj ? devObj.label : (sinkId ? "Selected VC Output" : "Default Output");
             try {
-                await vcAudioEl.setSinkId(sinkId || "");
+                if (isRunning && ac && limiter) {
+                    const osc = ac.createOscillator();
+                    const g = ac.createGain();
+                    osc.frequency.value = 440;
+                    g.gain.setValueAtTime(0.001, ac.currentTime);
+                    g.gain.linearRampToValueAtTime(0.32, ac.currentTime + 0.02);
+                    g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.45);
+                    osc.connect(g);
+                    g.connect(limiter);
+                    osc.start();
+                    osc.stop(ac.currentTime + 0.48);
+                    api.toast("Sent test beep \u2192 " + devName, "#1ed760", 2200);
+                    return;
+                }
+                const AC = window.AudioContext || window.webkitAudioContext;
+                const opts = { latencyHint: "interactive" };
+                if (sinkId) opts.sinkId = sinkId;
+                let tmp;
+                try { tmp = new AC(opts); } catch { tmp = new AC({ latencyHint: "interactive" }); }
+                if (sinkId && tmp.sinkId !== sinkId) await applySinkToContext(tmp, sinkId);
+                await tmp.resume();
+                const osc = tmp.createOscillator();
+                const g = tmp.createGain();
+                osc.frequency.value = 440;
+                g.gain.setValueAtTime(0.001, tmp.currentTime);
+                g.gain.linearRampToValueAtTime(0.32, tmp.currentTime + 0.02);
+                g.gain.exponentialRampToValueAtTime(0.001, tmp.currentTime + 0.45);
+                osc.connect(g);
+                g.connect(tmp.destination);
+                osc.start();
+                osc.stop(tmp.currentTime + 0.48);
+                setTimeout(() => { try { tmp.close(); } catch { } }, 650);
+                api.toast("Sent test beep \u2192 " + devName, "#1ed760", 2200);
             } catch (e) {
-                api.log("setSinkId failed: " + (e && e.message || e));
+                api.log("Test beep failed: " + (e && e.message || e));
+                api.toast("Test beep failed: " + (e && e.message || e), "#f25f66", 2600);
             }
         }
 
@@ -563,6 +629,7 @@ registerProcessor("skycord-autotune-proc", SkycordAutotuneProcessor);
             try {
                 await refreshDevices();
                 const micId = api.settings.get("micId", "");
+                const sinkId = api.settings.get("sinkId", "");
                 const constraints = {
                     audio: {
                         deviceId: micId ? { exact: micId } : undefined,
@@ -582,7 +649,18 @@ registerProcessor("skycord-autotune-proc", SkycordAutotuneProcessor);
                 }
 
                 const AC = window.AudioContext || window.webkitAudioContext;
-                ac = new AC({ latencyHint: "interactive", sampleRate: 48000 });
+                usingDirectSink = false;
+                if (sinkId) {
+                    try {
+                        ac = new AC({ latencyHint: "interactive", sampleRate: 48000, sinkId });
+                        usingDirectSink = (ac.sinkId === sinkId);
+                    } catch {
+                        ac = new AC({ latencyHint: "interactive", sampleRate: 48000 });
+                    }
+                    if (!usingDirectSink) usingDirectSink = await applySinkToContext(ac, sinkId);
+                } else {
+                    ac = new AC({ latencyHint: "interactive", sampleRate: 48000 });
+                }
                 if (ac.state === "suspended") await ac.resume();
 
                 micSrc = ac.createMediaStreamSource(micStream);
@@ -688,27 +766,38 @@ registerProcessor("skycord-autotune-proc", SkycordAutotuneProcessor);
                 revConv.connect(revWet);
                 revWet.connect(limiter);
 
-                // Headphone live monitor
+                // Direct VC Output vs Headphone Monitor routing
+                vcOutGain = ac.createGain();
                 monitorGain = ac.createGain();
-                limiter.connect(monitorGain);
-                monitorGain.connect(ac.destination);
-
-                // Virtual Cable VC Output (VB-Cable / VoiceMeeter)
-                vcDest = ac.createMediaStreamDestination();
-                limiter.connect(vcDest);
-                const sinkId = api.settings.get("sinkId", "");
-                if (sinkId) {
-                    vcAudioEl = new Audio();
-                    vcAudioEl.autoplay = true;
-                    vcAudioEl.srcObject = vcDest.stream;
-                    await routeOutputDevice(sinkId);
-                    vcAudioEl.play().catch(() => { });
+                if (sinkId && usingDirectSink) {
+                    // Ultra-low latency: primary AudioContext sends directly to Sonar Aux / VB-Cable!
+                    limiter.connect(vcOutGain);
+                    vcOutGain.connect(ac.destination);
+                    // Separate optional headphone monitor path (only audible when Monitor: ON)
+                    monDest = ac.createMediaStreamDestination();
+                    limiter.connect(monitorGain);
+                    monitorGain.connect(monDest);
+                    monAudioEl = await attachAudioSinkElement(monDest.stream, "");
+                } else if (sinkId) {
+                    // Fallback for runtimes without AudioContext.setSinkId
+                    monDest = ac.createMediaStreamDestination();
+                    limiter.connect(vcOutGain);
+                    vcOutGain.connect(monDest);
+                    monAudioEl = await attachAudioSinkElement(monDest.stream, sinkId);
+                    limiter.connect(monitorGain);
+                    monitorGain.connect(ac.destination);
+                } else {
+                    // Test / Monitor-only mode (no VC virtual output selected)
+                    limiter.connect(monitorGain);
+                    monitorGain.connect(ac.destination);
                 }
 
                 isRunning = true;
                 pushDspParams();
                 const baseMs = Math.round(((ac.baseLatency || 0.006) * 1000) + (cfg.windowMs * 0.5) + (dspEngineLabel === "Worklet" ? 2.7 : 5.3));
-                latencyInfo = `~${Math.max(11, Math.min(28, baseMs))} ms · ${dspEngineLabel}`;
+                latencyInfo = `~${Math.max(10, Math.min(28, baseMs))} ms · ${dspEngineLabel}`;
+                const sinkLbl = (cachedDevices.outs.find(d => d.deviceId === sinkId) || {}).label || "Monitor";
+                api.log(`Autotune started: engine=${dspEngineLabel}, directSink=${usingDirectSink}, out=${sinkLbl}`);
                 syncStatusIndicators();
                 startMeterLoop();
                 api.toast(`Autotune LIVE (${latencyInfo})`, "#1ed760", 2200);
@@ -723,16 +812,17 @@ registerProcessor("skycord-autotune-proc", SkycordAutotuneProcessor);
 
         function stopEngine() {
             isRunning = false;
+            usingDirectSink = false;
             stopMeterLoop();
-            try { if (vcAudioEl) { vcAudioEl.pause(); vcAudioEl.srcObject = null; } } catch { }
-            vcAudioEl = null;
+            try { if (monAudioEl) { monAudioEl.pause(); monAudioEl.srcObject = null; monAudioEl.remove(); } } catch { }
+            monAudioEl = null;
             try { if (micStream) micStream.getTracks().forEach(t => t.stop()); } catch { }
             micStream = null;
             try { if (ac) ac.close(); } catch { }
             ac = null;
             micSrc = inGain = hpf = mudEq = airEq = toneLp = dspNode = dspCore = null;
             shaper = driveWet = driveDry = compNode = delayNode = delayFb = delayLp = delayWet = null;
-            revConv = revWet = limiter = monitorGain = vcDest = null;
+            revConv = revWet = limiter = vcOutGain = monitorGain = monDest = null;
             meter = { voiced: false, detectedHz: 0, detectedMidi: 0, targetMidi: 0, centsErr: 0, rms: 0, shiftSemi: 0, winMs: cfg.windowMs };
             syncStatusIndicators();
         }
@@ -989,9 +1079,8 @@ registerProcessor("skycord-autotune-proc", SkycordAutotuneProcessor);
             return h("div", { class: "sc-at-field" }, h("div", { class: "sc-at-lbl" }, h("span", {}, label), valEl), rng);
         }
 
-        const isVirtualCapture = lbl => /sonar.*(stream|aux)|cable output|vb-audio|voicemeeter out/i.test(lbl || "");
+        const isVirtualCapture = lbl => /steelseries sonar|cable output|vb-audio|voicemeeter/i.test(lbl || "");
         const isSonarAux = lbl => /steelseries sonar.*aux/i.test(lbl || "");
-        const isSonarAny = lbl => /steelseries sonar/i.test(lbl || "");
         const isVbCable = lbl => /cable input|vb-audio|voicemeeter input/i.test(lbl || "");
 
         let cachedDevices = { mics: [], outs: [] };
@@ -1005,18 +1094,20 @@ registerProcessor("skycord-autotune-proc", SkycordAutotuneProcessor);
                 };
                 // Auto-pick best virtual VC output: SteelSeries Sonar Aux > VB-Cable > VoiceMeeter
                 const curSink = api.settings.get("sinkId", "");
-                const curSinkValid = curSink && cachedDevices.outs.some(d => d.deviceId === curSink);
-                if (!curSinkValid) {
+                const curSinkObj = cachedDevices.outs.find(d => d.deviceId === curSink);
+                const curSinkIsVirtual = curSinkObj && (isSonarAux(curSinkObj.label) || isVbCable(curSinkObj.label));
+                if (!curSinkObj || !curSinkIsVirtual) {
                     const sonarAux = cachedDevices.outs.find(d => isSonarAux(d.label));
                     const vb = cachedDevices.outs.find(d => isVbCable(d.label));
                     const picked = sonarAux || vb;
                     if (picked && picked.deviceId) api.settings.set("sinkId", picked.deviceId);
                 }
-                // Feedback-loop guard: if saved mic is empty or points to Sonar Stream / CABLE Output, pick real physical mic
+                // Feedback-loop guard: avoid default/Sonar virtual mics when a physical hardware mic exists
                 const curMic = api.settings.get("micId", "");
                 const curMicObj = cachedDevices.mics.find(d => d.deviceId === curMic);
-                if (!curMic || !curMicObj || isVirtualCapture(curMicObj.label)) {
-                    const realMic = cachedDevices.mics.find(d => d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications" && d.label && !isVirtualCapture(d.label) && !/sonar/i.test(d.label));
+                const badMic = !curMic || curMic === "default" || curMic === "communications" || !curMicObj || isVirtualCapture(curMicObj.label);
+                if (badMic) {
+                    const realMic = cachedDevices.mics.find(d => d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications" && d.label && !isVirtualCapture(d.label));
                     if (realMic && realMic.deviceId) api.settings.set("micId", realMic.deviceId);
                 }
             } catch { }
@@ -1031,8 +1122,9 @@ registerProcessor("skycord-autotune-proc", SkycordAutotuneProcessor);
                     return false;
                 }
                 const MediaEngineStore = wp.findStore("MediaEngineStore");
+                const MediaEngineActions = wp.find && wp.find(m => m && typeof m.setInputDevice === "function" && typeof m.setOutputDevice === "function");
                 const Dispatcher = wp.FluxDispatcher || (wp.find && wp.find(m => m && typeof m.dispatch === "function" && typeof m.subscribe === "function"));
-                if (!MediaEngineStore || !Dispatcher) {
+                if (!MediaEngineStore) {
                     api.toast("Open Voice & Video Settings to pick " + friendlyName, "#f0b232", 2600);
                     return false;
                 }
@@ -1042,12 +1134,13 @@ registerProcessor("skycord-autotune-proc", SkycordAutotuneProcessor);
                     api.toast(friendlyName + " not found yet — enable Streamer Mode in Sonar", "#f0b232", 3000);
                     return false;
                 }
-                Dispatcher.dispatch({ type: "AUDIO_SET_INPUT_DEVICE", context: "default", id: target.id });
-                // Turn off Discord noise suppression so Krisp doesn't cut autotuned vocals
-                try {
-                    Dispatcher.dispatch({ type: "AUDIO_SET_NOISE_SUPPRESSION", context: "default", enabled: false });
-                    Dispatcher.dispatch({ type: "AUDIO_SET_NOISE_CANCELLATION", context: "default", enabled: false });
-                } catch { }
+                if (MediaEngineActions && typeof MediaEngineActions.setInputDevice === "function") {
+                    MediaEngineActions.setInputDevice(target.id);
+                    if (typeof MediaEngineActions.setNoiseSuppression === "function") try { MediaEngineActions.setNoiseSuppression(false); } catch { }
+                    if (typeof MediaEngineActions.setNoiseCancellation === "function") try { MediaEngineActions.setNoiseCancellation(false); } catch { }
+                } else if (Dispatcher) {
+                    Dispatcher.dispatch({ type: "AUDIO_SET_INPUT_DEVICE", context: "default", id: target.id });
+                }
                 api.toast("Discord Input set to " + (target.name || friendlyName) + "!", "#1ed760", 2600);
                 return true;
             } catch (e) {
@@ -1242,21 +1335,7 @@ registerProcessor("skycord-autotune-proc", SkycordAutotuneProcessor);
                 }
                 outSel.addEventListener("change", async () => {
                     api.settings.set("sinkId", outSel.value);
-                    if (isRunning) {
-                        if (outSel.value) {
-                            if (!vcAudioEl && vcDest) {
-                                vcAudioEl = new Audio();
-                                vcAudioEl.autoplay = true;
-                                vcAudioEl.srcObject = vcDest.stream;
-                            }
-                            await routeOutputDevice(outSel.value);
-                            if (vcAudioEl) vcAudioEl.play().catch(() => { });
-                        } else if (vcAudioEl) {
-                            vcAudioEl.pause();
-                            vcAudioEl.srcObject = null;
-                            vcAudioEl = null;
-                        }
-                    }
+                    if (isRunning) { stopEngine(); await startEngine(); }
                     renderModalBody();
                 });
 
@@ -1266,29 +1345,24 @@ registerProcessor("skycord-autotune-proc", SkycordAutotuneProcessor);
                     renderModalBody();
                 });
 
-                const btnRow = h("div", { style: "display:flex;gap:6px;flex-wrap:wrap" }, refreshBtn);
+                const testBeepBtn = h("button", { type: "button", class: "sc-at-chip", title: "Send a 440Hz beep to VC Output to verify Sonar Aux / Discord receives audio" }, "\uD83D\uDD0A Test Beep \u2192 VC");
+                testBeepBtn.addEventListener("click", () => sendTestBeepToVc());
+
+                const btnRow = h("div", { style: "display:flex;gap:6px;flex-wrap:wrap" }, refreshBtn, testBeepBtn);
                 if (sonarAuxDev) {
-                    const bindSonarBtn = h("button", { type: "button", class: "sc-at-chip active" }, "\u26A1 1-Click Set Discord Mic \u2192 Sonar Stream");
+                    const bindSonarBtn = h("button", { type: "button", class: "sc-at-chip active" }, "\u26A1 Auto-Link Sonar Aux \u2192 Discord");
                     bindSonarBtn.addEventListener("click", async () => {
                         api.settings.set("sinkId", sonarAuxDev.deviceId);
-                        if (isRunning) {
-                            if (!vcAudioEl && vcDest) {
-                                vcAudioEl = new Audio();
-                                vcAudioEl.autoplay = true;
-                                vcAudioEl.srcObject = vcDest.stream;
-                            }
-                            await routeOutputDevice(sonarAuxDev.deviceId);
-                            if (vcAudioEl) vcAudioEl.play().catch(() => { });
-                        }
+                        if (isRunning) { stopEngine(); await startEngine(); }
                         setDiscordInputToVirtual(/steelseries sonar.*stream/i, "SteelSeries Sonar - Stream");
                         renderModalBody();
                     });
                     btnRow.append(bindSonarBtn);
                 } else if (vbDev) {
-                    const bindVbBtn = h("button", { type: "button", class: "sc-at-chip active" }, "\u26A1 1-Click Set Discord Mic \u2192 CABLE Output");
+                    const bindVbBtn = h("button", { type: "button", class: "sc-at-chip active" }, "\u26A1 Auto-Link VB-Cable \u2192 Discord");
                     bindVbBtn.addEventListener("click", async () => {
                         api.settings.set("sinkId", vbDev.deviceId);
-                        if (isRunning && vcAudioEl) await routeOutputDevice(vbDev.deviceId);
+                        if (isRunning) { stopEngine(); await startEngine(); }
                         setDiscordInputToVirtual(/cable output|vb-audio/i, "CABLE Output");
                         renderModalBody();
                     });
