@@ -3528,7 +3528,8 @@
         "rich-presence": "M6 12h4 M8 10v4 M15 13h.01 M18 11h.01 M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z",
         "dm-wrapped": "M18 20V10 M12 20V4 M6 20v-6",
         "friend-hud": "M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2z M12 6v6l4 2 M2 12h2 M20 12h2",
-        "spotify-lyrics": "M9 18V5l12-2v13 M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"
+        "spotify-lyrics": "M9 18V5l12-2v13 M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
+        "autotune": "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z M19 10v2a7 7 0 0 1-14 0v-2 M12 19v3 M8 22h8 M3 6h2 M19 6h2 M4 3l1 1 M20 3l-1 1"
     };
     const PLUGIN_ICONS = {
         "Privacy & Safety": "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
@@ -3662,7 +3663,8 @@
         "rich-presence": "Broadcast custom Playing/Listening/Watching Discord activities with images & buttons (Alt+Shift+R).",
         "dm-wrapped": "Generate a Spotify-Wrapped stats poster for any DM or chat & export PNG (Alt+Shift+W).",
         "friend-hud": "Live friend local timezones, birthday countdowns & alerts, IGNs & Last Seen in DM headers (Alt+Shift+F).",
-        "spotify-lyrics": "Clean, compact live synced Spotify lyrics pill with 1-click chat drop & drag-anywhere (Alt+Shift+L)."
+        "spotify-lyrics": "Clean, compact live synced Spotify lyrics pill with 1-click chat drop & drag-anywhere (Alt+Shift+L).",
+        "autotune": "15ms Antares-style rap autotune & vocal chain (Travis, T-Pain, Carti, Juice, Yeat) + custom presets (Alt+Shift+A)."
     };
     const shortDescForPlugin = rec => {
         const id = String(rec.id || "").toLowerCase();
@@ -3678,7 +3680,7 @@
         "split-large-messages", "fake-nitro", "fix-embeds", "member-count", "voice-double-click",
         "draft-vault", "smart-bookmarks", "message-scheduler", "zen-mode", "show-usernames",
         "auto-translator", "dm-folders", "mute-ring", "spotify", "chat-polish", "clear-urls", "link-safety",
-        "quote-card", "soundboard", "rich-presence", "dm-wrapped", "friend-hud", "spotify-lyrics"
+        "quote-card", "soundboard", "rich-presence", "dm-wrapped", "friend-hud", "spotify-lyrics", "autotune"
     ]);
     // Simple 1-line "How to use" & shortcut hints + optional 1-click launcher for interactive plugins
     const PLUGIN_HOWTO = {
@@ -3693,6 +3695,7 @@
         "dm-wrapped": { key: "Alt+Shift+W", tip: "Click '✦ Wrapped' in any DM header or press Alt+Shift+W", launch: rec => rec.def.__openModal && rec.def.__openModal(), btn: "Open Wrapped" },
         "friend-hud": { key: "Alt+Shift+F", tip: "Click the timezone/birthday pill in any DM header to edit", launch: rec => rec.def.__openModal && rec.def.__openModal(), btn: "Open Friends & Birthdays" },
         "spotify-lyrics": { key: "Alt+Shift+L", tip: "Play Spotify — drag the compact pill anywhere, hover to drop lyric into chat", launch: rec => rec.def.__toggleLyrics && rec.def.__toggleLyrics(), btn: "Toggle Lyrics Pill" },
+        "autotune": { key: "Alt+Shift+A", tip: "15ms Antares-style rap autotune & FX studio (Alt+Shift+P to Bypass mid-call)", launch: rec => rec.def.__openModal && rec.def.__openModal(), btn: "Open Autotune Studio" },
         "chat-polish": { key: "//macro", tip: "Type // in any chat box and press Tab or Enter" },
         "split-large-messages": { key: "Automatic", tip: "Just send messages over 2000 chars (@nosplit to bypass once)" },
         "fix-embeds": { key: "Automatic", tip: "Send any X, TikTok, Instagram or Reddit link (@raw to skip)" },
