@@ -230,13 +230,15 @@ window.Skycord.definePlugin({
                 const SC = getStore("SelectedChannelStore");
                 const CS = getStore("ChannelStore");
                 const cid = SC && SC.getChannelId && SC.getChannelId();
-                if (!cid) return null;
-                const ch = CS && CS.getChannel && CS.getChannel(cid);
-                if (!ch) return null;
-                // 1 = DM, 3 = Group DM
-                if (ch.type === 1 || ch.type === 3 || !ch.guild_id) return String(cid);
+                if (cid) {
+                    const ch = CS && CS.getChannel && CS.getChannel(cid);
+                    if (!ch || ch.type === 1 || ch.type === 3 || !ch.guild_id) {
+                        if (ch || /^\/channels\/@me\/\d+/.test(location.pathname || "")) return String(cid);
+                    }
+                }
             } catch { }
-            return null;
+            const m = /^\/channels\/@me\/(\d+)/.exec(location.pathname || "");
+            return m ? m[1] : null;
         };
 
         // ---------- Styles ----------
@@ -424,17 +426,76 @@ window.Skycord.definePlugin({
         let filterMode = "all"; // "all" | "image" | "video"
         let cardEl = null;
         let mountedCid = "";
+        let loggedMount = false;
 
         const findProfileBody = () => {
-            // Match the right-hand DM profile sidebar only (exclude popout modals / dialogs / settings)
-            const panel = document.querySelector(
-                'aside[class*="profilePanel_"], div[class*="profilePanel_"], [class*="userPanelOuter_"]'
+            const isExcluded = el => !el || !!el.closest('[role="dialog"], [class*="modal_"], [class*="layerContainer_"], #skycord-panel');
+
+            // Strategy 1: Classic profile panel wrappers
+            let panel = document.querySelector(
+                'aside[class*="profilePanel_"], div[class*="profilePanel_"], [class*="userPanelOuter_"], aside[class*="userProfile"], [class*="userProfileSidebar"]'
             );
-            if (!panel || panel.closest('[role="dialog"], [class*="modal_"], #skycord-panel')) return null;
-            // Find the scrollable profile body container right above the "View Full Profile" footer
-            const body = panel.querySelector('[class*="userPanelInner_"] [class*="body_"], [class*="scroller_"] [class*="body_"], [class*="body_"]')
-                || panel.querySelector('[class*="userPanelInner_"] [class*="scroller_"], [class*="scroller_"]');
-            return body || null;
+            if (panel && isExcluded(panel)) panel = null;
+
+            // Strategy 2: Right-hand sibling of main[class*="chatContent_"] (modern 2025/2026 Discord DM profile sidebar)
+            if (!panel) {
+                const main = document.querySelector('main[class*="chatContent_"]');
+                const parent = main && main.parentElement;
+                if (parent) {
+                    for (const sib of parent.children) {
+                        if (sib === main || isExcluded(sib)) continue;
+                        const r = sib.getBoundingClientRect();
+                        if (r.width >= 220 && r.height >= 240) {
+                            if (sib.tagName === "ASIDE"
+                                || sib.querySelector('[class*="outer_"], [class*="inner_"], [class*="userProfile"], [class*="avatar_"], footer button')) {
+                                panel = sib;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Strategy 3: Right-edge non-modal profile container with avatar/banner/footer
+            if (!panel) {
+                for (const el of document.querySelectorAll('aside, [class*="outer_"]')) {
+                    if (isExcluded(el)) continue;
+                    if (el.closest('nav, [class*="sidebar_"], [class*="membersWrap_"]')) continue;
+                    const r = el.getBoundingClientRect();
+                    if (r.width >= 240 && r.width <= 480 && r.height >= 280 && r.right > window.innerWidth - 80) {
+                        if (el.querySelector('[class*="avatar_"], [class*="banner_"], footer button')) {
+                            panel = el;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            // Strategy 4: Anchor directly off the "View Full Profile" footer button inside the DM sidebar
+            if (!panel) {
+                for (const btn of document.querySelectorAll("button")) {
+                    if (isExcluded(btn)) continue;
+                    const txt = (btn.textContent || "").trim().toLowerCase();
+                    if (txt === "view full profile" || txt === "zobacz pełny profil" || txt === "full profile") {
+                        const p = btn.closest('aside, [class*="outer_"], [class*="inner_"], [class*="userPanel"], [class*="profilePanel"]')
+                            || (btn.parentElement && btn.parentElement.parentElement);
+                        if (p && !isExcluded(p)) { panel = p; break; }
+                    }
+                }
+            }
+            if (!panel) return null;
+
+            // Pick the scrollable profile body container right underneath Game Status / Member Since (and above View Full Profile footer)
+            const body =
+                panel.querySelector('[class*="userPanelInner_"] [class*="body_"]')
+                || panel.querySelector('[class*="inner_"] [class*="body_"]')
+                || panel.querySelector('[class*="body_"][class*="scroller"]')
+                || panel.querySelector('[class*="scroller_"] [class*="body_"]')
+                || panel.querySelector('[class*="body_"]')
+                || panel.querySelector('[class*="scroller_"]')
+                || panel.querySelector('[class*="scrollerBase_"]')
+                || panel.querySelector('[class*="inner_"]');
+            return body || panel;
         };
 
         const renderCard = cid => {
@@ -450,7 +511,18 @@ window.Skycord.definePlugin({
                     cardEl = document.createElement("div");
                     cardEl.className = "sc-pm-card";
                 }
-                body.append(cardEl);
+                // Match horizontal alignment if body itself has no left/right padding
+                try {
+                    const pl = parseFloat(getComputedStyle(body).paddingLeft) || 0;
+                    cardEl.style.margin = pl < 6 ? "10px 12px 10px" : "10px 0 6px";
+                } catch { }
+                const foot = body.querySelector(':scope > footer, :scope > [class*="footer_"]');
+                if (foot) body.insertBefore(cardEl, foot);
+                else body.append(cardEl);
+                if (!loggedMount) {
+                    loggedMount = true;
+                    api.log("mounted Shared Media in DM profile sidebar (" + (body.className || body.tagName).slice(0, 60) + ")");
+                }
             }
 
             const b = getBucket(cid);
@@ -564,6 +636,7 @@ window.Skycord.definePlugin({
             }
         };
 
+        let loggedMiss = false;
         const syncPanel = () => {
             if (document.hidden) return;
             const cid = getCurrentDmId();
@@ -573,7 +646,16 @@ window.Skycord.definePlugin({
                 return;
             }
             const body = findProfileBody();
-            if (!body) return;
+            if (!body) {
+                if (!loggedMiss) {
+                    loggedMiss = true;
+                    const main = document.querySelector('main[class*="chatContent_"]');
+                    const sibs = main && main.parentElement ? [...main.parentElement.children].map(c => c.tagName + "." + String(c.className || "").slice(0, 30)).join(", ") : "no-main";
+                    api.log("DM " + cid + " profile sidebar not open/found yet (sibs: " + sibs + ")");
+                }
+                return;
+            }
+            loggedMiss = false;
             const changedDm = cid !== mountedCid;
             const detached = !cardEl || cardEl.parentElement !== body;
             if (!changedDm && !detached) return;
@@ -588,6 +670,8 @@ window.Skycord.definePlugin({
                 fetchSearchPage(cid, b.offset === 0);
             }
         };
+
+        api.on(document, "visibilitychange", () => { if (!document.hidden) setTimeout(syncPanel, 60); });
 
         // Live updates when switching DMs or sending/receiving/deleting media
         api.flux.subscribe("CHANNEL_SELECT", () => setTimeout(syncPanel, 90));
