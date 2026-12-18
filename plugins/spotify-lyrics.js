@@ -25,7 +25,8 @@ window.Skycord.definePlugin({
             check: "M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z",
             lines1: "M4 11h16v2H4z",
             lines2: "M4 8h16v2H4zm0 6h12v2H4z",
-            close: "M18.3 5.71L12 12l6.3 6.29-1.41 1.41L10.59 13.41 4.29 19.7 2.88 18.29 9.17 12 2.88 5.71 4.29 4.3 10.59 10.59 16.89 4.3z"
+            close: "M18.3 5.71L12 12l6.3 6.29-1.41 1.41L10.59 13.41 4.29 19.7 2.88 18.29 9.17 12 2.88 5.71 4.29 4.3 10.59 10.59 16.89 4.3z",
+            lyrics: "M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6zM4 6h6v2H4V6zm0 4h6v2H4v-2zm0 4h4v2H4v-2z"
         };
         const ico = (d, sz = 12) => {
             const s = document.createElementNS(NS, "svg");
@@ -110,6 +111,17 @@ window.Skycord.definePlugin({
     transition:width .16s linear;
 }
 #sc-lyrics.sc-ly-noprog .sc-ly-prog{display:none}
+.sc-ly-sp-btn{
+    width:22px;height:22px;border-radius:6px;flex:0 0 auto;
+    display:inline-flex!important;align-items:center;justify-content:center;
+    color:rgba(255,255,255,.42);background:transparent;border:0;padding:0;
+    cursor:pointer;transition:background-color .14s ease,color .14s ease,transform .1s ease;
+}
+.sc-ly-sp-btn:hover{background:rgba(255,255,255,.12);color:#fff}
+.sc-ly-sp-btn:active{transform:scale(.92)}
+.sc-ly-sp-btn.on{color:#1ed760;background:rgba(30,215,96,.12)}
+.sc-ly-sp-btn.on:hover{background:rgba(30,215,96,.2)}
+.sc-ly-sp-btn svg{width:13px;height:13px;fill:currentColor;display:block}
 @media (prefers-reduced-motion:reduce){
     #sc-lyrics,.sc-ly-cur,.sc-ly-acts,.sc-ly-prog-fill{transition:none!important}
     .sc-ly-dot{animation:none!important}
@@ -182,6 +194,16 @@ window.Skycord.definePlugin({
             return cleaned;
         }
 
+        function parsePlainFallback(plain, durSec) {
+            if (!plain || typeof plain !== "string" || !(durSec > 15)) return [];
+            const lines = plain.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+            if (lines.length < 2) return [];
+            const start = Math.min(8, durSec * 0.06);
+            const end = Math.max(start + 10, durSec * 0.92);
+            const step = (end - start) / lines.length;
+            return lines.map((text, i) => ({ t: start + i * step, text }));
+        }
+
         function findLineIndex(lines, sec) {
             if (!lines.length || sec < lines[0].t - 0.15) return -1;
             let lo = 0, hi = lines.length - 1, ans = 0;
@@ -224,26 +246,28 @@ window.Skycord.definePlugin({
                     return await res.json();
                 } finally { if (tid) clearTimeout(tid); }
             };
+            let netErr = false;
             try {
                 if (artist) {
                     const p = new URLSearchParams({ artist_name: artist, track_name: title });
                     if (durSec > 0) p.set("duration", String(Math.round(durSec)));
                     const exact = await getJson("https://lrclib.net/api/get?" + p.toString());
-                    if (exact && (exact.syncedLyrics || exact.instrumental)) {
+                    if (exact && (exact.syncedLyrics || exact.instrumental || exact.plainLyrics)) {
                         return { ok: true, syncedLyrics: exact.syncedLyrics || "", plainLyrics: exact.plainLyrics || "", instrumental: !!exact.instrumental };
                     }
                 }
-            } catch { }
+            } catch { netErr = true; }
             try {
                 const sp = new URLSearchParams({ track_name: cleanTitle });
                 if (primaryArtist) sp.set("artist_name", primaryArtist);
                 const list = await getJson("https://lrclib.net/api/search?" + sp.toString());
                 if (Array.isArray(list) && list.length) {
-                    const hit = list.find(x => x && x.syncedLyrics) || list[0];
+                    const hit = list.find(x => x && x.syncedLyrics) || list.find(x => x && x.plainLyrics) || list[0];
                     if (hit) return { ok: true, syncedLyrics: hit.syncedLyrics || "", plainLyrics: hit.plainLyrics || "", instrumental: !!hit.instrumental };
                 }
-            } catch { }
-            return { ok: false, notFound: true };
+                return { ok: false, notFound: true };
+            } catch { netErr = true; }
+            return netErr ? { ok: false, networkError: true } : { ok: false, notFound: true };
         }
 
         function fetchViaBridge(title, artist, durSec) {
@@ -268,26 +292,31 @@ window.Skycord.definePlugin({
             const key = (artist + "||" + title).toLowerCase().trim();
             if (memCache.has(key)) return memCache.get(key);
             let res = null;
+            let bridgeTimedOut = false;
             if (bridgeKnown !== false) {
                 res = await fetchViaBridge(title, artist, durSec);
                 if (!res && bridgeKnown === null) {
-                    // Bridge didn't respond (loader.js likely needs one Discord restart): try direct fetch fallback
+                    bridgeTimedOut = true;
                     const direct = await directFetchLrc(title, artist, durSec);
-                    if (direct && (direct.ok || direct.notFound)) {
-                        res = direct;
-                    }
+                    if (direct) res = direct;
                 }
             } else {
                 res = await directFetchLrc(title, artist, durSec);
             }
+            if (bridgeTimedOut && (!res || res.networkError)) {
+                return { lines: [], instrumental: false, hasPlain: false, notFound: false, needsRestart: true };
+            }
+            const synced = res && res.syncedLyrics ? parseLrc(res.syncedLyrics) : [];
+            const lines = synced.length ? synced : (res && res.plainLyrics ? parsePlainFallback(res.plainLyrics, durSec) : []);
             const parsed = {
-                lines: res && res.syncedLyrics ? parseLrc(res.syncedLyrics) : [],
+                lines,
+                approx: !synced.length && lines.length > 0,
                 instrumental: !!(res && res.instrumental),
                 hasPlain: !!(res && res.plainLyrics),
-                notFound: !res || !res.ok
+                notFound: !res || !res.ok,
+                needsRestart: false
             };
-            // Only cache definitive responses (or notFound when bridge/fetch actually answered)
-            if (res) cacheSet(key, parsed);
+            if (res && !res.networkError) cacheSet(key, parsed);
             return parsed;
         }
 
@@ -519,10 +548,38 @@ window.Skycord.definePlugin({
             if (userHidden) return false;
             if (!st.running || !st.title) return false;
             if (!st.playing && api.settings.get("hidePaused", true)) return false;
+            if (trackData && trackData.needsRestart) return true;
             if (trackData && trackData.lines && trackData.lines.length > 0) return true;
             if (Date.now() < forceRevealHintUntil) return true;
             if (!api.settings.get("hideNoLyrics", true)) return true;
             return false;
+        }
+
+        // ---------- Spotify Controls card Lyrics toggle button ----------
+        let spBtn = null;
+        function syncSpButton() {
+            if (!spBtn) return;
+            const on = !userHidden;
+            spBtn.classList.toggle("on", on);
+            spBtn.title = on ? "Hide Live Lyrics (Alt+Shift+L)" : "Show Live Lyrics (Alt+Shift+L)";
+            spBtn.setAttribute("aria-label", spBtn.title);
+        }
+        function mountSpButton() {
+            const row = document.querySelector('[data-bsp="1"] .bsp-row');
+            if (!row) return;
+            if (spBtn && row.contains(spBtn)) { syncSpButton(); return; }
+            if (spBtn) spBtn.remove();
+            spBtn = h("button", { type: "button", class: "sc-ly-sp-btn" }, ico(PATH.lyrics, 13));
+            spBtn.addEventListener("pointerdown", e => e.stopPropagation());
+            spBtn.addEventListener("click", e => {
+                e.preventDefault();
+                e.stopPropagation();
+                toggleLyricsVisibility();
+            });
+            const eq = row.querySelector(".bsp-eq");
+            if (eq) row.insertBefore(spBtn, eq);
+            else row.append(spBtn);
+            syncSpButton();
         }
 
         function renderVisibility() {
@@ -530,6 +587,7 @@ window.Skycord.definePlugin({
             pill.style.display = show ? "flex" : "none";
             pill.classList.toggle("sc-ly-paused", !st.playing);
             pill.title = st.artist ? (st.artist + " \u2014 " + st.title) : st.title;
+            syncSpButton();
             syncLoop();
         }
 
@@ -548,10 +606,17 @@ window.Skycord.definePlugin({
                 progFill.style.width = "0%";
                 return;
             }
+            if (trackData.needsRestart) {
+                lastRenderedIdx = -1;
+                setCurLine("\u266A Restart Discord once to activate lyrics", true);
+                setNextLine("");
+                progFill.style.width = "0%";
+                return;
+            }
             const lines = trackData.lines;
             if (!lines || !lines.length) {
                 lastRenderedIdx = -1;
-                const msg = trackData.instrumental ? "\u266A Instrumental" : "\u266A No synced lyrics";
+                const msg = trackData.instrumental ? "\u266A Instrumental" : "\u266A No lyrics found for this track";
                 setCurLine(msg, true);
                 setNextLine("");
                 progFill.style.width = "0%";
@@ -749,10 +814,12 @@ window.Skycord.definePlugin({
         const toggleLyricsVisibility = () => {
             userHidden = !userHidden;
             if (!userHidden) {
-                forceRevealHintUntil = Date.now() + 2600;
+                forceRevealHintUntil = Date.now() + 3500;
                 renderVisibility();
                 updateLineDisplay();
-                if (!st.running) api.toast("Spotify Live Lyrics on (play a song on Spotify)", "#a8b2c4", 2000);
+                if (!st.running) api.toast("Spotify Live Lyrics ON — play a song on Spotify", "#1ed760", 2000);
+                else if (trackData && trackData.needsRestart) api.toast("Restart Discord once to activate the lyrics bridge", "#e8c478", 2800);
+                else if (trackData && (!trackData.lines || !trackData.lines.length)) api.toast("No lyrics found for " + st.title, "#a8b2c4", 2200);
             } else {
                 renderVisibility();
                 api.toast("Spotify Live Lyrics hidden", "#a8b2c4", 1500);
@@ -775,6 +842,8 @@ window.Skycord.definePlugin({
         };
 
         applySettings();
+        mountSpButton();
+        api.dom.observe(() => { try { mountSpButton(); } catch { } }, { throttle: 900 });
         // Start/attach to existing Windows media helper (idempotent; replays last track immediately)
         console.log("[skycord] cmd:media:start");
         // Quick presence check in case user is on mobile/web Spotify
@@ -786,6 +855,7 @@ window.Skycord.definePlugin({
             clearTimeout(sendFeedbackTimer);
             clearInterval(presenceTimer);
             pendingReqs.clear();
+            if (spBtn) { spBtn.remove(); spBtn = null; }
             pill.remove();
             refreshLyrics = null;
             delete this.__toggleLyrics;
