@@ -3522,7 +3522,12 @@
         "fix-embeds": "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M10 9l5 3-5 3V9z",
         "custom-sounds": "M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9 M13.73 21a2 2 0 0 1-3.46 0 M2 8c0-2.2.7-4.3 2-6 M22 8a10 10 0 0 0-2-6",
         "draft-vault": "M12 20h9 M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z",
-        "show-usernames": "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M17 5l2 2 4-4"
+        "show-usernames": "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M17 5l2 2 4-4",
+        "quote-card": "M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z M15 21c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2h.75c0 2.25.25 4-2.75 4v3c0 1 0 1 1 1z",
+        "soundboard": "M11 5L6 9H2v6h4l5 4V5z M15.54 8.46a5 5 0 0 1 0 7.07 M19.07 4.93a10 10 0 0 1 0 14.14",
+        "rich-presence": "M6 12h4 M8 10v4 M15 13h.01 M18 11h.01 M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z",
+        "dm-wrapped": "M18 20V10 M12 20V4 M6 20v-6",
+        "friend-hud": "M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2z M12 6v6l4 2 M2 12h2 M20 12h2"
     };
     const PLUGIN_ICONS = {
         "Privacy & Safety": "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
@@ -3638,7 +3643,7 @@
         "volume-mixer": "Adjust individual voice users' volume past Discord's 200% limit.",
         "window-tools": "Toggle Always-on-Top (Ctrl+Alt+T) and transparency for Discord's window.",
         "zen-mode": "Distraction-free cinema chat with collapsible sidebars & Pomodoro timer (Alt+Shift+Z).",
-        "smart-bookmarks": "Bookmark any message into a searchable vault with tags & instant jump (Ctrl+Shift+D).",
+        "smart-bookmarks": "Bookmark any message into a searchable vault with tags & instant jump (Alt+Shift+B).",
         "message-scheduler": "Schedule messages with ;at 10m or the queue picker — sends in background (Ctrl+Shift+L).",
         "voice-fx": "Procedural Web Audio ambient studio (rain, brown noise, lo-fi, wind) with call auto-ducking.",
         "chat-polish": "Type // in chat for an instant macro & dynamic variable autocomplete menu.",
@@ -3649,8 +3654,13 @@
         "voice-double-click": "Require double-click to join voice channels + live Join/Leave call toast & chimes.",
         "fix-embeds": "Rewrites X/Twitter, TikTok, Instagram, Reddit & Bluesky links so videos actually embed.",
         "custom-sounds": "Assign unique notification chimes to specific close friends so you know who DM'd you.",
-        "draft-vault": "Auto-saves unfinished message drafts per channel across reloads (Ctrl+Shift+M).",
-        "show-usernames": "Shows real @usernames next to server nicknames & hides Nitro Gift/Shop/Quest clutter."
+        "draft-vault": "Auto-saves unfinished message drafts per channel across reloads (Alt+Shift+D).",
+        "show-usernames": "Shows real @usernames next to server nicknames & hides Nitro Gift/Shop/Quest clutter.",
+        "quote-card": "Hover any message → click Quote to generate & copy/attach a studio PNG quote card.",
+        "soundboard": "Unlimited soundboard (Alt+Shift+S) with built-in SFX, custom MP3/WAV uploads & hotkeys.",
+        "rich-presence": "Broadcast custom Playing/Listening/Watching Discord activities with images & buttons (Alt+Shift+R).",
+        "dm-wrapped": "Generate a Spotify-Wrapped stats poster for any DM or chat & export PNG (Alt+Shift+W).",
+        "friend-hud": "Live friend local timezones, birthday countdowns & alerts, IGNs & Last Seen in DM headers (Alt+Shift+F)."
     };
     const shortDescForPlugin = rec => {
         const id = String(rec.id || "").toLowerCase();
@@ -3665,15 +3675,21 @@
     const ESSENTIAL_PLUGINS = new Set([
         "split-large-messages", "fake-nitro", "fix-embeds", "member-count", "voice-double-click",
         "draft-vault", "smart-bookmarks", "message-scheduler", "zen-mode", "show-usernames",
-        "auto-translator", "dm-folders", "mute-ring", "spotify", "chat-polish", "clear-urls", "link-safety"
+        "auto-translator", "dm-folders", "mute-ring", "spotify", "chat-polish", "clear-urls", "link-safety",
+        "quote-card", "soundboard", "rich-presence", "dm-wrapped", "friend-hud"
     ]);
     // Simple 1-line "How to use" & shortcut hints + optional 1-click launcher for interactive plugins
     const PLUGIN_HOWTO = {
         "zen-mode": { key: "Alt+Shift+Z", tip: "Hide sidebars & open Pomodoro timer", launch: rec => rec.def.__toggleZen && rec.def.__toggleZen(), btn: "Toggle Zen Mode" },
-        "smart-bookmarks": { key: "Ctrl+Shift+D", tip: "Hover any message → click Bookmark icon, or open Vault", launch: rec => rec.def.__openVault && rec.def.__openVault(), btn: "Open Bookmarks Vault" },
+        "smart-bookmarks": { key: "Alt+Shift+B", tip: "Hover any message → click Bookmark icon, or open Vault", launch: rec => rec.def.__openVault && rec.def.__openVault(), btn: "Open Bookmarks Vault" },
         "message-scheduler": { key: "Ctrl+Shift+L", tip: "Type ;at 10m hello in chat, or open Queue Manager", launch: rec => rec.def.__openModal && rec.def.__openModal(), btn: "Open Scheduler" },
         "voice-fx": { key: "Ctrl+Shift+A", tip: "Mix Rain, Brown Noise, Wind & Lo-Fi live", launch: rec => rec.def.__openModal && rec.def.__openModal(), btn: "Open Soundscape Mixer" },
-        "draft-vault": { key: "Ctrl+Shift+M", tip: "Drafts save automatically — open Saved Drafts anytime", launch: rec => rec.def.__openModal && rec.def.__openModal(), btn: "Open Saved Drafts" },
+        "draft-vault": { key: "Alt+Shift+D", tip: "Drafts save automatically — open Saved Drafts anytime", launch: rec => rec.def.__openModal && rec.def.__openModal(), btn: "Open Saved Drafts" },
+        "quote-card": { key: "Hover Quote", tip: "Hover any message → click Quote (“) to make a PNG quote card" },
+        "soundboard": { key: "Alt+Shift+S", tip: "Play built-in SFX or upload custom MP3/WAV clips with hotkeys", launch: rec => rec.def.__openModal && rec.def.__openModal(), btn: "Open Soundboard" },
+        "rich-presence": { key: "Alt+Shift+R", tip: "Set custom Playing/Watching/Listening activity on your profile", launch: rec => rec.def.__openModal && rec.def.__openModal(), btn: "Open RPC Studio" },
+        "dm-wrapped": { key: "Alt+Shift+W", tip: "Click '✦ Wrapped' in any DM header or press Alt+Shift+W", launch: rec => rec.def.__openModal && rec.def.__openModal(), btn: "Open Wrapped" },
+        "friend-hud": { key: "Alt+Shift+F", tip: "Click the timezone/birthday pill in any DM header to edit", launch: rec => rec.def.__openModal && rec.def.__openModal(), btn: "Open Friends & Birthdays" },
         "chat-polish": { key: "//macro", tip: "Type // in any chat box and press Tab or Enter" },
         "split-large-messages": { key: "Automatic", tip: "Just send messages over 2000 chars (@nosplit to bypass once)" },
         "fix-embeds": { key: "Automatic", tip: "Send any X, TikTok, Instagram or Reddit link (@raw to skip)" },
@@ -3682,7 +3698,7 @@
         "voice-double-click": { key: "Double-Click", tip: "Double-click voice channels to join; watch join/leave toasts" },
         "custom-sounds": { key: "DM Alerts", tip: "Add close friends below and test each chime with ▶" },
         "show-usernames": { key: "Automatic", tip: "Shows @username next to nicknames & removes Nitro clutter" },
-        "notebook": { key: "Ctrl+Shift+N", tip: "Open notes & checklist popup (Ctrl+Shift+Y saves selection)" },
+        "notebook": { key: "Alt+Shift+N", tip: "Open notes & checklist popup (Ctrl+Shift+Y saves selection)" },
         "quick-messages": { key: "Ctrl+Shift+Q", tip: "Open canned reply picker and press 1–9" },
         "privacy-blur": { key: "Ctrl+Shift+B", tip: "Blur chat & DMs for screen sharing (Ctrl+Shift+X panic key)" },
         "passcode-lock": { key: "Ctrl+L", tip: "Lock Discord immediately with your passcode" },
