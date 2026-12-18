@@ -1936,6 +1936,199 @@ async function importSettings(wc) {
     setTimeout(() => { if (!wc.isDestroyed()) wc.reload(); }, 250);
     return { ok: true, msg: "Imported. Reloading Discord…" };
 }
+// ---------- Hardened Main-Process Passcode Lock Vault (scrypt + per-machine pepper + Windows DPAPI) ----------
+const pclVaultFile = path.join(skycordDir, "data", "pcl-vault.bin");
+let pclVaultCache = undefined;
+const PCL_SCRYPT_OPTS = { N: 65536, r: 8, p: 1, maxmem: 128 * 1024 * 1024 };
+const PCL_BACKOFF_SEC = [0, 0, 5, 15, 30, 60, 120];
+
+function pclLoadVault() {
+    if (pclVaultCache !== undefined) return pclVaultCache;
+    try {
+        if (fs.existsSync(pclVaultFile)) {
+            const raw = fs.readFileSync(pclVaultFile, "utf8").trim();
+            const dec = raw.startsWith("dpapi:") ? dpapiUnprotect(raw) : raw;
+            if (dec) {
+                const parsed = JSON.parse(dec);
+                if (parsed && typeof parsed === "object" && parsed.hash && parsed.salt && parsed.pepper) {
+                    pclVaultCache = parsed;
+                    return pclVaultCache;
+                }
+            }
+        }
+    } catch (e) { log("pcl vault read err: " + (e && e.message || e)); }
+    pclVaultCache = null;
+    return null;
+}
+function pclSaveVault(v) {
+    pclVaultCache = v;
+    if (!v) {
+        try { fs.rmSync(pclVaultFile, { force: true }); } catch { }
+        return;
+    }
+    try {
+        const serialized = JSON.stringify(v);
+        atomicWriteFileSync(pclVaultFile, dpapiProtect(serialized));
+    } catch (e) { log("pcl vault save err: " + (e && e.message || e)); }
+}
+function pclPublicState() {
+    const v = pclLoadVault();
+    if (!v) return { configured: false, locked: false, attempts: 0, delayUntil: 0 };
+    return { configured: true, locked: !!v.locked, attempts: Number(v.attempts) || 0, delayUntil: Number(v.delayUntil) || 0 };
+}
+function isPclLocked() {
+    const v = pclLoadVault();
+    return !!(v && v.locked);
+}
+function pclScryptHash(secret, saltHex, pepperHex) {
+    return new Promise((resolve, reject) => {
+        const input = Buffer.from(String(pepperHex) + ":" + String(secret), "utf8");
+        const salt = Buffer.from(String(saltHex), "hex");
+        crypto.scrypt(input, salt, 64, PCL_SCRYPT_OPTS, (err, dk) => {
+            if (err) reject(err);
+            else resolve(dk.toString("hex"));
+        });
+    });
+}
+function pclTimingSafeHex(a, b) {
+    try {
+        const ba = Buffer.from(String(a || ""), "hex");
+        const bb = Buffer.from(String(b || ""), "hex");
+        if (!ba.length || ba.length !== bb.length) return false;
+        return crypto.timingSafeEqual(ba, bb);
+    } catch { return false; }
+}
+function pclGenerateRecoveryKey() {
+    // 80 bits of entropy formatted as SC-XXXX-XXXX-XXXX-XXXX (unambiguous Crockford-like alphabet)
+    const alpha = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const bytes = crypto.randomBytes(16);
+    let chars = "";
+    for (let i = 0; i < 16; i++) chars += alpha[bytes[i] & 31];
+    return "SC-" + chars.slice(0, 4) + "-" + chars.slice(4, 8) + "-" + chars.slice(8, 12) + "-" + chars.slice(12, 16);
+}
+function pclNormRecovery(s) {
+    return String(s || "").trim().toUpperCase().replace(/\s+/g, "");
+}
+async function pclVerifyAgainstVault(v, candidate, forceRecovery) {
+    if (!v || !candidate) return { ok: false, usedRecovery: false };
+    const normRec = pclNormRecovery(candidate);
+    if ((forceRecovery || /^SC-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(normRec)) && v.recHash && v.recSalt) {
+        const rh = await pclScryptHash(normRec, v.recSalt, v.pepper);
+        if (pclTimingSafeHex(rh, v.recHash)) return { ok: true, usedRecovery: true };
+        if (forceRecovery) return { ok: false, usedRecovery: false };
+    }
+    const h = await pclScryptHash(String(candidate), v.salt, v.pepper);
+    return { ok: pclTimingSafeHex(h, v.hash), usedRecovery: false };
+}
+function pclCloseAllDevTools() {
+    for (const p of livePages()) {
+        try { if (typeof p.isDevToolsOpened === "function" && p.isDevToolsOpened()) p.closeDevTools(); } catch { }
+    }
+}
+function pclReply(wc, detail) {
+    if (!wc || wc.isDestroyed()) return;
+    wc.executeJavaScript(`window.dispatchEvent(new CustomEvent("skycord-pcl-res",{detail:${JSON.stringify(detail)}}));`).catch(() => { });
+}
+async function pclCommand(wc, cmd) {
+    const rest = cmd.slice(8); // after "cmd:pcl:"
+    const sep = rest.indexOf(":");
+    const op = sep < 0 ? rest.trim() : rest.slice(0, sep);
+    let arg = {};
+    if (sep >= 0) { try { arg = JSON.parse(rest.slice(sep + 1)); } catch { arg = {}; } }
+    const reqId = String(arg.reqId || "");
+    try {
+        if (op === "status") {
+            return pclReply(wc, { reqId, ok: true, state: pclPublicState() });
+        }
+        if (op === "lock") {
+            const v = pclLoadVault();
+            if (!v) return pclReply(wc, { reqId, ok: false, error: "No passcode set", state: pclPublicState() });
+            v.locked = true;
+            pclSaveVault(v);
+            pclCloseAllDevTools();
+            return pclReply(wc, { reqId, ok: true, state: pclPublicState() });
+        }
+        if (op === "setup") {
+            const code = String(arg.code || "");
+            if (code.length < 4 || code.length > 64) return pclReply(wc, { reqId, ok: false, error: "Passcode must be 4–64 characters" });
+            const existing = pclLoadVault();
+            if (existing) {
+                if (existing.delayUntil && Date.now() < existing.delayUntil) {
+                    return pclReply(wc, { reqId, ok: false, error: "Locked out — wait before trying again", state: pclPublicState() });
+                }
+                const check = await pclVerifyAgainstVault(existing, String(arg.currentCode || ""), false);
+                if (!check.ok) {
+                    existing.attempts = (Number(existing.attempts) || 0) + 1;
+                    const waitSec = PCL_BACKOFF_SEC[Math.min(PCL_BACKOFF_SEC.length - 1, existing.attempts - 1)];
+                    if (waitSec > 0) existing.delayUntil = Date.now() + waitSec * 1000;
+                    pclSaveVault(existing);
+                    return pclReply(wc, { reqId, ok: false, error: "Current passcode is incorrect", state: pclPublicState() });
+                }
+            }
+            const pepper = crypto.randomBytes(32).toString("hex");
+            const salt = crypto.randomBytes(32).toString("hex");
+            const recSalt = crypto.randomBytes(32).toString("hex");
+            const recoveryKey = pclGenerateRecoveryKey();
+            const [hash, recHash] = await Promise.all([
+                pclScryptHash(code, salt, pepper),
+                pclScryptHash(recoveryKey, recSalt, pepper)
+            ]);
+            pclSaveVault({ pepper, salt, hash, recSalt, recHash, locked: false, attempts: 0, delayUntil: 0, updatedAt: Date.now() });
+            return pclReply(wc, { reqId, ok: true, recoveryKey, state: pclPublicState() });
+        }
+        if (op === "clear") {
+            const existing = pclLoadVault();
+            if (!existing) return pclReply(wc, { reqId, ok: true, state: pclPublicState() });
+            if (existing.delayUntil && Date.now() < existing.delayUntil) {
+                return pclReply(wc, { reqId, ok: false, error: "Locked out — wait before trying again", state: pclPublicState() });
+            }
+            const check = await pclVerifyAgainstVault(existing, String(arg.currentCode || ""), false);
+            if (!check.ok) {
+                existing.attempts = (Number(existing.attempts) || 0) + 1;
+                const waitSec = PCL_BACKOFF_SEC[Math.min(PCL_BACKOFF_SEC.length - 1, existing.attempts - 1)];
+                if (waitSec > 0) existing.delayUntil = Date.now() + waitSec * 1000;
+                pclSaveVault(existing);
+                return pclReply(wc, { reqId, ok: false, error: "Current passcode is incorrect", state: pclPublicState() });
+            }
+            pclSaveVault(null);
+            return pclReply(wc, { reqId, ok: true, state: pclPublicState() });
+        }
+        if (op === "unlock") {
+            const v = pclLoadVault();
+            if (!v) return pclReply(wc, { reqId, ok: true, unlocked: true, state: pclPublicState() });
+            if (v.delayUntil && Date.now() < v.delayUntil) {
+                return pclReply(wc, { reqId, ok: true, unlocked: false, rateLimited: true, state: pclPublicState() });
+            }
+            const check = await pclVerifyAgainstVault(v, String(arg.code || ""), !!arg.isRecovery);
+            if (check.ok) {
+                v.locked = false;
+                v.attempts = 0;
+                v.delayUntil = 0;
+                pclSaveVault(v);
+                return pclReply(wc, { reqId, ok: true, unlocked: true, usedRecovery: check.usedRecovery, state: pclPublicState() });
+            }
+            v.attempts = (Number(v.attempts) || 0) + 1;
+            const waitSec = PCL_BACKOFF_SEC[Math.min(PCL_BACKOFF_SEC.length - 1, v.attempts - 1)];
+            if (waitSec > 0) v.delayUntil = Date.now() + waitSec * 1000;
+            pclSaveVault(v);
+            return pclReply(wc, { reqId, ok: true, unlocked: false, state: pclPublicState() });
+        }
+        if (op === "logout-reset") {
+            const v = pclLoadVault();
+            if (v && Number(v.attempts) >= 1) {
+                v.locked = false;
+                v.attempts = 0;
+                v.delayUntil = 0;
+                pclSaveVault(v);
+            }
+            return pclReply(wc, { reqId, ok: true, state: pclPublicState() });
+        }
+    } catch (e) {
+        log("pcl err (" + op + "): " + (e && e.message || e));
+        pclReply(wc, { reqId, ok: false, error: (e && e.message) || "Vault error", state: pclPublicState() });
+    }
+}
+
 function replyTo(wc, detail) {
     if (!wc || wc.isDestroyed()) return;
     wc.executeJavaScript(`window.dispatchEvent(new CustomEvent("skycord-core",{detail:${JSON.stringify(detail)}}));`).catch(() => { });
@@ -2041,6 +2234,25 @@ app.on("browser-window-created", (_event, win) => {
         } catch { }
     });
 
+    wc.on("devtools-opened", () => {
+        if (isPclLocked()) {
+            try { wc.closeDevTools(); } catch { }
+        }
+    });
+    wc.on("before-input-event", (event, input) => {
+        if (!isPclLocked() || input.type !== "keyDown") return;
+        const k = String(input.key || "").toLowerCase();
+        const ctrl = !!(input.control || input.meta);
+        const shift = !!input.shift;
+        const alt = !!input.alt;
+        if (k === "f12" || k === "f5"
+            || (ctrl && shift && (k === "i" || k === "j" || k === "c" || k === "r"))
+            || (ctrl && !shift && (k === "r" || k === "k"))
+            || (alt && k === "k")) {
+            event.preventDefault();
+        }
+    });
+
     wc.on("console-message", (...args) => {
         const msg = typeof args[2] === "string" ? args[2] : (args[0] && args[0].message);
         if (typeof msg !== "string") return;
@@ -2055,6 +2267,10 @@ app.on("browser-window-created", (_event, win) => {
             return;
         }
         const cmd = mAuthCmd[2];
+        if (cmd.startsWith("cmd:pcl:")) { pclCommand(wc, cmd); return; }
+        if (isPclLocked() && (cmd.startsWith("cmd:safe-mode:") || cmd.startsWith("cmd:open-") || cmd === "cmd:settings:import" || cmd === "cmd:settings:export" || cmd === "cmd:rescan" || cmd === "cmd:resources:restart")) {
+            return;
+        }
         if (cmd.startsWith("cmd:themes:")) { themesCommand(wc, cmd); return; }
         if (cmd === "cmd:boot-ok") { writeBoot({ pending: 0, at: Date.now() }); return; }
         if (cmd.startsWith("cmd:safe-mode:")) {
@@ -2290,8 +2506,10 @@ app.on("browser-window-created", (_event, win) => {
                 dir: skycordDir, safeMode: safe, bootFailures: readBoot().pending || 0,
                 version: ver.sha, versionAt: ver.at, repo: ver.repo, branch: ver.branch,
                 updateNotes: ver.updateNotes,
+                pcl: pclPublicState(),
                 hardware: HW_INFO, resources: activeResources, bootResources,
                 metrics: getLiveMetrics(), resourcesNeedsRestart: resourcesNeedRestart(activeResources, bootResources) };
+            if (isPclLocked()) pclCloseAllDevTools();
             await wc.executeJavaScript(
                 `window.__skycordIpcNonce = ${JSON.stringify(IPC_NONCE)};\n` +
                 `window.__skycordDiskLogs = ${JSON.stringify(diskLogs)};\n` +

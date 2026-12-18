@@ -1,62 +1,114 @@
-// Passcode Lock: protect Discord behind a passcode. Lock from the Skycord panel button,
-// a keybind (default Ctrl+L), or automatically after you've been away. The lock screen
-// covers Discord and blocks input until the right code is entered.
-// Ported to Skycord from PasscodeLock by arg0NNY (GPL-3.0) via the Nightcord port.
-// Self-only and local: the passcode hash never leaves this machine (PBKDF2, stored in
-// Skycord's config). If anything ever gets stuck, run  window.__skycordPCLReset()  in the
-// devtools console, or just toggle the plugin off.
+// Passcode Lock (Hardened): protect Discord behind a strong passcode or PIN.
+// Security architecture:
+//  - Main-process memory-hard scrypt (N=65536, r=8, p=1) with 32-byte salt + 32-byte per-machine pepper
+//  - Verifier, lock state & failed-attempt cooldown stored in Windows DPAPI-encrypted vault (pcl-vault.bin)
+//  - Zero passcode hashes stored in config.json or localStorage
+//  - Main-process DevTools auto-close & shortcut blocking (F12 / Ctrl+Shift+I / Ctrl+R / Alt+K) while locked
+//  - Full #app-mount cloak + MutationObserver anti-tamper watchdog (starts before webpack for zero message flash)
+//  - Persistent lock & exponential backoff (5s -> 15s -> 30s -> 60s -> 120s) that survive Discord restarts
+//  - One-time 80-bit Recovery Key (SC-XXXX-XXXX-XXXX-XXXX) instead of any console backdoor
+//  - Current passcode (or Recovery Key) required before changing or removing protection
 window.Skycord.definePlugin({
     id: "passcode-lock",
     name: "Passcode Lock",
-    description: "Local privacy screen for Discord with a passcode (Ctrl+L or idle). Casual shoulder-surfing protection — not tamper-proof against local DevTools/file access.",
-    author: "arg0NNY (ported by Skycord)",
-    version: "1.0.0",
+    description: "Hardened Discord lock screen backed by main-process scrypt + Windows DPAPI vault, DevTools blocking, anti-tamper cloaking, persistent exponential lockout, and a Recovery Key.",
+    author: "arg0NNY (hardened by Skycord)",
+    version: "2.0.0",
     category: "Privacy & Safety",
     enabledByDefault: false,
-    webpack: true,
+    webpack: false,
 
     start(api) {
-        const subtle = window.crypto && window.crypto.subtle;
-        if (!subtle) { api.log("Web Crypto not available — passcode lock disabled"); return; }
-
-        // ---------- persisted state (Skycord config, per plugin) ----------
         const S = api.settings;
-        const getData = () => {
-            const d = S.get("data", {});
-            return (d && typeof d === "object") ? d : {};
-        };
-        const setData = patch => S.set("data", Object.assign({}, getData(), patch));
+        const h = api.ui.h;
 
-        // ---------- crypto (PBKDF2 / SHA-256) ----------
-        const te = new TextEncoder();
-        const hex = buf => Array.prototype.map.call(new Uint8Array(buf), x => ("00" + x.toString(16)).slice(-2)).join("");
-        async function derive(code, saltHex, iterations) {
-            const salt = Uint8Array.from(saltHex.match(/.{2}/g).map(h => parseInt(h, 16)));
-            const base = await subtle.importKey("raw", te.encode(code), "PBKDF2", false, ["deriveBits"]);
-            const bits = await subtle.deriveBits({ name: "PBKDF2", salt, iterations, hash: "SHA-256" }, base, 256);
-            return hex(bits);
+        // ---------- main-process vault IPC bridge ----------
+        const pendingPcl = new Map();
+        let reqSeq = 0;
+        let vaultState = (window.__skycordInfo && window.__skycordInfo.pcl)
+            ? Object.assign({ configured: false, locked: false, attempts: 0, delayUntil: 0 }, window.__skycordInfo.pcl)
+            : { configured: false, locked: false, attempts: 0, delayUntil: 0 };
+
+        const onPclRes = ev => {
+            const d = ev && ev.detail;
+            if (!d || typeof d !== "object") return;
+            if (d.state && typeof d.state === "object") {
+                vaultState = Object.assign({}, vaultState, d.state);
+            }
+            const cb = d.reqId ? pendingPcl.get(String(d.reqId)) : null;
+            if (cb) {
+                pendingPcl.delete(String(d.reqId));
+                cb(d);
+            }
+        };
+        api.on(window, "skycord-pcl-res", onPclRes);
+
+        function pclCall(op, payload, timeoutMs = 15000) {
+            return new Promise(resolve => {
+                const reqId = "pcl_" + (++reqSeq) + "_" + Date.now();
+                const timer = setTimeout(() => {
+                    if (pendingPcl.has(reqId)) {
+                        pendingPcl.delete(reqId);
+                        resolve({ ok: false, error: "Vault timeout — restart Discord to load updated loader.js" });
+                    }
+                }, timeoutMs);
+                pendingPcl.set(reqId, res => { clearTimeout(timer); resolve(res); });
+                try {
+                    api.command("pcl:" + op + ":" + JSON.stringify(Object.assign({ reqId }, payload || {})));
+                } catch {
+                    clearTimeout(timer);
+                    pendingPcl.delete(reqId);
+                    resolve({ ok: false, error: "IPC unavailable" });
+                }
+            });
         }
-        async function hashCode(code) {
-            const saltHex = hex(crypto.getRandomValues(new Uint8Array(32)).buffer);
-            const iterations = 150000;
-            const hash = await derive(code, saltHex, iterations);
-            return { hash, salt: saltHex, iterations };
-        }
+
+        // ---------- legacy PBKDF2 migration helper (auto-upgrades old config.json hashes to DPAPI scrypt vault) ----------
+        const getLegacyData = () => {
+            const d = S.get("data", null);
+            return (d && typeof d === "object" && d.hash && d.salt) ? d : null;
+        };
+        const clearLegacyData = () => {
+            if (S.get("data", null)) S.set("data", null);
+        };
         function safeHexEq(a, b) {
             if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
             let diff = 0;
             for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
             return diff === 0;
         }
-        async function checkCode(code, d) {
-            try { return !!d.hash && safeHexEq(await derive(code, d.salt, d.iterations), String(d.hash)); }
-            catch { return false; }
+        async function verifyLegacyCode(code, d) {
+            try {
+                const subtle = window.crypto && window.crypto.subtle;
+                if (!subtle || !d || !d.hash || !d.salt) return false;
+                const salt = Uint8Array.from(String(d.salt).match(/.{2}/g).map(x => parseInt(x, 16)));
+                const base = await subtle.importKey("raw", new TextEncoder().encode(code), "PBKDF2", false, ["deriveBits"]);
+                const bits = await subtle.deriveBits({ name: "PBKDF2", salt, iterations: Number(d.iterations) || 150000, hash: "SHA-256" }, base, 256);
+                const got = Array.prototype.map.call(new Uint8Array(bits), x => ("00" + x.toString(16)).slice(-2)).join("");
+                return safeHexEq(got, String(d.hash));
+            } catch { return false; }
         }
 
         // ---------- helpers ----------
-        const codeType = () => S.get("codeType", "4-digit");
+        const codeType = () => S.get("codeType", "passphrase");
         const codeLen = () => { const t = codeType(); return t === "4-digit" ? 4 : t === "6-digit" ? 6 : -1; };
-        const MAX_LEN = 15;
+        const MAX_LEN = 64;
+        const isConfigured = () => !!(vaultState.configured || getLegacyData());
+
+        function scoreStrength(code) {
+            const s = String(code || "");
+            if (!s) return { label: "", cls: "", pct: 0 };
+            let pool = 0;
+            if (/[0-9]/.test(s)) pool += 10;
+            if (/[a-z]/.test(s)) pool += 26;
+            if (/[A-Z]/.test(s)) pool += 26;
+            if (/[^a-zA-Z0-9]/.test(s)) pool += 32;
+            const bits = s.length * Math.log2(Math.max(2, pool));
+            if (s.length < 4 || bits < 16) return { label: "Weak — easy to guess", cls: "weak", pct: 24 };
+            if (bits < 28) return { label: "Fair — consider 6+ digits or passphrase", cls: "fair", pct: 50 };
+            if (bits < 48) return { label: "Strong", cls: "good", pct: 76 };
+            return { label: "Very Strong (scrypt + DPAPI)", cls: "max", pct: 100 };
+        }
 
         const currentUser = () => {
             try { const US = api.stores.get("UserStore"); return US && US.getCurrentUser && US.getCurrentUser(); }
@@ -64,8 +116,8 @@ window.Skycord.definePlugin({
         };
         const userAssets = () => {
             const u = currentUser();
-            if (!u) return { avatar: "", name: "Discord" };
-            let avatar;
+            if (!u) return { avatar: "", name: "Discord Locked" };
+            let avatar = "";
             if (u.avatar) {
                 const anim = String(u.avatar).startsWith("a_");
                 avatar = "https://cdn.discordapp.com/avatars/" + u.id + "/" + u.avatar + (anim ? ".gif" : ".png") + "?size=128";
@@ -77,28 +129,65 @@ window.Skycord.definePlugin({
             return { avatar, name: u.globalName || u.username || "Discord" };
         };
 
-        // ---------- styles ----------
+        // ---------- styles (monochrome black & white matching Skycord) ----------
         api.addStyle(`
-.pcl-layout{position:fixed;inset:0;z-index:2147483600;display:flex;align-items:center;justify-content:center;overflow:hidden;font-family:var(--ig-font,"gg sans",ui-sans-serif,system-ui,sans-serif)}
-.pcl-bg{position:absolute;inset:0;background:rgba(10,11,15,.82);backdrop-filter:blur(12px) saturate(1.08);-webkit-backdrop-filter:blur(12px) saturate(1.08);opacity:0;transition:opacity .24s ease;will-change:opacity}
-.pcl-layout.pcl-open .pcl-bg{opacity:1}
-.pcl-card{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:12px;padding:8px;opacity:0;transform:translateY(10px) scale(.98);transition:opacity .28s ease .06s,transform .3s cubic-bezier(.22,1,.36,1) .06s}
-.pcl-layout.pcl-open .pcl-card{opacity:1;transform:none}
-.pcl-avatar{width:88px;height:88px;border-radius:50%;background-size:cover;background-position:center;background-color:#1e1f24;box-shadow:0 8px 34px rgba(0,0,0,.5),0 0 0 2px rgba(255,255,255,.06)}
-.pcl-name{margin:2px 0 0;font-size:20px;font-weight:700;color:#fff;letter-spacing:.2px}
-.pcl-sub{margin:0;font-size:13.5px;color:#b5bac1;white-space:pre-line;text-align:center;max-width:320px}
-.pcl-inputwrap{display:flex;align-items:center;gap:6px;margin-top:6px;padding:0 6px 0 12px;height:46px;width:min(300px,82vw);border-radius:12px;background:rgba(0,0,0,.35);border:1px solid var(--ig-border,rgba(255,255,255,.1));transition:border-color .2s,box-shadow .2s}
-.pcl-inputwrap:focus-within{border-color:var(--ig-accent,#9dbfea);box-shadow:0 0 0 3px color-mix(in srgb,var(--ig-accent,#9dbfea) 22%,transparent)}
-.pcl-inputwrap.pcl-err{animation:pcl-shake .5s both;border-color:#f23f43!important;box-shadow:0 0 0 3px rgba(242,63,67,.22)!important}
-.pcl-lockico{flex:none;color:#9aa0a8}
-.pcl-input{flex:1;min-width:0;height:100%;border:0;outline:0;background:transparent;color:#fff;font-size:17px;letter-spacing:4px;font-family:var(--ig-font,ui-monospace,monospace)}
-.pcl-input::placeholder{letter-spacing:normal;color:#6a6f78}
-.pcl-input:disabled{opacity:.5}
-.pcl-submit{flex:none;width:34px;height:34px;display:flex;align-items:center;justify-content:center;border:0;border-radius:9px;cursor:pointer;background:var(--ig-accent,#9dbfea);color:#0b0d12;transition:filter .15s,transform .1s}
-.pcl-submit:hover{filter:brightness(1.08)}
+.pcl-layout{position:fixed!important;inset:0!important;z-index:2147483647!important;display:flex!important;align-items:center!important;justify-content:center!important;
+    overflow:hidden!important;background:#060609!important;color:#f4f4f5!important;opacity:1!important;visibility:visible!important;pointer-events:auto!important;
+    font-family:var(--ig-font,"gg sans","Inter",system-ui,sans-serif);-webkit-app-region:no-drag;user-select:none}
+.pcl-glow{position:absolute;width:480px;height:480px;border-radius:50%;pointer-events:none;
+    background:radial-gradient(circle,rgba(255,255,255,.09) 0%,rgba(255,255,255,.02) 42%,transparent 70%)}
+.pcl-card{position:relative;z-index:2;width:min(380px,calc(100vw - 32px));display:flex;flex-direction:column;align-items:center;gap:12px;
+    padding:26px 24px 22px;border-radius:18px;background:#0d0d11;border:1px solid rgba(255,255,255,.14);box-shadow:0 30px 90px rgba(0,0,0,.9);
+    animation:pcl-in .22s cubic-bezier(.22,1,.36,1) both}
+@keyframes pcl-in{from{opacity:0;transform:translate3d(0,12px,0) scale(.97)}to{opacity:1;transform:none}}
+.pcl-avatar{width:76px;height:76px;border-radius:50%;background-size:cover;background-position:center;background-color:#18181b;
+    border:2px solid rgba(255,255,255,.16);box-shadow:0 10px 30px rgba(0,0,0,.6)}
+.pcl-shield{width:54px;height:54px;border-radius:15px;display:flex;align-items:center;justify-content:center;
+    background:#ffffff;color:#09090b;box-shadow:0 8px 26px rgba(255,255,255,.16)}
+.pcl-shield svg{width:26px;height:26px;fill:currentColor}
+.pcl-name{margin:2px 0 0;font-size:18px;font-weight:800;color:#ffffff;letter-spacing:-.02em;text-align:center}
+.pcl-sub{margin:0;font-size:12.5px;color:#a1a1aa;white-space:pre-line;text-align:center;line-height:1.45;max-width:320px}
+.pcl-badge{padding:2px 9px;border-radius:999px;font:700 10px var(--ig-mono,ui-monospace,monospace);letter-spacing:.06em;text-transform:uppercase;
+    background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#d4d4d8}
+.pcl-inputwrap{display:flex;align-items:center;gap:8px;margin-top:4px;padding:0 6px 0 12px;height:44px;width:100%;box-sizing:border-box;
+    border-radius:11px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.13);transition:border-color .18s,box-shadow .18s}
+.pcl-inputwrap:focus-within{border-color:#ffffff;box-shadow:0 0 0 3px rgba(255,255,255,.14)}
+.pcl-inputwrap.pcl-err{animation:pcl-shake .48s both;border-color:#f25f66!important;box-shadow:0 0 0 3px rgba(242,95,102,.25)!important}
+.pcl-lockico{flex:none;color:#a1a1aa;display:inline-flex}
+.pcl-input{flex:1;min-width:0;height:100%;border:0;outline:0;background:transparent;color:#ffffff;font-size:15px;letter-spacing:2px;
+    font-family:var(--ig-mono,ui-monospace,Consolas,monospace)}
+.pcl-input.pcl-rec{letter-spacing:1px;font-size:13px;text-transform:uppercase}
+.pcl-input::placeholder{letter-spacing:normal;color:#71717a;font-family:var(--ig-font,system-ui,sans-serif);text-transform:none}
+.pcl-input:disabled{opacity:.45}
+.pcl-submit{flex:none;width:32px;height:32px;display:flex;align-items:center;justify-content:center;border:0;border-radius:8px;cursor:pointer;
+    background:#ffffff;color:#09090b;transition:background-color .15s,transform .1s}
+.pcl-submit:hover{background:#e4e4e7}
 .pcl-submit:active{transform:scale(.94)}
-.pcl-delay{display:flex;align-items:center;gap:6px;max-width:300px;text-align:center;font-size:12.5px;color:#f0b232;white-space:pre-line;opacity:0;height:0;overflow:hidden;transition:opacity .25s}
-.pcl-delay.pcl-on{opacity:1;height:auto;margin-top:2px}
+.pcl-submit:disabled{opacity:.4;cursor:default}
+.pcl-meter{width:100%;display:flex;flex-direction:column;gap:5px}
+.pcl-meter-bar{width:100%;height:4px;border-radius:999px;background:rgba(255,255,255,.09);overflow:hidden}
+.pcl-meter-fill{height:100%;width:0%;border-radius:999px;transition:width .2s ease,background-color .2s ease}
+.pcl-meter-fill.weak{background:#f25f66}
+.pcl-meter-fill.fair{background:#facc15}
+.pcl-meter-fill.good{background:#4ade80}
+.pcl-meter-fill.max{background:#ffffff}
+.pcl-meter-txt{font-size:11px;color:#a1a1aa;text-align:left}
+.pcl-delay{display:none;align-items:center;gap:7px;width:100%;padding:8px 10px;border-radius:9px;box-sizing:border-box;
+    background:rgba(250,204,21,.1);border:1px solid rgba(250,204,21,.24);font-size:12px;color:#fde047;line-height:1.35}
+.pcl-delay.pcl-on{display:flex}
+.pcl-delay.pcl-bad{background:rgba(242,95,102,.12);border-color:rgba(242,95,102,.3);color:#fda4af}
+.pcl-link{all:unset;cursor:pointer;font-size:11.5px;font-weight:600;color:#71717a;margin-top:2px;transition:color .15s}
+.pcl-link:hover{color:#ffffff}
+.pcl-recbox{width:100%;padding:12px 14px;border-radius:11px;box-sizing:border-box;background:rgba(255,255,255,.05);
+    border:1px dashed rgba(255,255,255,.25);text-align:center;user-select:all;
+    font:700 14.5px/1.4 var(--ig-mono,ui-monospace,Consolas,monospace);letter-spacing:.08em;color:#ffffff}
+.pcl-btnrow{display:flex;gap:8px;width:100%;margin-top:4px}
+.pcl-btn{all:unset;box-sizing:border-box;flex:1;height:36px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;gap:7px;
+    cursor:pointer;font:700 12.5px var(--ig-font,system-ui,sans-serif);background:#ffffff;color:#09090b;transition:background-color .15s,transform .12s}
+.pcl-btn:hover{background:#e4e4e7}
+.pcl-btn:active{transform:scale(.97)}
+.pcl-btn.sec{background:rgba(255,255,255,.07);color:#e4e4e7;border:1px solid rgba(255,255,255,.14)}
+.pcl-btn.sec:hover{background:rgba(255,255,255,.13);color:#ffffff}
 @keyframes pcl-shake{10%,90%{transform:translateX(-2px)}20%,80%{transform:translateX(4px)}30%,50%,70%{transform:translateX(-7px)}40%,60%{transform:translateX(7px)}}
 `);
 
@@ -106,11 +195,14 @@ window.Skycord.definePlugin({
         const CHECK_SVG = '<svg viewBox="0 0 24 24" width="17" height="17"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>';
         const CLOCK_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" style="flex:none"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>';
 
-        // ---------- lock orchestration ----------
+        // ---------- lock orchestration & anti-tamper cloak ----------
         let isLocked = false;
-        let overlay = null;        // the .pcl-layout element
-        let watchdog = null;
+        let overlay = null;
+        let cloakStyle = null;
+        let tamperObserver = null;
+        let tamperInterval = null;
         let focusGuard = null;
+        let blockGuard = null;
         let delayTimer = null;
         let deafened = false;
 
@@ -121,69 +213,155 @@ window.Skycord.definePlugin({
             try { const m = api.webpack.findByProps(["toggleSelfDeaf"], "toggleSelfDeaf"); if (m && m.toggleSelfDeaf) { m.toggleSelfDeaf(); return true; } } catch { }
             return false;
         };
-        // Log the current account out of Discord (used by the "log out on wrong passcode" option).
         const doLogout = () => {
             try { const m = api.webpack.findByProps(["logout", "login"], "logout"); if (m && typeof m.logout === "function") { m.logout(); return true; } } catch { }
             return false;
         };
 
-        // Always-safe, idempotent teardown. Exposed on window as a last-resort hatch.
-        function forceReset(reason) {
-            if (reason) api.log("force reset: " + reason);
-            clearTimeout(watchdog); watchdog = null;
-            clearInterval(delayTimer); delayTimer = null;
-            if (focusGuard) { try { document.removeEventListener("focusin", focusGuard, true); } catch { } focusGuard = null; }
-            try { if (overlay && overlay.parentNode) overlay.remove(); } catch { }
-            try { document.querySelectorAll(".pcl-layout").forEach(el => el.remove()); } catch { }
-            overlay = null;
-            isLocked = false;
-            setData({ locked: false });
+        function ensureCloak() {
+            if (!isLocked) return;
+            if (!cloakStyle || !cloakStyle.isConnected) {
+                cloakStyle = document.createElement("style");
+                cloakStyle.id = "pcl-cloak";
+                cloakStyle.textContent = "#app-mount,#skycord-panel,.sc-cmdk-backdrop,.sc-qt-menu{visibility:hidden!important;opacity:0!important;pointer-events:none!important;user-select:none!important}";
+                (document.head || document.documentElement).appendChild(cloakStyle);
+            }
         }
-        window.__skycordPCLReset = () => forceReset("manual window.__skycordPCLReset()");
-        api.cleanup(() => { try { delete window.__skycordPCLReset; } catch { } });
+        function removeCloak() {
+            if (cloakStyle) { try { cloakStyle.remove(); } catch { } cloakStyle = null; }
+            try { document.querySelectorAll("#pcl-cloak").forEach(e => e.remove()); } catch { }
+        }
+        function stopTamperGuards() {
+            if (tamperObserver) { try { tamperObserver.disconnect(); } catch { } tamperObserver = null; }
+            if (tamperInterval) { clearInterval(tamperInterval); tamperInterval = null; }
+            if (focusGuard) { try { document.removeEventListener("focusin", focusGuard, true); } catch { } focusGuard = null; }
+            if (blockGuard) {
+                for (const ev of ["keydown", "keyup", "keypress", "contextmenu", "mousedown", "pointerdown", "wheel"]) {
+                    try { window.removeEventListener(ev, blockGuard, true); } catch { }
+                }
+                blockGuard = null;
+            }
+            clearInterval(delayTimer); delayTimer = null;
+        }
+        function teardownUi() {
+            stopTamperGuards();
+            removeCloak();
+            if (overlay) { try { overlay.remove(); } catch { } overlay = null; }
+            try { document.querySelectorAll(".pcl-layout").forEach(e => e.remove()); } catch { }
+        }
 
-        // Build + show an overlay. type: "default" (unlock) | "editor" (set/confirm new code)
-        function openLocker(type, button, onDone) {
+        // ---------- one-time Recovery Key display dialog ----------
+        function showRecoveryKeyModal(recoveryKey, onClose) {
+            const root = h("div", { class: "pcl-layout" });
+            const card = h("div", { class: "pcl-card" });
+            const shield = h("div", { class: "pcl-shield" });
+            shield.innerHTML = LOCK_SVG;
+            const title = h("div", { class: "pcl-name" }, "Save Your Recovery Key");
+            const sub = h("div", { class: "pcl-sub" }, "This key is shown ONCE. Save it somewhere safe — it is the only way to unlock Discord if you forget your passcode.");
+            const box = h("div", { class: "pcl-recbox" }, recoveryKey);
+            const copyBtn = h("button", { type: "button", class: "pcl-btn sec" }, "Copy Key");
+            copyBtn.addEventListener("click", () => {
+                try { navigator.clipboard.writeText(recoveryKey); } catch { }
+                copyBtn.textContent = "Copied ✓";
+                setTimeout(() => { if (copyBtn.isConnected) copyBtn.textContent = "Copy Key"; }, 1800);
+            });
+            const doneBtn = h("button", { type: "button", class: "pcl-btn" }, "I Saved It");
+            doneBtn.addEventListener("click", () => {
+                root.remove();
+                if (typeof onClose === "function") onClose();
+            });
+            card.append(shield, title, sub, box, h("div", { class: "pcl-btnrow" }, copyBtn, doneBtn));
+            root.append(h("div", { class: "pcl-glow" }), card);
+            (document.body || document.documentElement).appendChild(root);
+        }
+
+        // ---------- modal overlay: "unlock" | "setup" | "verify-clear" ----------
+        function openLocker(mode, onDone) {
             if (overlay) return;
             const { avatar, name } = userAssets();
-            const len = codeLen();
-            let confirmStage = false, newCode = "";
+            const isUnlock = mode === "unlock";
+            const isSetup = mode === "setup";
+            const isVerifyClear = mode === "verify-clear";
+            const needsCurrent = (isSetup && isConfigured()) || isVerifyClear;
+            let stage = needsCurrent ? "current" : (isSetup ? "new" : "unlock");
+            let currentCode = "";
+            let newCode = "";
+            let useRecovery = false;
 
-            const h = api.ui.h;
+            const len = codeLen();
             overlay = h("div", { class: "pcl-layout" });
-            const bg = h("div", { class: "pcl-bg" });
             const card = h("div", { class: "pcl-card" });
-            const av = h("div", { class: "pcl-avatar" });
-            av.style.backgroundImage = "url('" + avatar.replace(/'/g, "%27") + "')";
-            const nm = h("div", { class: "pcl-name" }, name);
+            const topEl = avatar
+                ? (() => { const a = h("div", { class: "pcl-avatar" }); a.style.backgroundImage = "url('" + avatar.replace(/'/g, "%27") + "')"; return a; })()
+                : (() => { const s = h("div", { class: "pcl-shield" }); s.innerHTML = LOCK_SVG; return s; })();
+            const nm = h("div", { class: "pcl-name" }, isUnlock ? name : (isVerifyClear ? "Remove Passcode" : (needsCurrent ? "Change Passcode" : "Set Up Passcode")));
+            const badge = h("div", { class: "pcl-badge" }, "scrypt · DPAPI Vault");
             const sub = h("div", { class: "pcl-sub" });
             const wrap = h("div", { class: "pcl-inputwrap" });
             const lk = h("span", { class: "pcl-lockico" }); lk.innerHTML = LOCK_SVG;
             const input = h("input", { class: "pcl-input", type: "password", placeholder: "Passcode", autocomplete: "off", spellcheck: "false" });
-            if (len > 0) input.setAttribute("inputmode", "numeric");
             input.setAttribute("maxlength", String(MAX_LEN));
             const submit = h("button", { class: "pcl-submit", type: "button", title: "Submit" }); submit.innerHTML = CHECK_SVG;
+
+            const meterWrap = h("div", { class: "pcl-meter", style: "display:none" });
+            const meterFill = h("div", { class: "pcl-meter-fill" });
+            const meterTxt = h("div", { class: "pcl-meter-txt" });
+            meterWrap.append(h("div", { class: "pcl-meter-bar" }, meterFill), meterTxt);
+
             const delay = h("div", { class: "pcl-delay" });
             const delayTxt = h("span");
             delay.innerHTML = CLOCK_SVG; delay.appendChild(delayTxt);
 
+            const recToggle = h("button", { type: "button", class: "pcl-link" }, "Forgot passcode? Use Recovery Key");
+            const cancelBtn = !isUnlock ? h("button", { type: "button", class: "pcl-link" }, "Cancel") : null;
+
             wrap.append(lk, input, submit);
-            card.append(av, nm, sub, wrap, delay);
-            overlay.append(bg, card);
+            card.append(topEl, nm, badge, sub, wrap, meterWrap, delay, recToggle, cancelBtn);
+            overlay.append(h("div", { class: "pcl-glow" }), card);
 
-            const updateTitle = () => {
-                sub.textContent = type === "editor"
-                    ? (confirmStage ? "Re-enter your new passcode" : "Choose a new passcode")
-                    : "Enter your Discord passcode";
+            const syncModeUi = () => {
+                const showRecLink = (stage === "unlock" || stage === "current") && vaultState.configured;
+                recToggle.style.display = showRecLink ? "" : "none";
+                recToggle.textContent = useRecovery ? "Back to passcode" : "Forgot passcode? Use Recovery Key";
+                input.classList.toggle("pcl-rec", useRecovery);
+                input.type = useRecovery ? "text" : "password";
+                if (useRecovery) {
+                    input.placeholder = "SC-XXXX-XXXX-XXXX-XXXX";
+                    input.removeAttribute("inputmode");
+                } else {
+                    input.placeholder = stage === "confirm" ? "Re-enter passcode" : (len > 0 && stage !== "current" ? (len + "-digit PIN") : "Enter passcode");
+                    if (len > 0 && stage !== "current") input.setAttribute("inputmode", "numeric");
+                    else input.removeAttribute("inputmode");
+                }
+                meterWrap.style.display = stage === "new" ? "" : "none";
+                if (stage === "current") sub.textContent = useRecovery ? "Enter your Recovery Key to verify identity." : "Enter your current passcode to continue.";
+                else if (stage === "new") sub.textContent = len > 0 ? ("Choose a new " + len + "-digit PIN.") : "Choose a strong passcode (4–64 characters, press Enter).";
+                else if (stage === "confirm") sub.textContent = "Re-enter your new passcode to confirm.";
+                else sub.textContent = useRecovery ? "Enter your Recovery Key (SC-XXXX-XXXX-XXXX-XXXX)." : "Discord is locked. Enter your passcode to continue.";
             };
-            updateTitle();
+            syncModeUi();
 
-            document.body.appendChild(overlay);
-            // kick the entrance on the next frame (lightweight opacity fade on full-viewport backdrop)
-            requestAnimationFrame(() => { try { overlay && overlay.classList.add("pcl-open"); } catch { } });
+            recToggle.addEventListener("click", () => {
+                useRecovery = !useRecovery;
+                input.value = "";
+                syncModeUi();
+                try { input.focus(); } catch { }
+            });
+
+            const mountOverlay = () => {
+                if (!overlay) return;
+                const host = document.body || document.documentElement;
+                if (!overlay.isConnected) host.appendChild(overlay);
+                overlay.style.display = "flex";
+                overlay.style.opacity = "1";
+                overlay.style.visibility = "visible";
+                overlay.style.pointerEvents = "auto";
+            };
+            mountOverlay();
+            if (isUnlock) ensureCloak();
             setTimeout(() => { try { input.focus(); } catch { } }, 30);
 
-            // keep focus inside the overlay so the rest of Discord can't be typed into
+            // Capture-phase guards: block all interaction & shortcuts outside the lock card
             focusGuard = e => {
                 if (!overlay || overlay.contains(e.target)) return;
                 e.stopImmediatePropagation();
@@ -191,137 +369,256 @@ window.Skycord.definePlugin({
             };
             document.addEventListener("focusin", focusGuard, true);
 
-            let done = false;
-            const finish = (success) => {
-                if (done) return; done = true;
-                clearInterval(delayTimer); delayTimer = null;
-                if (focusGuard) { document.removeEventListener("focusin", focusGuard, true); focusGuard = null; }
-                // closing animation: collapse the reveal back toward the button
-                try {
-                    overlay.classList.remove("pcl-full");
-                    card.style.opacity = "0";
-                    overlay.classList.remove("pcl-open");
-                } catch { }
-                const ov = overlay; overlay = null;
-                setTimeout(() => {
-                    try { ov && ov.remove(); } catch { }
-                    try { onDone(success, type === "editor" ? newCode : undefined); } catch (e) { api.log("onDone error: " + (e && e.message)); }
-                }, 420);
-            };
-
-            // failure feedback + backoff
-            const refreshDelay = () => {
-                const d = getData();
-                if (d.delayUntil && Date.now() < d.delayUntil) {
-                    const left = Math.ceil((d.delayUntil - Date.now()) / 1000);
-                    delay.classList.add("pcl-on");
-                    delayTxt.textContent = "Too many tries. Try again in " + left + (left === 1 ? " second." : " seconds.");
-                    input.disabled = true;
-                    return true;
+            blockGuard = e => {
+                if (!overlay) return;
+                if (e.type === "contextmenu") { e.preventDefault(); e.stopImmediatePropagation(); return; }
+                if (overlay.contains(e.target)) {
+                    if (e.type === "keydown") {
+                        const k = String(e.key || "").toLowerCase();
+                        const ctrl = e.ctrlKey || e.metaKey;
+                        if (k === "f12" || k === "f5" || (ctrl && e.shiftKey && (k === "i" || k === "j" || k === "c" || k === "r")) || (ctrl && k === "r") || (e.altKey && k === "k")) {
+                            e.preventDefault(); e.stopImmediatePropagation();
+                        }
+                    }
+                    return;
                 }
-                delay.classList.remove("pcl-on");
-                input.disabled = false;
-                return false;
+                e.preventDefault();
+                e.stopImmediatePropagation();
             };
-            const fail = () => {
+            if (isUnlock) {
+                for (const ev of ["keydown", "keyup", "keypress", "contextmenu", "mousedown", "pointerdown", "wheel"]) {
+                    window.addEventListener(ev, blockGuard, true);
+                }
+                // Anti-tamper MutationObserver + 250ms watchdog: re-attaches cloak & lock screen if removed/hidden
+                const guardTick = () => {
+                    if (!isLocked) return;
+                    ensureCloak();
+                    if (overlay) {
+                        const cs = getComputedStyle(overlay);
+                        if (!overlay.isConnected || cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) < 0.9) {
+                            mountOverlay();
+                        }
+                    }
+                };
+                try {
+                    tamperObserver = new MutationObserver(guardTick);
+                    tamperObserver.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class"] });
+                } catch { }
+                tamperInterval = setInterval(guardTick, 250);
+            }
+
+            let done = false;
+            const finish = (success, extra) => {
+                if (done) return;
+                done = true;
+                teardownUi();
+                try { if (typeof onDone === "function") onDone(success, extra); } catch (e) { api.log("onDone err: " + (e && e.message)); }
+            };
+            if (cancelBtn) cancelBtn.addEventListener("click", () => finish(false));
+
+            const showErr = (msg, isBad) => {
+                delay.classList.add("pcl-on");
+                delay.classList.toggle("pcl-bad", !!isBad);
+                delayTxt.textContent = msg;
+            };
+            const shakeErr = (msg) => {
                 input.value = "";
                 wrap.classList.remove("pcl-err"); void wrap.offsetWidth; wrap.classList.add("pcl-err");
-                setTimeout(() => wrap.classList.remove("pcl-err"), 600);
-                if (type !== "default") return;
-                const d = getData();
-                const attempts = (d.attempts || 0) + 1;
-                const patch = { attempts };
-                if (attempts >= 3) patch.delayUntil = Date.now() + Math.min(30000, 5000 * (attempts - 2));
-                setData(patch);
-                refreshDelay();
-                // optional: log out of Discord once wrong attempts reach the chosen threshold
-                const logoutAfter = Number(S.get("logoutAfter", 0));
-                if (logoutAfter > 0 && attempts >= logoutAfter) {
+                setTimeout(() => wrap.classList.remove("pcl-err"), 520);
+                if (msg) showErr(msg, true);
+            };
+            const refreshDelay = () => {
+                if (vaultState.delayUntil && Date.now() < vaultState.delayUntil) {
+                    const left = Math.ceil((vaultState.delayUntil - Date.now()) / 1000);
+                    showErr("Too many wrong tries (" + vaultState.attempts + "). Wait " + left + (left === 1 ? " second." : " seconds."), false);
                     input.disabled = true;
-                    delay.classList.add("pcl-on");
-                    delayTxt.textContent = "Wrong passcode — logging out of Discord…";
-                    const ok = doLogout();
-                    // only clear the lock if logout actually fired (page will navigate to login);
-                    // if the logout module wasn't found, stay locked rather than granting access.
-                    if (ok) setData({ attempts: 0, delayUntil: null, locked: false });
-                    else { delayTxt.textContent = "Couldn't log out automatically."; setTimeout(() => refreshDelay(), 2500); }
+                    submit.disabled = true;
+                    return true;
                 }
+                if (input.disabled && !checking) {
+                    input.disabled = false;
+                    submit.disabled = false;
+                    delay.classList.remove("pcl-on", "pcl-bad");
+                    try { input.focus(); } catch { }
+                }
+                return false;
             };
 
             let checking = false;
-            const accept = async (code) => {
-                code = (code != null ? code : input.value) || "";
-                if (code === "" || input.disabled || checking) return;
+            const accept = async (raw) => {
+                const code = String(raw != null ? raw : input.value);
+                if (!code || input.disabled || checking) return;
                 checking = true;
+                submit.disabled = true;
                 try {
-                    if (type === "editor") {
-                        if (!confirmStage) { newCode = code; input.value = ""; confirmStage = true; updateTitle(); }
-                        else if (code !== newCode) { fail(); }
-                        else { finish(true); }
+                    if (stage === "current") {
+                        // Verify against vault (or legacy PBKDF2 hash) before allowing change/clear
+                        let ok = false;
+                        if (vaultState.configured) {
+                            const r = await pclCall("unlock", { code, isRecovery: useRecovery });
+                            ok = !!(r && r.ok && r.unlocked);
+                            if (!ok) {
+                                shakeErr(r && r.rateLimited ? "Locked out — wait before retrying." : "Incorrect current passcode.");
+                                refreshDelay();
+                                return;
+                            }
+                        } else {
+                            const leg = getLegacyData();
+                            ok = leg ? await verifyLegacyCode(code, leg) : true;
+                            if (!ok) { shakeErr("Incorrect current passcode."); return; }
+                        }
+                        currentCode = code;
+                        useRecovery = false;
+                        if (isVerifyClear) {
+                            if (vaultState.configured) {
+                                const cr = await pclCall("clear", { currentCode });
+                                if (!cr || !cr.ok) { shakeErr((cr && cr.error) || "Could not remove passcode."); return; }
+                            }
+                            clearLegacyData();
+                            finish(true, { cleared: true });
+                            return;
+                        }
+                        stage = "new";
+                        input.value = "";
+                        delay.classList.remove("pcl-on", "pcl-bad");
+                        syncModeUi();
                         return;
                     }
-                    const d = getData();
-                    if (await checkCode(code, d)) finish(true);
-                    else fail();
-                } catch (e) { api.log("accept error: " + (e && e.message)); fail(); }
-                finally { checking = false; }
+
+                    if (stage === "new") {
+                        if (code.length < 4) { shakeErr("Passcode must be at least 4 characters."); return; }
+                        newCode = code;
+                        stage = "confirm";
+                        input.value = "";
+                        delay.classList.remove("pcl-on", "pcl-bad");
+                        syncModeUi();
+                        return;
+                    }
+
+                    if (stage === "confirm") {
+                        if (code !== newCode) { shakeErr("Passcodes don't match — try again."); return; }
+                        const res = await pclCall("setup", { code: newCode, currentCode });
+                        if (!res || !res.ok) { shakeErr((res && res.error) || "Could not save passcode."); return; }
+                        clearLegacyData();
+                        finish(true, { recoveryKey: res.recoveryKey });
+                        return;
+                    }
+
+                    // Unlock stage
+                    if (vaultState.configured) {
+                        const res = await pclCall("unlock", { code, isRecovery: useRecovery });
+                        if (res && res.ok && res.unlocked) {
+                            finish(true, { usedRecovery: !!res.usedRecovery });
+                            return;
+                        }
+                        shakeErr(useRecovery ? "Invalid recovery key." : "Wrong passcode.");
+                        refreshDelay();
+                    } else {
+                        // Legacy PBKDF2 unlock -> auto-migrate to main-process DPAPI scrypt vault
+                        const leg = getLegacyData();
+                        if (leg && await verifyLegacyCode(code, leg)) {
+                            const mig = await pclCall("setup", { code });
+                            if (mig && mig.ok) clearLegacyData();
+                            finish(true, { migratedRecoveryKey: mig && mig.recoveryKey });
+                            return;
+                        }
+                        vaultState.attempts = (vaultState.attempts || 0) + 1;
+                        if (vaultState.attempts >= 3) vaultState.delayUntil = Date.now() + Math.min(120000, 5000 * Math.pow(2, vaultState.attempts - 3));
+                        shakeErr("Wrong passcode.");
+                        refreshDelay();
+                    }
+
+                    // Optional auto-logout on repeated wrong attempts
+                    const logoutAfter = Number(S.get("logoutAfter", 0));
+                    if (isUnlock && logoutAfter > 0 && vaultState.attempts >= logoutAfter) {
+                        input.disabled = true;
+                        submit.disabled = true;
+                        showErr("Too many wrong tries — logging out of Discord…", true);
+                        const ok = doLogout();
+                        if (ok) {
+                            await pclCall("logout-reset", {});
+                            finish(true, { loggedOut: true });
+                        } else {
+                            showErr("Couldn't log out automatically — Discord stays locked.", true);
+                        }
+                    }
+                } catch (e) {
+                    api.log("passcode error: " + (e && e.message));
+                    shakeErr("Verification error — try again.");
+                } finally {
+                    checking = false;
+                    if (!refreshDelay()) submit.disabled = false;
+                }
             };
 
             input.addEventListener("input", () => {
-                if (len > 0 && input.value.length >= len) accept(input.value);
+                if (stage === "new") {
+                    const st = scoreStrength(input.value);
+                    meterFill.className = "pcl-meter-fill " + st.cls;
+                    meterFill.style.width = st.pct + "%";
+                    meterTxt.textContent = st.label;
+                }
+                if (!useRecovery && len > 0 && (stage === "unlock" || stage === "new" || stage === "confirm") && input.value.length >= len) {
+                    accept(input.value);
+                }
             });
             input.addEventListener("keydown", e => {
                 e.stopPropagation();
                 if (e.key === "Enter") { e.preventDefault(); accept(input.value); }
-                if (e.key === "Escape" && type === "editor") { e.preventDefault(); finish(false); }
+                if (e.key === "Escape" && !isUnlock) { e.preventDefault(); finish(false); }
             });
             input.addEventListener("keyup", e => e.stopPropagation());
             submit.addEventListener("click", () => accept(input.value));
 
-            delayTimer = setInterval(refreshDelay, 500);
+            delayTimer = setInterval(refreshDelay, 400);
             refreshDelay();
-
-            // watchdog: an overlay should never sit open forever. For the editor,
-            // auto-cancel after 60s. For a real lock we never auto-unlock (that would
-            // defeat the point) — but forceReset stays reachable from the console.
-            clearTimeout(watchdog);
-            if (type === "editor") watchdog = setTimeout(() => finish(false), 60000);
         }
 
-        function lock(button) {
-            if (isLocked || overlay || !getData().hash) return;
-            try {
-                deafened = false;
-                if (S.get("deafenWhileLocked", false) && !getDeaf()) deafened = toggleDeaf();
-                openLocker("default", button || document.body, () => {
-                    isLocked = false;
-                    setData({ locked: false, attempts: 0, delayUntil: null });
-                    if (deafened) { toggleDeaf(); deafened = false; }
-                });
-                // only commit the locked flag once the overlay actually opened
-                isLocked = true;
-                setData({ locked: true });
-            } catch (e) {
-                api.log("lock() failed: " + (e && e.message));
-                forceReset("lock() threw");
-                api.toast("Passcode Lock couldn't open — see console", "#f23f43", 2600);
-            }
+        function lock() {
+            if (isLocked || overlay || !isConfigured()) return;
+            // Close any open Skycord overlays immediately before cloaking
+            try { const p = document.getElementById("skycord-panel"); if (p) p.remove(); } catch { }
+            try { document.querySelectorAll(".sc-cmdk-backdrop,.sc-qt-menu").forEach(e => e.remove()); } catch { }
+            isLocked = true;
+            deafened = false;
+            if (S.get("deafenWhileLocked", false) && !getDeaf()) deafened = toggleDeaf();
+            if (vaultState.configured) pclCall("lock", {}).catch(() => { });
+            openLocker("unlock", (ok, extra) => {
+                isLocked = false;
+                if (deafened) { toggleDeaf(); deafened = false; }
+                if (extra && extra.migratedRecoveryKey) {
+                    showRecoveryKeyModal(extra.migratedRecoveryKey, () => api.toast("Passcode upgraded to scrypt + DPAPI vault!", "#4ade80", 3200));
+                } else if (extra && extra.usedRecovery) {
+                    api.toast("Unlocked with Recovery Key — change your passcode if needed.", "#fde047", 3500);
+                }
+            });
         }
+
         this.__lock = lock;
+        this.__hasCode = isConfigured;
+        this.__isVaultBacked = () => !!vaultState.configured;
         this.__openEditor = (onSaved) => {
-            if (overlay) return;
-            openLocker("editor", document.body, (success, code) => {
-                if (success && code) {
-                    hashCode(code).then(r => {
-                        setData({ hash: r.hash, salt: r.salt, iterations: r.iterations });
-                        api.toast("Passcode updated", "#80d09c", 1800);
-                        if (onSaved) onSaved();
-                    }).catch(e => { api.log("hashCode failed: " + (e && e.message)); api.toast("Couldn't save passcode", "#f23f43", 2200); });
+            if (overlay || isLocked) return;
+            openLocker("setup", (ok, extra) => {
+                if (ok) {
+                    const done = () => {
+                        api.toast("Passcode saved in encrypted vault", "#4ade80", 2200);
+                        if (typeof onSaved === "function") onSaved();
+                    };
+                    if (extra && extra.recoveryKey) showRecoveryKeyModal(extra.recoveryKey, done);
+                    else done();
                 }
             });
         };
-        this.__hasCode = () => !!getData().hash;
-        this.__clearCode = () => { setData({ hash: null, salt: null, iterations: null, locked: false }); };
+        this.__clearCode = (onCleared) => {
+            if (overlay || isLocked || !isConfigured()) return;
+            openLocker("verify-clear", (ok) => {
+                if (ok) {
+                    api.toast("Passcode removed", "#9dbfea", 2000);
+                    if (typeof onCleared === "function") onCleared();
+                }
+            });
+        };
 
         // ---------- auto-lock on inactivity ----------
         let autolock = null;
@@ -329,8 +626,8 @@ window.Skycord.definePlugin({
             clearTimeout(autolock);
             autolock = null;
             const secs = Number(S.get("autolockSeconds", 0));
-            if (!secs || !getData().hash) return;
-            autolock = setTimeout(() => lock(document.body), secs * 1000);
+            if (!secs || !isConfigured()) return;
+            autolock = setTimeout(() => lock(), secs * 1000);
         };
         this.__resetAutolock = resetAutolock;
         let lastActivity = 0;
@@ -355,8 +652,8 @@ window.Skycord.definePlugin({
             return tag === "input" || tag === "textarea" || a.isContentEditable === true;
         };
         api.on(window, "keydown", e => {
-            if (e.repeat || ["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
-            if (!overlay && typingInField()) return;   // don't let the keybind fire while typing a message/search
+            if (isLocked || e.repeat || ["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
+            if (!overlay && typingInField()) return;
             const combo = parseKeybind(S.get("keybind", "control+l"));
             const pressed = [];
             if (e.ctrlKey) pressed.push("control");
@@ -366,47 +663,51 @@ window.Skycord.definePlugin({
             if (!["control", "shift", "alt"].includes(key)) pressed.push(key);
             if (combo.slice().sort().join("|") === pressed.slice().sort().join("|")) {
                 e.preventDefault(); e.stopPropagation();
-                if (this.__hasCode()) lock(document.body);
+                if (isConfigured()) lock();
                 else api.toast("Set a passcode first (Skycord → Passcode Lock)", "#e8c478", 2600);
             }
         }, true);
 
-        // ---------- hide notification content while locked ----------
-        try {
-            const NM = api.webpack.findByProps(["showNotification"], "showNotification", "hasPermission");
-            if (NM && typeof NM.showNotification === "function" && api.patch) {
-                api.patch(NM, "showNotification", orig => function (...args) {
-                    if (isLocked && S.get("hideNotifications", true)) {
-                        args[1] = "New notification";
-                        args[2] = "You have a new notification.";
-                        if (args[4] && args[4].onClick) args[4].onClick = () => { };
-                    }
-                    return orig.apply(this, args);
-                });
-            }
-        } catch (e) { api.log("notification patch skipped: " + (e && e.message)); }
+        // ---------- hide notification content while locked (deferred until webpack is ready) ----------
+        let notifPatched = false;
+        const tryPatchNotif = () => {
+            if (notifPatched) return;
+            try {
+                const NM = api.webpack && api.webpack.findByProps(["showNotification"], "showNotification", "hasPermission");
+                if (NM && typeof NM.showNotification === "function" && api.patch) {
+                    notifPatched = true;
+                    api.patch(NM, "showNotification", orig => function (...args) {
+                        if (isLocked && S.get("hideNotifications", true)) {
+                            args[1] = "New notification";
+                            args[2] = "You have a new notification.";
+                            if (args[4] && args[4].onClick) args[4].onClick = () => { };
+                        }
+                        return orig.apply(this, args);
+                    });
+                }
+            } catch { }
+        };
+        const notifPoll = setInterval(() => { tryPatchNotif(); if (notifPatched) clearInterval(notifPoll); }, 1500);
+        setTimeout(() => clearInterval(notifPoll), 30000);
+        tryPatchNotif();
 
-        // ---------- lock on startup ----------
-        // Off by default, and only when the user explicitly opted in — NOT from a stale
-        // `locked` flag. Discord gets restarted a lot (updates, this mod re-patching); auto-
-        // locking on every launch, or because Discord was killed while the overlay was up,
-        // is exactly the "it keeps popping up randomly" problem. Clear any stale flag now.
-        const d0 = getData();
-        if (d0.locked) setData({ locked: false });
-        let startT1 = 0, startT2 = 0;
-        if (d0.hash && S.get("lockOnStartup", false)) {
-            startT1 = setTimeout(() => {
-                lock(document.body);
-                startT2 = setTimeout(() => { if (!isLocked) lock(document.body); }, 2500);
-            }, 500);
+        // ---------- immediate lock if Discord was restarted while locked OR "Lock on startup" is ON ----------
+        if (vaultState.locked || (isConfigured() && S.get("lockOnStartup", false))) {
+            lock();
+        } else {
+            // Sync live vault state asynchronously in case of soft Ctrl+R reload
+            pclCall("status", {}).then(res => {
+                if (res && res.ok && res.state && res.state.locked && !isLocked) lock();
+            }).catch(() => { });
         }
 
         api.cleanup(() => {
-            clearTimeout(startT1); clearTimeout(startT2);
-            this.__lock = null; this.__openEditor = null; this.__hasCode = null; this.__clearCode = null; this.__resetAutolock = null;
-            forceReset("plugin stop");
+            clearInterval(notifPoll);
+            this.__lock = null; this.__openEditor = null; this.__hasCode = null;
+            this.__clearCode = null; this.__resetAutolock = null; this.__isVaultBacked = null;
+            if (!isLocked) teardownUi();
         });
-        api.log("Passcode Lock started" + (d0.hash ? "" : " (no passcode set yet)"));
+        api.log("Passcode Lock v2 started (" + (vaultState.configured ? "scrypt+DPAPI vault" : getLegacyData() ? "legacy hash — unlocks will auto-upgrade" : "no passcode set") + ")");
         return true;
     },
 
@@ -423,30 +724,32 @@ window.Skycord.definePlugin({
         setBtn.addEventListener("click", () => { if (self.__openEditor) self.__openEditor(refresh); });
         lockBtn.addEventListener("click", () => {
             if (!has()) { api.toast("Set a passcode first", "#e8c478", 2200); return; }
-            if (self.__lock) self.__lock(lockBtn);
+            if (self.__lock) self.__lock();
         });
-        clearBtn.addEventListener("click", async () => {
-            if (!has()) return;
-            const ok = api.ui.confirm ? await api.ui.confirm("Remove passcode?", "Discord will no longer be protected by a passcode.", "Remove", "Keep") : true;
-            if (ok && self.__clearCode) { self.__clearCode(); api.toast("Passcode removed", "#9dbfea", 1800); refresh(); }
+        clearBtn.addEventListener("click", () => {
+            if (!has() || !self.__clearCode) return;
+            self.__clearCode(refresh);
         });
         refresh();
         row.append(setBtn, lockBtn, clearBtn);
 
         return [
             row,
-            api.ui.note("Choose a passcode, then lock Discord with Ctrl+L (configurable), the ‘Lock now’ button, or automatically after being away. It won't lock on its own unless you turn on ‘Lock on startup’ or set an auto-lock timer. The passcode is hashed (PBKDF2) and never leaves this computer. If a lock screen ever gets stuck, run window.__skycordPCLReset() in DevTools."),
-            api.ui.row("Code type", api.ui.select([["4-digit", "4-digit numeric"], ["6-digit", "6-digit numeric"], ["custom-numeric", "Custom length (press Enter)"]],
-                api.settings.get("codeType", "4-digit"), v => api.settings.set("codeType", v))),
+            api.ui.note("Protected by memory-hard scrypt (N=65536) + Windows DPAPI encrypted vault, main-process DevTools blocking, #app-mount cloaking, persistent exponential lockout, and a one-time Recovery Key. Changing or removing your passcode requires verifying your current code."),
+            api.ui.row("Code type", api.ui.select([
+                ["passphrase", "Passphrase / Alphanumeric (Recommended)"],
+                ["6-digit", "6-digit numeric PIN"],
+                ["4-digit", "4-digit numeric PIN (Weakest)"]
+            ], api.settings.get("codeType", "passphrase"), v => api.settings.set("codeType", v))),
             api.ui.row("Lock keybind", api.ui.input(api.settings.get("keybind", "control+l"), v => api.settings.set("keybind", String(v).trim() || "control+l"), "control+l")),
             api.ui.row("Auto-lock after being away for", api.ui.select([["0", "Disabled"], ["60", "1 minute"], ["300", "5 minutes"], ["3600", "1 hour"], ["18000", "5 hours"]],
                 String(api.settings.get("autolockSeconds", 0)), v => { api.settings.set("autolockSeconds", Number(v)); if (self.__resetAutolock) self.__resetAutolock(); })),
             api.ui.row("Lock on startup", api.ui.toggle(api.settings.get("lockOnStartup", false), v => api.settings.set("lockOnStartup", v))),
             api.ui.row("Hide notification content while locked", api.ui.toggle(api.settings.get("hideNotifications", true), v => api.settings.set("hideNotifications", v))),
             api.ui.row("Deafen while locked", api.ui.toggle(api.settings.get("deafenWhileLocked", false), v => api.settings.set("deafenWhileLocked", v))),
-            api.ui.row("Log out of Discord on wrong passcode", api.ui.select([["0", "Never"], ["1", "After 1 wrong try"], ["2", "After 2 wrong tries"], ["3", "After 3 wrong tries"]],
+            api.ui.row("Log out of Discord on wrong passcode", api.ui.select([["0", "Never"], ["3", "After 3 wrong tries"], ["5", "After 5 wrong tries"], ["8", "After 8 wrong tries"]],
                 String(api.settings.get("logoutAfter", 0)), v => api.settings.set("logoutAfter", Number(v)))),
-            api.ui.note("If set, entering the wrong passcode that many times logs this account out of Discord (you'll have to log back in with your email/password). Leave on ‘Never’ to disable.")
+            api.ui.note("Exponential cooldown (5s → 15s → 30s → 60s → 120s) and lock state persist across Discord restarts. Keep your Recovery Key saved in case you forget your passcode.")
         ];
     }
 });
