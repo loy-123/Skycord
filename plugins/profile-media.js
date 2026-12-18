@@ -1,12 +1,15 @@
 // DM Profile Media Gallery: loads ALL shared pictures, GIFs, videos & spoiler media from the current DM
-// directly inside the right-hand user profile sidebar (underneath Game Status / Bio / Member Since),
-// with a 1-click Hide/Show button right next to the header, All/Photos/Videos filters, auto-paging full history, and full lightbox viewer.
+// directly inside the right-hand user profile sidebar (underneath Game Status / Bio / Member Since).
+// - Optimized static thumbnails by default; GIFs & videos animate/preview ONLY on hover (zero idle CPU/GPU!).
+// - Left-click jumps directly to the exact message in chat (with highlight flash).
+// - Right-click opens a sleek context menu to Copy image/link, Download, Fullscreen Preview, or Jump to Message.
+// - 1-click Hide/Show button right next to the header.
 window.Skycord.definePlugin({
     id: "profile-media",
     name: "DM Profile Media",
-    description: "Loads ALL shared photos, videos, GIFs & spoiler media from your DM right inside the user profile sidebar under their game status, with a 1-click Hide/Show button.",
+    description: "Loads ALL shared photos, videos, GIFs & spoilers inside the DM profile sidebar with hover previews, left-click jump to message, right-click Copy/Download, and Hide/Show toggle.",
     author: "Skycord",
-    version: "1.1.0",
+    version: "1.2.0",
     category: "Look",
     enabledByDefault: true,
     webpack: true,
@@ -19,8 +22,16 @@ window.Skycord.definePlugin({
             cachedRest = api.webpack.findByProps(["get", "post", "patch"], "get") || null;
             return cachedRest;
         };
+        let cachedJump = undefined;
         let cachedNav = undefined;
         const jumpTo = (cid, mid) => {
+            if (cachedJump === undefined) cachedJump = api.webpack.findByProps(["jumpToMessage"], "jumpToMessage") || null;
+            if (cachedJump && typeof cachedJump.jumpToMessage === "function") {
+                try {
+                    cachedJump.jumpToMessage({ channelId: String(cid), messageId: String(mid), flash: true, jumpType: "INSTANT" });
+                    return;
+                } catch { }
+            }
             if (cachedNav === undefined) cachedNav = api.webpack.findByProps(["transitionTo"], "transitionTo") || null;
             if (cachedNav && typeof cachedNav.transitionTo === "function") {
                 try { cachedNav.transitionTo(`/channels/@me/${cid}/${mid}`); return; } catch { }
@@ -34,9 +45,6 @@ window.Skycord.definePlugin({
 
         let stopped = false;
 
-        // Per-channel media cache:
-        // cid -> { items: Map<key, item>, cursors: { image, video, file }, done: { image, video, file },
-        //          running: boolean, allDone: boolean, totalEst: number, searchFailed: boolean, fallbackDone: boolean }
         const chanCache = new Map();
         const getBucket = cid => {
             let b = chanCache.get(cid);
@@ -57,22 +65,43 @@ window.Skycord.definePlugin({
             return b;
         };
 
-        const thumbUrlFor = (url, kind) => {
+        // Always produce a lightweight, STATIC (non-animated!) thumbnail URL for idle grid tiles
+        const staticThumbFor = (url, kind, isGif) => {
             if (!url) return "";
             try {
                 const u = new URL(url);
                 const h = u.hostname.toLowerCase();
                 if (h === "media.discordapp.net") {
-                    if (kind === "video") {
-                        u.searchParams.set("format", "webp");
-                        u.searchParams.set("width", "320");
-                        return u.toString();
-                    }
-                    u.searchParams.set("width", "300");
+                    u.searchParams.set("format", "webp");
+                    u.searchParams.set("width", "260");
+                    u.searchParams.set("animated", "false");
+                    return u.toString();
+                }
+                if (h === "cdn.discordapp.com" && kind === "image") {
+                    if (isGif) u.searchParams.set("animated", "false");
+                    u.searchParams.set("width", "260");
                     return u.toString();
                 }
             } catch { }
+            // Never auto-load unproxied external GIFs if we can avoid animating them — still return url for static images
             return kind === "image" ? url : "";
+        };
+
+        // Animated thumbnail URL used ONLY while hovering a GIF tile
+        const animThumbFor = (url, proxyUrl) => {
+            const src = proxyUrl || url;
+            if (!src) return "";
+            try {
+                const u = new URL(src);
+                const h = u.hostname.toLowerCase();
+                if (h === "media.discordapp.net") {
+                    u.searchParams.set("width", "320");
+                    u.searchParams.set("animated", "true");
+                    u.searchParams.delete("format");
+                    return u.toString();
+                }
+            } catch { }
+            return url || src;
         };
 
         const extractMediaFromMsg = (msg, cid) => {
@@ -84,13 +113,14 @@ window.Skycord.definePlugin({
             const rawContent = typeof msg.content === "string" ? msg.content : "";
             const seenInMsg = new Set();
 
-            const push = (url, proxyUrl, kind, isGif, isSpoiler, thumb) => {
+            const push = (url, proxyUrl, kind, isGif, isSpoiler, staticThumb, filename) => {
                 const full = url || proxyUrl;
                 if (!full || !/^https?:\/\//i.test(full)) return;
                 const cleanBase = full.split("?")[0];
                 const key = mid + "|" + cleanBase;
                 if (seenInMsg.has(key)) return;
                 seenInMsg.add(key);
+                const sThumb = staticThumb || staticThumbFor(proxyUrl || full, kind, isGif);
                 out.push({
                     key,
                     cid: String(cid),
@@ -100,8 +130,11 @@ window.Skycord.definePlugin({
                     kind, // "image" | "video"
                     isGif: !!isGif,
                     isSpoiler: !!isSpoiler,
+                    filename: filename || "",
                     url: full,
-                    thumb: thumb || thumbUrlFor(proxyUrl || full, kind)
+                    proxyUrl: proxyUrl || full,
+                    thumb: sThumb,
+                    animUrl: isGif && kind === "image" ? animThumbFor(full, proxyUrl) : full
                 });
             };
 
@@ -116,10 +149,10 @@ window.Skycord.definePlugin({
                     const isVid = ct.startsWith("video/") || VID_EXT.test(fn) || VID_EXT.test(url);
                     const isImg = ct.startsWith("image/") || IMG_EXT.test(fn) || IMG_EXT.test(url) || (!isVid && (Number(a.width) > 0 || Number(a.height) > 0));
                     if (isVid) {
-                        push(url, proxy, "video", false, isSpoiler, thumbUrlFor(proxy, "video"));
+                        push(url, proxy, "video", false, isSpoiler, staticThumbFor(proxy, "video", false), fn);
                     } else if (isImg) {
                         const isGif = ct === "image/gif" || /\.gif(?:[?#]|$)/i.test(fn) || /\.gif(?:[?#]|$)/i.test(url);
-                        push(url, proxy, "image", isGif, isSpoiler, thumbUrlFor(proxy || url, "image"));
+                        push(url, proxy, "image", isGif, isSpoiler, staticThumbFor(proxy || url, "image", isGif), fn);
                     }
                 }
             }
@@ -130,29 +163,30 @@ window.Skycord.definePlugin({
                     const type = String(e.type || "").toLowerCase();
                     const embedUrl = String(e.url || "");
                     const isSpoiler = !!(embedUrl && rawContent.includes("||") && rawContent.indexOf(embedUrl) >= 0 && /\|\|[^|]*https?:\/\//i.test(rawContent));
+                    const rawThumb = e.thumbnail && (e.thumbnail.proxyURL || e.thumbnail.proxy_url || e.thumbnail.url) || "";
+                    const staticEmbedThumb = rawThumb ? staticThumbFor(rawThumb, "image", true) : "";
+
                     if (type === "gifv" && e.video && (e.video.url || e.video.proxyURL || e.video.proxy_url)) {
                         const vUrl = e.video.proxyURL || e.video.proxy_url || e.video.url;
-                        const th = e.thumbnail && (e.thumbnail.proxyURL || e.thumbnail.proxy_url || e.thumbnail.url);
-                        push(vUrl, vUrl, "video", true, isSpoiler, th || "");
+                        push(vUrl, vUrl, "video", true, isSpoiler, staticEmbedThumb, "");
                     } else if (e.video && (e.video.url || e.video.proxyURL || e.video.proxy_url)) {
                         const vUrl = e.video.proxyURL || e.video.proxy_url || e.video.url;
-                        const th = e.thumbnail && (e.thumbnail.proxyURL || e.thumbnail.proxy_url || e.thumbnail.url);
-                        if (VID_EXT.test(vUrl) || type === "video" || th) {
-                            push(vUrl, vUrl, "video", false, isSpoiler, th || "");
+                        if (VID_EXT.test(vUrl) || type === "video" || rawThumb) {
+                            push(vUrl, vUrl, "video", false, isSpoiler, staticEmbedThumb, "");
                         }
                     } else if (e.image && (e.image.url || e.image.proxyURL || e.image.proxy_url)) {
                         const iUrl = e.image.url || e.image.proxyURL || e.image.proxy_url;
                         const pUrl = e.image.proxyURL || e.image.proxy_url || iUrl;
-                        push(iUrl, pUrl, "image", /\.gif(?:[?#]|$)/i.test(iUrl), isSpoiler, thumbUrlFor(pUrl, "image"));
-                    } else if ((type === "image" || type === "gifv") && e.thumbnail && (e.thumbnail.url || e.thumbnail.proxyURL || e.thumbnail.proxy_url)) {
-                        const iUrl = e.thumbnail.url || e.thumbnail.proxyURL || e.thumbnail.proxy_url;
-                        const pUrl = e.thumbnail.proxyURL || e.thumbnail.proxy_url || iUrl;
-                        push(iUrl, pUrl, "image", /\.gif(?:[?#]|$)/i.test(iUrl), isSpoiler, thumbUrlFor(pUrl, "image"));
+                        const isGif = /\.gif(?:[?#]|$)/i.test(iUrl);
+                        push(iUrl, pUrl, "image", isGif, isSpoiler, staticThumbFor(pUrl, "image", isGif), "");
+                    } else if ((type === "image" || type === "gifv") && rawThumb) {
+                        const iUrl = e.thumbnail.url || rawThumb;
+                        const isGif = /\.gif(?:[?#]|$)/i.test(iUrl);
+                        push(iUrl, rawThumb, "image", isGif, isSpoiler, staticThumbFor(rawThumb, "image", isGif), "");
                     }
                 }
             }
 
-            // Also capture direct media URLs pasted inside spoiler tags ||https://...|| or plain text
             if (rawContent && rawContent.includes("http")) {
                 RAW_MEDIA_URL.lastIndex = 0;
                 let m;
@@ -161,7 +195,8 @@ window.Skycord.definePlugin({
                     const before = rawContent.slice(Math.max(0, m.index - 24), m.index);
                     const isSpoiler = before.includes("||");
                     const isVid = VID_EXT.test(u);
-                    push(u, u, isVid ? "video" : "image", /\.gif(?:[?#]|$)/i.test(u), isSpoiler, isVid ? "" : thumbUrlFor(u, "image"));
+                    const isGif = /\.gif(?:[?#]|$)/i.test(u);
+                    push(u, u, isVid ? "video" : "image", isGif, isSpoiler, isVid ? "" : staticThumbFor(u, "image", isGif), "");
                 }
             }
             return out;
@@ -193,7 +228,6 @@ window.Skycord.definePlugin({
                         url: `/channels/${cid}/messages/search`,
                         query: { has: hasType, offset, sort_by: "timestamp", sort_order: "desc" }
                     });
-                    // 202 = Discord is warming the search index for this DM -> wait and retry
                     if (res && res.status === 202) {
                         const wait = Math.min(4000, Math.max(800, Number(res.body && res.body.retry_after || 1.2) * 1000));
                         await sleep(wait);
@@ -218,7 +252,6 @@ window.Skycord.definePlugin({
             return { ok: false };
         };
 
-        // Automatically paginate ALL pages of image + video + file (catches every photo, video, GIF, embed & SPOILER_ attachment!)
         const loadAllMediaForDm = async (cid, reset) => {
             const b = getBucket(cid);
             if (reset) {
@@ -238,12 +271,11 @@ window.Skycord.definePlugin({
             }
 
             b.running = true;
-            renderCard(cid);
+            scheduleRender(cid);
             const KINDS = ["image", "video", "file"];
             let anySearchOk = false;
 
             try {
-                // Round-robin through image -> video -> file so photos, videos & spoilers all appear immediately
                 let safetyPages = 0;
                 while (!stopped && cid === getCurrentDmId() && safetyPages < 400) {
                     const pendingKinds = KINDS.filter(k => !b.done[k]);
@@ -282,8 +314,7 @@ window.Skycord.definePlugin({
                         if (groups.length < 25 || (totalRes > 0 && b.cursors[k] >= totalRes)) {
                             b.done[k] = true;
                         }
-                        if (addedNow > 0 || b.done[k]) renderCard(cid);
-                        // Gentle pacing so Discord never rate-limits us while loading full DM history
+                        if (addedNow > 0 || b.done[k]) scheduleRender(cid);
                         await sleep(320);
                     }
                     if (!progressed) break;
@@ -297,7 +328,7 @@ window.Skycord.definePlugin({
                 }
             } finally {
                 b.running = false;
-                if (cid === getCurrentDmId()) renderCard(cid);
+                if (cid === getCurrentDmId()) scheduleRender(cid);
             }
         };
 
@@ -308,7 +339,7 @@ window.Skycord.definePlugin({
             const MS = getStore("MessageStore");
             if (!MA || typeof MA.fetchMessages !== "function") return;
             b.running = true;
-            renderCard(cid);
+            scheduleRender(cid);
             try {
                 let lastOldest = "";
                 for (let page = 0; page < 15; page++) {
@@ -321,7 +352,7 @@ window.Skycord.definePlugin({
                     const beforeCount = arr.length;
                     await MA.fetchMessages({ channelId: cid, limit: 100, before: oldest || undefined });
                     const added = ingestFromMessageStore(cid);
-                    if (added > 0) renderCard(cid);
+                    if (added > 0) scheduleRender(cid);
                     const col2 = MS && MS.getMessages && MS.getMessages(cid);
                     const arr2 = col2 ? (Array.isArray(col2._array) ? col2._array : (typeof col2.toArray === "function" ? col2.toArray() : [])) : [];
                     if (arr2.length <= beforeCount) { b.fallbackDone = true; b.allDone = true; break; }
@@ -330,7 +361,7 @@ window.Skycord.definePlugin({
             } catch { }
             finally {
                 b.running = false;
-                if (cid === getCurrentDmId()) renderCard(cid);
+                if (cid === getCurrentDmId()) scheduleRender(cid);
             }
         };
 
@@ -348,6 +379,73 @@ window.Skycord.definePlugin({
             } catch { }
             const m = /^\/channels\/@me\/(\d+)/.exec(location.pathname || "");
             return m ? m[1] : null;
+        };
+
+        // ---------- Copy & Download Helpers ----------
+        const copyTextFallback = async text => {
+            try { await navigator.clipboard.writeText(text); return true; } catch { }
+            try {
+                const ta = document.createElement("textarea");
+                ta.value = text; ta.style.cssText = "position:fixed;left:-9999px;opacity:0";
+                document.body.append(ta); ta.select();
+                const ok = document.execCommand("copy");
+                ta.remove();
+                return !!ok;
+            } catch { return false; }
+        };
+
+        const copyMediaItem = async item => {
+            // For static images (non-GIF, non-video), copy the actual PNG image to clipboard!
+            if (item.kind === "image" && !item.isGif) {
+                try {
+                    const res = await fetch(item.url, { mode: "cors" });
+                    if (!res.ok) throw new Error("fetch failed");
+                    const blob = await res.blob();
+                    let pngBlob = blob;
+                    if (blob.type !== "image/png") {
+                        const bmp = await createImageBitmap(blob);
+                        try {
+                            const cv = document.createElement("canvas");
+                            cv.width = bmp.width; cv.height = bmp.height;
+                            cv.getContext("2d").drawImage(bmp, 0, 0);
+                            pngBlob = await new Promise((resolve, reject) => cv.toBlob(b => b ? resolve(b) : reject(new Error("toBlob")), "image/png"));
+                        } finally {
+                            try { bmp.close(); } catch { }
+                        }
+                    }
+                    await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
+                    api.toast("Skopiowano zdjęcie do schowka!", "#4ade80", 1900);
+                    return;
+                } catch {
+                    // Fallback to copying link if CORS blocks raw image fetch
+                }
+            }
+            const ok = await copyTextFallback(item.url);
+            if (ok) api.toast(item.kind === "video" ? "Skopiowano link do filmiku!" : (item.isGif ? "Skopiowano link do GIF-a!" : "Skopiowano link do zdjęcia!"), "#4ade80", 1900);
+            else api.toast("Nie udało się skopiować", "#f25f66", 2000);
+        };
+
+        const downloadMediaItem = async item => {
+            const rawName = item.filename || (item.url.split("/").pop() || "media").split("?")[0] || (item.kind === "video" ? "video.mp4" : item.isGif ? "animation.gif" : "image.png");
+            const cleanName = rawName.replace(/^SPOILER_/i, "").replace(/[<>:"/\\|?*]+/g, "_") || "media";
+            try {
+                api.toast("Pobieranie…", "#9dbfea", 1300);
+                const res = await fetch(item.url);
+                if (!res.ok) throw new Error("HTTP " + res.status);
+                const blob = await res.blob();
+                const objUrl = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = objUrl;
+                a.download = cleanName;
+                document.body.append(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(objUrl), 6000);
+                api.toast("Pobrano: " + cleanName, "#4ade80", 2000);
+            } catch {
+                try { window.open(item.url, "_blank", "noopener,noreferrer"); } catch { }
+                api.toast("Otwarto w przeglądarce do pobrania", "#e8c478", 2200);
+            }
         };
 
         // ---------- Styles ----------
@@ -405,41 +503,67 @@ window.Skycord.definePlugin({
             .sc-pm-grid {
                 display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
                 max-height: 380px; overflow-y: auto; scrollbar-width: thin;
+                contain: layout paint;
             }
             .sc-pm-tile {
                 position: relative; aspect-ratio: 1 / 1; border-radius: 8px; overflow: hidden;
                 background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .08);
                 cursor: pointer; display: flex; align-items: center; justify-content: center;
             }
-            .sc-pm-tile:hover { border-color: rgba(255, 255, 255, .36); }
-            .sc-pm-tile img, .sc-pm-tile video {
+            .sc-pm-tile:hover { border-color: rgba(255, 255, 255, .42); }
+            .sc-pm-tile img {
                 width: 100%; height: 100%; object-fit: cover; display: block;
                 transition: transform .16s ease;
             }
-            .sc-pm-tile:hover img, .sc-pm-tile:hover video { transform: scale(1.06); }
+            .sc-pm-tile:hover img { transform: scale(1.04); }
+            .sc-pm-tile video.sc-pm-prev {
+                position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+                background: #09090c; z-index: 2; pointer-events: none;
+            }
+            .sc-pm-vid-ph {
+                font-size: 20px; color: rgba(255,255,255,.55); pointer-events: none;
+            }
             .sc-pm-badge {
-                position: absolute; bottom: 4px; right: 4px;
+                position: absolute; bottom: 4px; right: 4px; z-index: 3;
                 padding: 1px 5px; border-radius: 5px;
                 background: rgba(0, 0, 0, .78); color: #ffffff;
                 font: 700 9px ui-monospace, Consolas, monospace;
                 pointer-events: none;
             }
             .sc-pm-sp {
-                position: absolute; top: 4px; left: 4px;
+                position: absolute; top: 4px; left: 4px; z-index: 3;
                 padding: 1px 4px; border-radius: 4px;
                 background: rgba(240, 178, 50, .88); color: #09090b;
                 font: 800 8.5px ui-monospace, Consolas, monospace;
                 pointer-events: none;
             }
             .sc-pm-play {
-                position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-                background: radial-gradient(circle, rgba(0,0,0,.45), transparent 68%);
-                color: #ffffff; font-size: 20px; text-shadow: 0 2px 10px rgba(0,0,0,.85);
-                pointer-events: none;
+                position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center;
+                background: radial-gradient(circle, rgba(0,0,0,.42), transparent 68%);
+                color: #ffffff; font-size: 18px; text-shadow: 0 2px 10px rgba(0,0,0,.85);
+                pointer-events: none; transition: opacity .15s ease;
             }
+            .sc-pm-tile.previewing .sc-pm-play { opacity: 0; }
             .sc-pm-empty {
                 padding: 14px 8px; text-align: center; font-size: 11.5px; color: var(--text-muted, #949ba4);
             }
+
+            .sc-pm-ctx {
+                position: fixed; z-index: 100080; min-width: 190px; padding: 5px;
+                border-radius: 10px; background: #0e0e13;
+                border: 1px solid rgba(255, 255, 255, .16);
+                box-shadow: 0 18px 46px rgba(0, 0, 0, .82);
+                display: flex; flex-direction: column; gap: 2px;
+                font-family: "gg sans", "Inter", system-ui, sans-serif;
+            }
+            .sc-pm-ctx-item {
+                all: unset; box-sizing: border-box;
+                display: flex; align-items: center; gap: 8px;
+                padding: 7px 10px; border-radius: 7px; cursor: pointer;
+                font: 600 12.5px "gg sans", "Inter", system-ui, sans-serif; color: #e4e4e7;
+            }
+            .sc-pm-ctx-item:hover { background: rgba(255, 255, 255, .12); color: #ffffff; }
+            .sc-pm-ctx-sep { height: 1px; margin: 3px 4px; background: rgba(255, 255, 255, .08); }
 
             .sc-pm-lb {
                 position: fixed; inset: 0; z-index: 100070; background: rgba(5,5,9,.86);
@@ -471,11 +595,48 @@ window.Skycord.definePlugin({
             .sc-pm-lb-btn.pri { background: #ffffff; color: #09090b; border-color: #ffffff; }
         `);
 
-        // ---------- Lightbox Viewer ----------
+        // ---------- Right-Click Context Menu ----------
+        let ctxMenu = null;
+        const closeCtxMenu = () => { if (ctxMenu) { ctxMenu.remove(); ctxMenu = null; } };
+
+        const openCtxMenu = (e, item, idx, listRef) => {
+            closeCtxMenu();
+            ctxMenu = document.createElement("div");
+            ctxMenu.className = "sc-pm-ctx";
+
+            const addItem = (label, fn) => {
+                const b = api.ui.h("button", { type: "button", class: "sc-pm-ctx-item" }, label);
+                b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); closeCtxMenu(); fn(); });
+                ctxMenu.append(b);
+            };
+
+            if (item.kind === "image" && !item.isGif) {
+                addItem("📋 Kopiuj zdjęcie", () => copyMediaItem(item));
+                addItem("🔗 Kopiuj link", async () => {
+                    const ok = await copyTextFallback(item.url);
+                    api.toast(ok ? "Skopiowano link!" : "Nie udało się skopiować", ok ? "#4ade80" : "#f25f66", 1700);
+                });
+            } else {
+                addItem(item.kind === "video" ? "📋 Kopiuj link do filmiku" : "📋 Kopiuj link do GIF-a", () => copyMediaItem(item));
+            }
+            addItem(item.kind === "video" ? "⬇️ Pobierz filmik" : (item.isGif ? "⬇️ Pobierz GIF" : "⬇️ Pobierz zdjęcie"), () => downloadMediaItem(item));
+            ctxMenu.append(api.ui.h("div", { class: "sc-pm-ctx-sep" }));
+            addItem("🔍 Podgląd pełny ekran", () => { lbList = listRef; showLightboxAt(idx); });
+            addItem("↗️ Przejdź do wiadomości", () => jumpTo(item.cid, item.mid));
+
+            document.body.append(ctxMenu);
+            const r = ctxMenu.getBoundingClientRect();
+            const left = Math.max(8, Math.min(window.innerWidth - r.width - 8, e.clientX));
+            const top = Math.max(8, Math.min(window.innerHeight - r.height - 8, e.clientY));
+            ctxMenu.style.left = Math.round(left) + "px";
+            ctxMenu.style.top = Math.round(top) + "px";
+        };
+
+        // ---------- Lightbox Viewer (triggered from right-click -> Preview) ----------
         let lightbox = null, lbList = [], lbIdx = 0;
         const closeLightbox = () => {
             if (lightbox) {
-                for (const v of lightbox.querySelectorAll("video")) { try { v.pause(); v.src = ""; } catch { } }
+                for (const v of lightbox.querySelectorAll("video")) { try { v.pause(); v.removeAttribute("src"); v.load(); } catch { } }
                 lightbox.remove();
                 lightbox = null;
             }
@@ -510,18 +671,21 @@ window.Skycord.definePlugin({
                 stage.append(img);
             }
 
-            const prevBtn = api.ui.h("button", { type: "button", class: "sc-pm-lb-btn" }, "← Prev");
+            const prevBtn = api.ui.h("button", { type: "button", class: "sc-pm-lb-btn" }, "←");
             prevBtn.addEventListener("click", () => showLightboxAt(lbIdx - 1));
-            const nextBtn = api.ui.h("button", { type: "button", class: "sc-pm-lb-btn" }, "Next →");
+            const nextBtn = api.ui.h("button", { type: "button", class: "sc-pm-lb-btn" }, "→");
             nextBtn.addEventListener("click", () => showLightboxAt(lbIdx + 1));
 
-            const jumpBtn = api.ui.h("button", { type: "button", class: "sc-pm-lb-btn pri" }, "Jump to Message");
+            const jumpBtn = api.ui.h("button", { type: "button", class: "sc-pm-lb-btn pri" }, "Przejdź do wiadomości");
             jumpBtn.addEventListener("click", () => { closeLightbox(); jumpTo(item.cid, item.mid); });
 
-            const openBtn = api.ui.h("button", { type: "button", class: "sc-pm-lb-btn" }, "Open");
-            openBtn.addEventListener("click", () => { try { window.open(item.url, "_blank", "noopener,noreferrer"); } catch { } });
+            const copyBtn = api.ui.h("button", { type: "button", class: "sc-pm-lb-btn" }, "Kopiuj");
+            copyBtn.addEventListener("click", () => copyMediaItem(item));
 
-            const closeBtn = api.ui.h("button", { type: "button", class: "sc-pm-lb-btn" }, "Close");
+            const dlBtn = api.ui.h("button", { type: "button", class: "sc-pm-lb-btn" }, "Pobierz");
+            dlBtn.addEventListener("click", () => downloadMediaItem(item));
+
+            const closeBtn = api.ui.h("button", { type: "button", class: "sc-pm-lb-btn" }, "Zamknij");
             closeBtn.addEventListener("click", closeLightbox);
 
             const dt = new Date(item.ts).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
@@ -530,17 +694,34 @@ window.Skycord.definePlugin({
                 lbList.length > 1 ? prevBtn : api.ui.h("span"),
                 api.ui.h("span", { style: "color:#a1a1aa;padding:0 6px" }, `${item.author} · ${dt}${tag} (${lbIdx + 1}/${lbList.length})`),
                 lbList.length > 1 ? nextBtn : api.ui.h("span"),
-                jumpBtn, openBtn, closeBtn);
+                jumpBtn, copyBtn, dlBtn, closeBtn);
 
             lightbox.append(stage, bar);
         };
 
-        // ---------- Profile Panel Mount & Smooth Chunked Rendering ----------
+        // ---------- Profile Panel Mount & Smooth Hover-Only Preview Rendering ----------
         let filterMode = "all"; // "all" | "image" | "video"
         let renderLimit = 48;
         let cardEl = null;
         let mountedCid = "";
-        let loggedMount = false;
+        let renderTimer = null;
+        let activeHoverCleanup = null;
+
+        const stopActiveHover = () => {
+            if (activeHoverCleanup) {
+                const fn = activeHoverCleanup;
+                activeHoverCleanup = null;
+                fn();
+            }
+        };
+
+        const scheduleRender = cid => {
+            if (renderTimer) return;
+            renderTimer = setTimeout(() => {
+                renderTimer = null;
+                if (!stopped && cid === getCurrentDmId()) renderCard(cid);
+            }, 180);
+        };
 
         const findProfileBody = () => {
             const isExcluded = el => !el || !!el.closest('[role="dialog"], [class*="modal_"], [class*="layerContainer_"], #skycord-panel');
@@ -610,32 +791,27 @@ window.Skycord.definePlugin({
         const makeTile = (item, idx, listRef) => {
             const tile = document.createElement("div");
             tile.className = "sc-pm-tile";
-            tile.title = `${item.author} · ${new Date(item.ts).toLocaleDateString()}${item.isSpoiler ? " (Spoiler)" : ""}`;
-            if (item.kind === "video" && !item.thumb) {
-                const v = document.createElement("video");
-                v.src = item.url + (item.url.includes("#") ? "" : "#t=0.1");
-                v.muted = true;
-                v.preload = "metadata";
-                v.playsInline = true;
-                tile.append(v);
-            } else {
-                const img = document.createElement("img");
-                img.src = item.thumb || item.url;
-                img.loading = "lazy";
-                img.decoding = "async";
-                img.onerror = () => {
+            tile.title = `${item.author} · ${new Date(item.ts).toLocaleDateString()}${item.isSpoiler ? " (Spoiler)" : ""}\nLPM: Przejdź do wiadomości  |  PPM: Kopiuj / Pobierz`;
+
+            let staticImg = null;
+            if (item.thumb) {
+                staticImg = document.createElement("img");
+                staticImg.src = item.thumb;
+                staticImg.loading = "lazy";
+                staticImg.decoding = "async";
+                staticImg.onerror = () => {
                     if (item.kind === "video") {
-                        img.remove();
-                        const v = document.createElement("video");
-                        v.src = item.url + (item.url.includes("#") ? "" : "#t=0.1");
-                        v.muted = true; v.preload = "metadata"; v.playsInline = true;
-                        tile.prepend(v);
-                    } else if (img.src !== item.url) {
-                        img.src = item.url;
+                        staticImg.remove();
+                        staticImg = null;
+                    } else if (staticImg.src !== item.url && !item.isGif) {
+                        staticImg.src = item.url;
                     }
                 };
-                tile.append(img);
+                tile.append(staticImg);
+            } else if (item.kind === "video") {
+                tile.append(api.ui.h("span", { class: "sc-pm-vid-ph" }, "🎬"));
             }
+
             if (item.isSpoiler) {
                 tile.append(api.ui.h("span", { class: "sc-pm-sp" }, "SPOILER"));
             }
@@ -645,10 +821,69 @@ window.Skycord.definePlugin({
             } else if (item.isGif) {
                 tile.append(api.ui.h("span", { class: "sc-pm-badge" }, "GIF"));
             }
-            tile.addEventListener("click", () => {
-                lbList = listRef;
-                showLightboxAt(idx);
+
+            // Optimized hover-only animation / video preview (0 idle decoders!)
+            if (item.kind === "video" || item.isGif) {
+                let hoverT = null;
+                const stopThis = () => {
+                    if (hoverT) { clearTimeout(hoverT); hoverT = null; }
+                    tile.classList.remove("previewing");
+                    if (item.kind === "video") {
+                        const prev = tile.querySelector("video.sc-pm-prev");
+                        if (prev) {
+                            try { prev.pause(); prev.removeAttribute("src"); prev.load(); } catch { }
+                            prev.remove();
+                        }
+                    } else if (item.isGif && staticImg && item.thumb && staticImg.src !== item.thumb) {
+                        staticImg.src = item.thumb;
+                    }
+                };
+
+                tile.addEventListener("mouseenter", () => {
+                    stopActiveHover();
+                    activeHoverCleanup = stopThis;
+                    hoverT = setTimeout(() => {
+                        hoverT = null;
+                        if (!tile.isConnected) return;
+                        if (item.kind === "video") {
+                            const v = document.createElement("video");
+                            v.className = "sc-pm-prev";
+                            v.src = item.url;
+                            v.muted = true;
+                            v.autoplay = true;
+                            v.loop = true;
+                            v.playsInline = true;
+                            v.preload = "auto";
+                            v.addEventListener("playing", () => tile.classList.add("previewing"), { once: true });
+                            tile.append(v);
+                            v.play().catch(() => { });
+                        } else if (item.isGif && staticImg && item.animUrl && staticImg.src !== item.animUrl) {
+                            staticImg.src = item.animUrl;
+                        }
+                    }, 150);
+                });
+
+                tile.addEventListener("mouseleave", () => {
+                    stopThis();
+                    if (activeHoverCleanup === stopThis) activeHoverCleanup = null;
+                });
+            }
+
+            // Left-click -> jump straight to the message where this media was sent!
+            tile.addEventListener("click", e => {
+                if (e.button !== 0) return;
+                e.preventDefault(); e.stopPropagation();
+                closeCtxMenu();
+                stopActiveHover();
+                jumpTo(item.cid, item.mid);
             });
+
+            // Right-click -> context menu with Copy / Download / Fullscreen Preview
+            tile.addEventListener("contextmenu", e => {
+                e.preventDefault(); e.stopPropagation();
+                openCtxMenu(e, item, idx, listRef);
+            });
+
             return tile;
         };
 
@@ -672,14 +907,12 @@ window.Skycord.definePlugin({
                 const foot = body.querySelector(':scope > footer, :scope > [class*="footer_"]');
                 if (foot) body.insertBefore(cardEl, foot);
                 else body.append(cardEl);
-                if (!loggedMount) {
-                    loggedMount = true;
-                    api.log("mounted Shared Media in DM profile sidebar (" + (body.className || body.tagName).slice(0, 60) + ")");
-                }
             }
 
             const prevGrid = cardEl.querySelector(".sc-pm-grid");
             const prevScrollTop = prevGrid ? prevGrid.scrollTop : 0;
+
+            stopActiveHover();
 
             const b = getBucket(cid);
             const allItems = [...b.items.values()].sort((a, c) => c.ts - a.ts);
@@ -691,10 +924,11 @@ window.Skycord.definePlugin({
             const toggleBtn = api.ui.h("button", {
                 type: "button",
                 class: "sc-pm-hbtn",
-                title: hidden ? "Show all shared media" : "Hide all shared media"
+                title: hidden ? "Pokaż wszystkie media" : "Ukryj wszystkie media"
             }, hidden ? "Show" : "Hide");
             toggleBtn.addEventListener("click", e => {
                 e.preventDefault(); e.stopPropagation();
+                closeCtxMenu();
                 api.settings.set("hidden", !hidden);
                 renderCard(cid);
             });
@@ -702,7 +936,7 @@ window.Skycord.definePlugin({
             const refreshBtn = api.ui.h("button", {
                 type: "button",
                 class: "sc-pm-hbtn",
-                title: "Rescan all media in this DM"
+                title: "Odśwież wszystkie media z tego DM"
             }, "↻");
             refreshBtn.addEventListener("click", e => {
                 e.preventDefault(); e.stopPropagation();
@@ -714,7 +948,7 @@ window.Skycord.definePlugin({
             const titleWrap = api.ui.h("span", { class: "sc-pm-title" },
                 "Shared Media",
                 api.ui.h("span", { class: "sc-pm-cnt" }, String(allItems.length)),
-                b.running ? api.ui.h("span", { class: "sc-pm-loading" }, "loading all…") : api.ui.h("span"));
+                b.running ? api.ui.h("span", { class: "sc-pm-loading" }, "loading…") : api.ui.h("span"));
 
             const head = api.ui.h("div", { class: "sc-pm-head" },
                 titleWrap,
@@ -739,7 +973,7 @@ window.Skycord.definePlugin({
 
             if (!filtered.length) {
                 cardEl.append(api.ui.h("div", { class: "sc-pm-empty" },
-                    b.running ? "Loading all media in this DM…" : "No shared " + (filterMode === "all" ? "media" : filterMode + "s") + " found."));
+                    b.running ? "Ładowanie wszystkich mediów…" : "Brak wysłanych " + (filterMode === "all" ? "mediów" : filterMode === "image" ? "zdjęć" : "filmików") + "."));
                 return;
             }
 
@@ -747,7 +981,7 @@ window.Skycord.definePlugin({
             const slice = filtered.slice(0, renderLimit);
             slice.forEach((item, idx) => grid.append(makeTile(item, idx, filtered)));
 
-            // Smooth infinite scroll inside the grid so even 1,000+ photos/videos stay 60fps
+            // Smooth infinite scroll inside the grid
             grid.addEventListener("scroll", () => {
                 if (renderLimit >= filtered.length) return;
                 if (grid.scrollTop + grid.clientHeight >= grid.scrollHeight - 120) {
@@ -768,6 +1002,8 @@ window.Skycord.definePlugin({
             const cid = getCurrentDmId();
             if (!cid) {
                 mountedCid = "";
+                stopActiveHover();
+                closeCtxMenu();
                 if (cardEl) { cardEl.remove(); cardEl = null; }
                 return;
             }
@@ -777,7 +1013,11 @@ window.Skycord.definePlugin({
             const detached = !cardEl || cardEl.parentElement !== body;
             if (!changedDm && !detached) return;
 
-            if (changedDm) renderLimit = 48;
+            if (changedDm) {
+                renderLimit = 48;
+                closeCtxMenu();
+                stopActiveHover();
+            }
             mountedCid = cid;
             ingestFromMessageStore(cid);
             renderCard(cid);
@@ -788,12 +1028,19 @@ window.Skycord.definePlugin({
             }
         };
 
-        api.on(document, "visibilitychange", () => { if (!document.hidden) setTimeout(syncPanel, 60); });
+        api.on(document, "pointerdown", e => {
+            if (ctxMenu && !ctxMenu.contains(e.target)) closeCtxMenu();
+        }, true);
+        api.on(document, "scroll", closeCtxMenu, true);
+        api.on(document, "visibilitychange", () => {
+            if (document.hidden) { stopActiveHover(); closeCtxMenu(); }
+            else setTimeout(syncPanel, 60);
+        });
         api.flux.subscribe("CHANNEL_SELECT", () => setTimeout(syncPanel, 90));
         api.flux.subscribe("LOAD_MESSAGES_SUCCESS", payload => {
             const cid = payload && payload.channelId ? String(payload.channelId) : "";
             if (cid && cid === getCurrentDmId()) {
-                if (ingestFromMessageStore(cid) > 0) renderCard(cid);
+                if (ingestFromMessageStore(cid) > 0) scheduleRender(cid);
             }
         });
         api.flux.subscribe("MESSAGE_CREATE", payload => {
@@ -804,7 +1051,7 @@ window.Skycord.definePlugin({
             if (!media.length) return;
             const b = getBucket(cid);
             for (const item of media) b.items.set(item.key, item);
-            if (cid === getCurrentDmId()) renderCard(cid);
+            if (cid === getCurrentDmId()) scheduleRender(cid);
         });
         api.flux.subscribe("MESSAGE_DELETE", payload => {
             const cid = payload && payload.channelId ? String(payload.channelId) : "";
@@ -815,10 +1062,11 @@ window.Skycord.definePlugin({
             for (const k of [...b.items.keys()]) {
                 if (k.startsWith(mid + "|")) { b.items.delete(k); removed = true; }
             }
-            if (removed && cid === getCurrentDmId()) renderCard(cid);
+            if (removed && cid === getCurrentDmId()) scheduleRender(cid);
         });
 
         api.on(window, "keydown", e => {
+            if (e.key === "Escape" && ctxMenu) { e.preventDefault(); e.stopPropagation(); closeCtxMenu(); return; }
             if (!lightbox) return;
             if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeLightbox(); }
             else if (e.key === "ArrowLeft") { e.preventDefault(); e.stopPropagation(); showLightboxAt(lbIdx - 1); }
@@ -831,7 +1079,10 @@ window.Skycord.definePlugin({
         this.__refresh = () => { const c = getCurrentDmId(); if (c) renderCard(c); };
         api.cleanup(() => {
             stopped = true;
+            clearTimeout(renderTimer);
             this.__refresh = null;
+            stopActiveHover();
+            closeCtxMenu();
             closeLightbox();
             if (cardEl) { cardEl.remove(); cardEl = null; }
             for (const el of document.querySelectorAll(".sc-pm-card")) el.remove();
@@ -843,8 +1094,8 @@ window.Skycord.definePlugin({
     options(api) {
         const self = this;
         return [
-            api.ui.note("Automatically loads ALL photos, videos, GIFs & spoiler media from the entire DM right inside the right-hand user profile sidebar, with a 1-click Hide/Show button."),
-            api.ui.row("Hide shared media by default", api.ui.toggle(!!api.settings.get("hidden", false), v => {
+            api.ui.note("Pokazuje wszystkie zdjęcia, filmiki, GIF-y i spoilery z DM w panelu profilu. Najechanie uruchamia podgląd video/GIF, lewy klik przenosi do wiadomości, a prawy klik pozwala skopiować lub pobrać."),
+            api.ui.row("Ukryj media domyślnie", api.ui.toggle(!!api.settings.get("hidden", false), v => {
                 api.settings.set("hidden", v);
                 if (self.__refresh) self.__refresh();
             }))
