@@ -3527,7 +3527,8 @@
         "soundboard": "M11 5L6 9H2v6h4l5 4V5z M15.54 8.46a5 5 0 0 1 0 7.07 M19.07 4.93a10 10 0 0 1 0 14.14",
         "rich-presence": "M6 12h4 M8 10v4 M15 13h.01 M18 11h.01 M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z",
         "dm-wrapped": "M18 20V10 M12 20V4 M6 20v-6",
-        "friend-hud": "M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2z M12 6v6l4 2 M2 12h2 M20 12h2"
+        "friend-hud": "M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2z M12 6v6l4 2 M2 12h2 M20 12h2",
+        "profile-media": "M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5z M8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z M21 15l-5-5L5 21"
     };
     const PLUGIN_ICONS = {
         "Privacy & Safety": "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
@@ -3660,7 +3661,8 @@
         "soundboard": "Unlimited soundboard (Alt+Shift+S) with built-in SFX, custom MP3/WAV uploads & hotkeys.",
         "rich-presence": "Broadcast custom Playing/Listening/Watching Discord activities with images & buttons (Alt+Shift+R).",
         "dm-wrapped": "Generate a Spotify-Wrapped stats poster for any DM or chat & export PNG (Alt+Shift+W).",
-        "friend-hud": "Live friend local timezones, birthday countdowns & alerts, IGNs & Last Seen in DM headers (Alt+Shift+F)."
+        "friend-hud": "Live friend local timezones, birthday countdowns & alerts, IGNs & Last Seen in DM headers (Alt+Shift+F).",
+        "profile-media": "Shows all shared photos & videos inside the DM user profile sidebar under game status, with a Hide/Show toggle."
     };
     const shortDescForPlugin = rec => {
         const id = String(rec.id || "").toLowerCase();
@@ -3676,7 +3678,7 @@
         "split-large-messages", "fake-nitro", "fix-embeds", "member-count", "voice-double-click",
         "draft-vault", "smart-bookmarks", "message-scheduler", "zen-mode", "show-usernames",
         "auto-translator", "dm-folders", "mute-ring", "spotify", "chat-polish", "clear-urls", "link-safety",
-        "quote-card", "soundboard", "rich-presence", "dm-wrapped", "friend-hud"
+        "quote-card", "soundboard", "rich-presence", "dm-wrapped", "friend-hud", "profile-media"
     ]);
     // Simple 1-line "How to use" & shortcut hints + optional 1-click launcher for interactive plugins
     const PLUGIN_HOWTO = {
@@ -3690,6 +3692,7 @@
         "rich-presence": { key: "Alt+Shift+R", tip: "Set custom Playing/Watching/Listening activity on your profile", launch: rec => rec.def.__openModal && rec.def.__openModal(), btn: "Open RPC Studio" },
         "dm-wrapped": { key: "Alt+Shift+W", tip: "Click '✦ Wrapped' in any DM header or press Alt+Shift+W", launch: rec => rec.def.__openModal && rec.def.__openModal(), btn: "Open Wrapped" },
         "friend-hud": { key: "Alt+Shift+F", tip: "Click the timezone/birthday pill in any DM header to edit", launch: rec => rec.def.__openModal && rec.def.__openModal(), btn: "Open Friends & Birthdays" },
+        "profile-media": { key: "DM Profile", tip: "Open any DM — shared photos & videos appear under their game status (click Hide/Show anytime)" },
         "chat-polish": { key: "//macro", tip: "Type // in any chat box and press Tab or Enter" },
         "split-large-messages": { key: "Automatic", tip: "Just send messages over 2000 chars (@nosplit to bypass once)" },
         "fix-embeds": { key: "Automatic", tip: "Send any X, TikTok, Instagram or Reddit link (@raw to skip)" },
