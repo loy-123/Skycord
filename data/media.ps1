@@ -514,8 +514,16 @@ function Run-Command($c) {
     }
 }
 
+$stdinReader = $null
 $stdinTask = $null
-try { if ([Console]::IsInputRedirected) { $stdinTask = [Console]::In.ReadLineAsync() } } catch { $stdinTask = $null }
+try {
+    if ([Console]::IsInputRedirected) {
+        # Note: [Console]::In is a SyncTextReader in .NET 4.x whose ReadLineAsync() blocks synchronously!
+        # Wrapping OpenStandardInput() in a plain StreamReader provides true non-blocking async reads.
+        $stdinReader = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), [System.Text.Encoding]::UTF8, $false, 1024, $true)
+        $stdinTask = $stdinReader.ReadLineAsync()
+    }
+} catch { $stdinReader = $null; $stdinTask = $null }
 
 $lastStatus = [DateTime]::MinValue
 $lastParentCheck = [DateTime]::MinValue
@@ -530,7 +538,7 @@ while ($true) {
         try { if ($stdinTask.Status -eq [System.Threading.Tasks.TaskStatus]::RanToCompletion) { $line = $stdinTask.Result } } catch { }
         if ($null -eq $line) { $stdinTask = $null; break }
         if ($line.Trim().Length -gt 0) { $rawCmds.Add($line.Trim()) }
-        try { $stdinTask = [Console]::In.ReadLineAsync() } catch { $stdinTask = $null; break }
+        try { $stdinTask = $stdinReader.ReadLineAsync() } catch { $stdinTask = $null; break }
     }
 
     # 2. Fallback file commands (atomic rename prevents sharing races)
