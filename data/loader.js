@@ -1581,11 +1581,103 @@ const safeCall = f => { try { return f(); } catch { return null; } };
 
 // deployed Skycord version: the commit the auto-updater last installed (written by watcher.js),
 // plus the configured repo it tracks, so the panel can show what you're running.
+function prettyPluginFile(name) {
+    return String(name || "")
+        .replace(/\.js$/i, "")
+        .replace(/[-_]+/g, " ")
+        .replace(/\b\w/g, c => c.toUpperCase())
+        .trim();
+}
+function classifyCommitLine(line) {
+    const raw = String(line || "").trim();
+    if (!raw) return null;
+    let tag = "IMPROVED";
+    let text = raw;
+    const conv = /^(feat|fix|refactor|perf|chore|style|docs|remove|revert)(?:\(([^)]+)\))?:\s*(.+)$/i.exec(raw);
+    if (conv) {
+        const kind = conv[1].toLowerCase();
+        const scope = conv[2] ? conv[2].trim() : "";
+        tag = kind === "feat" ? "NEW" : kind === "fix" ? "FIX" : (kind === "remove" || kind === "revert") ? "REMOVED" : "IMPROVED";
+        const body = conv[3].trim();
+        text = scope ? (scope.charAt(0).toUpperCase() + scope.slice(1) + ": " + body) : (body.charAt(0).toUpperCase() + body.slice(1));
+    } else if (/^(add|added|new|introduce|create)\b/i.test(raw)) {
+        tag = "NEW";
+    } else if (/^(fix|fixed|patch|resolve|prevent|repair)\b/i.test(raw)) {
+        tag = "FIX";
+    } else if (/^(remove|removed|delete|drop|purge)\b/i.test(raw)) {
+        tag = "REMOVED";
+    }
+    if (text.length > 140) text = text.slice(0, 137) + "…";
+    return { tag, text };
+}
+
 function readSkycordVersion() {
-    const out = { sha: null, at: null, repo: null, branch: null };
+    const out = { sha: null, at: null, repo: null, branch: null, updateNotes: null };
     const readJson = f => JSON.parse(fs.readFileSync(f, "utf8").replace(/^﻿/, ""));   // tolerate a UTF-8 BOM
-    try { const s = readJson(path.join(logsDir, "update-state.json")); out.sha = s.sha || null; out.at = s.at || null; } catch { }
+    let stateLog = null;
+    try {
+        const s = readJson(path.join(logsDir, "update-state.json"));
+        out.sha = s.sha || null;
+        out.at = s.at || null;
+        if (s.changelog && typeof s.changelog === "object") stateLog = s.changelog;
+    } catch { }
     try { const c = readJson(path.join(skycordDir, "data", "update.json")); if (c && c.owner && c.repo) { out.repo = c.owner + "/" + c.repo; out.branch = c.branch || "main"; } } catch { }
+    let bundled = null;
+    try {
+        const b = readJson(path.join(skycordDir, "data", "changelog.json"));
+        if (b && typeof b === "object" && b.id && Array.isArray(b.items) && b.items.length) bundled = b;
+    } catch { }
+
+    // Build once-per-update changelog notes for the startup loading screen
+    if (stateLog && out.sha && stateLog.id === out.sha) {
+        const items = [];
+        if (bundled && bundled.forSha && String(out.sha).startsWith(String(bundled.forSha))) {
+            for (const it of bundled.items.slice(0, 10)) {
+                if (it && it.text) items.push({ tag: String(it.tag || "NEW").toUpperCase(), text: String(it.text) });
+            }
+        } else {
+            const commits = Array.isArray(stateLog.commits) ? stateLog.commits : [];
+            for (const line of commits.slice(0, 8)) {
+                const parsed = classifyCommitLine(line);
+                if (parsed) items.push(parsed);
+            }
+            const added = Array.isArray(stateLog.addedPlugins) ? stateLog.addedPlugins : [];
+            const removed = Array.isArray(stateLog.removedPlugins) ? stateLog.removedPlugins : [];
+            const updated = Array.isArray(stateLog.updatedPlugins) ? stateLog.updatedPlugins : [];
+            if (added.length && items.length < 9) {
+                items.push({ tag: "NEW", text: "New plugin" + (added.length > 1 ? "s" : "") + ": " + added.slice(0, 5).map(prettyPluginFile).join(", ") + (added.length > 5 ? " +" + (added.length - 5) + " more" : "") });
+            }
+            if (removed.length && items.length < 10) {
+                items.push({ tag: "REMOVED", text: "Removed: " + removed.slice(0, 4).map(prettyPluginFile).join(", ") });
+            }
+            if (!items.length && updated.length) {
+                items.push({ tag: "IMPROVED", text: "Updated plugins: " + updated.slice(0, 6).map(prettyPluginFile).join(", ") + (updated.length > 6 ? " +" + (updated.length - 6) + " more" : "") });
+            }
+            if (!items.length && stateLog.coreChanged) {
+                items.push({ tag: "IMPROVED", text: "Core Skycord engine & UI updated." });
+            }
+        }
+        if (items.length) {
+            out.updateNotes = {
+                key: "sha:" + String(out.sha).slice(0, 12),
+                bundledId: bundled ? String(bundled.id) : null,
+                version: String(out.sha).slice(0, 7),
+                title: "What's New in Skycord",
+                date: stateLog.at || out.at || Date.now(),
+                items
+            };
+        }
+    }
+    if (!out.updateNotes && bundled) {
+        out.updateNotes = {
+            key: "rel:" + String(bundled.id),
+            bundledId: String(bundled.id),
+            version: bundled.version || (out.sha ? String(out.sha).slice(0, 7) : String(bundled.id)),
+            title: bundled.title || "What's New in Skycord",
+            date: bundled.date || out.at || null,
+            items: bundled.items.slice(0, 10).map(it => ({ tag: String(it.tag || "NEW").toUpperCase(), text: String(it.text || "") })).filter(it => it.text)
+        };
+    }
     return out;
 }
 
@@ -2046,6 +2138,7 @@ app.on("browser-window-created", (_event, win) => {
             const info = { discord: safeCall(() => app.getVersion()), electron: process.versions.electron, chrome: process.versions.chrome,
                 dir: skycordDir, safeMode: safe, bootFailures: readBoot().pending || 0,
                 version: ver.sha, versionAt: ver.at, repo: ver.repo, branch: ver.branch,
+                updateNotes: ver.updateNotes,
                 hardware: HW_INFO, resources: activeResources, bootResources,
                 metrics: getLiveMetrics(), resourcesNeedsRestart: resourcesNeedRestart(activeResources, bootResources) };
             await wc.executeJavaScript(

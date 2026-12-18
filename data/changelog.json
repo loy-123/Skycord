@@ -1,0 +1,36 @@
+{
+  "id": "2026-12-19",
+  "version": "2026.12.19",
+  "title": "What's New in Skycord",
+  "date": "2026-12-19",
+  "items": [
+    {
+      "tag": "NEW",
+      "text": "Update Changelog on Loading Screen — shows what's new once after every update, with a clean close button."
+    },
+    {
+      "tag": "NEW",
+      "text": "Rap Autotune Studio — 15ms Antares-style vocal autotune with Sonar auto-routing, 1-click mic switcher & VC test beep."
+    },
+    {
+      "tag": "NEW",
+      "text": "Spotify Live Lyrics — compact synced lyrics overlay with lrclib bridge and a toggle right on the Spotify card."
+    },
+    {
+      "tag": "NEW",
+      "text": "5 New Plugins — Quote Card Maker, Mic Soundboard, Rich Presence Studio, DM & Friend Wrapped, and Friend Timezones."
+    },
+    {
+      "tag": "IMPROVED",
+      "text": "Custom Profile — all collectibles unlocked (no 240 cap), Profile Frames tab, and broken collectibles cleaned up."
+    },
+    {
+      "tag": "IMPROVED",
+      "text": "Auto-Translator — see your own sent messages translated plus per-DM auto-detect reply language."
+    },
+    {
+      "tag": "FIX",
+      "text": "Core stability, simplified monochrome UI, and performance fixes across loader, themes & all plugins."
+    }
+  ]
+}

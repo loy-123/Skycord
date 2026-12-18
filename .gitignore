@@ -13,6 +13,7 @@ config.backup-*.json
 data/*.json
 !data/update.json
 !data/ranks.json
+!data/changelog.json
 
 # theme caches, downloads and user-imported themes live only on each machine
 themes/.cache/

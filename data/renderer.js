@@ -2067,6 +2067,47 @@
     @keyframes sc-intro-bar{from{transform:scaleX(0)}to{transform:scaleX(1)}}
     #sc-intro .sc-intro-hint{position:absolute;bottom:26px;font:500 10.5px var(--ig-mono,monospace);letter-spacing:.1em;text-transform:uppercase;
         color:rgba(255,255,255,.28);animation:sc-intro-sub .5s ease .65s both}
+    #sc-intro.has-notes{cursor:default;padding:24px 18px}
+    #sc-intro.has-notes .sc-intro-mark{width:64px;height:64px;margin-bottom:16px}
+    #sc-intro.has-notes .sc-intro-emblem{width:60px;height:60px;border-radius:17px}
+    #sc-intro.has-notes .sc-intro-emblem svg{width:34px;height:34px}
+    #sc-intro.has-notes .sc-intro-title{font-size:24px}
+    #sc-intro.has-notes .sc-intro-sub{margin:8px 0 18px;color:#a1a1aa}
+    #sc-intro .sc-intro-card{position:relative;z-index:2;width:min(560px,calc(100vw - 36px));max-height:min(440px,calc(100vh - 220px));
+        display:flex;flex-direction:column;border-radius:16px;overflow:hidden;
+        background:#0d0d11;border:1px solid rgba(255,255,255,.15);box-shadow:0 28px 80px rgba(0,0,0,.85);
+        text-align:left;user-select:text;animation:sc-intro-card-in .48s cubic-bezier(.16,1,.3,1) .3s both}
+    @keyframes sc-intro-card-in{0%{opacity:0;transform:translate3d(0,18px,0) scale(.97)}100%{opacity:1;transform:none}}
+    #sc-intro .sc-intro-chead{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;
+        border-bottom:1px solid rgba(255,255,255,.085);background:rgba(255,255,255,.02)}
+    #sc-intro .sc-intro-chead-l{display:flex;align-items:center;gap:9px;min-width:0}
+    #sc-intro .sc-intro-chead b{font:800 14.5px var(--ig-font,system-ui,sans-serif);color:#ffffff;letter-spacing:-.01em}
+    #sc-intro .sc-intro-ver{padding:2px 8px;border-radius:999px;font:700 10px var(--ig-mono,monospace);letter-spacing:.05em;text-transform:uppercase;
+        background:#ffffff;color:#09090b;flex:none}
+    #sc-intro .sc-intro-x{all:unset;box-sizing:border-box;width:28px;height:28px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;
+        cursor:pointer;color:#a1a1aa;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);flex:none;
+        transition:background-color .15s,color .15s,border-color .15s}
+    #sc-intro .sc-intro-x:hover{background:rgba(255,255,255,.14);color:#ffffff;border-color:rgba(255,255,255,.24)}
+    #sc-intro .sc-intro-x svg{width:14px;height:14px;fill:currentColor}
+    #sc-intro .sc-intro-list{flex:1;overflow-y:auto;padding:12px 16px;display:flex;flex-direction:column;gap:9px;
+        scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.18) transparent}
+    #sc-intro .sc-intro-item{display:flex;align-items:flex-start;gap:10px;padding:9px 11px;border-radius:10px;
+        background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.065)}
+    #sc-intro .sc-intro-tag{flex:none;min-width:62px;text-align:center;padding:2px 7px;margin-top:1px;border-radius:6px;
+        font:700 9.5px/1.4 var(--ig-mono,monospace);letter-spacing:.05em;text-transform:uppercase;
+        background:rgba(255,255,255,.12);color:#e4e4e7}
+    #sc-intro .sc-intro-tag.new{background:#ffffff;color:#09090b}
+    #sc-intro .sc-intro-tag.fix{background:rgba(255,255,255,.06);color:#a1a1aa;border:1px solid rgba(255,255,255,.12)}
+    #sc-intro .sc-intro-tag.removed{background:rgba(242,95,102,.18);color:#fda4af;border:1px solid rgba(242,95,102,.32)}
+    #sc-intro .sc-intro-txt{flex:1;min-width:0;font:500 12.5px/1.45 var(--ig-font,system-ui,sans-serif);color:#e4e4e7}
+    #sc-intro .sc-intro-cfoot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 16px;
+        border-top:1px solid rgba(255,255,255,.085);background:rgba(255,255,255,.018)}
+    #sc-intro .sc-intro-cfoot small{font:500 11px var(--ig-mono,monospace);color:#71717a}
+    #sc-intro .sc-intro-go{all:unset;box-sizing:border-box;height:33px;padding:0 18px;border-radius:9px;cursor:pointer;
+        background:#ffffff;color:#09090b;font:700 12.5px var(--ig-font,system-ui,sans-serif);display:inline-flex;align-items:center;gap:7px;
+        transition:background-color .15s,transform .14s}
+    #sc-intro .sc-intro-go:hover{background:#e4e4e7;transform:translate3d(0,-1px,0)}
+    #sc-intro .sc-intro-go:active{transform:scale(.97)}
     #skycord-panel .st-list{display:flex;flex-direction:column;gap:4px;margin-top:8px}
     #skycord-panel .st-plug{display:flex;align-items:center;gap:8px;font-size:12px;min-width:0}
     #skycord-panel .st-plug span{flex:none;color:var(--ig-title);font-weight:600}
@@ -5160,7 +5201,8 @@
                 toggle(xmasOn, v => { applyXmasMode(v); refreshPanel(); })),
             h("div", { class: "st-actions", style: "padding-top:10px;border-top:1px solid rgba(255,255,255,.07)" },
                 tool("Quick Setup Wizard", ICO.sparkles, () => openOnboarding(true), true),
-                tool("Replay Intro", ICO.sparkles, () => playSkycordIntro(true), true),
+                tool("What's New", ICO.sparkles, () => playSkycordIntro(true, true), true),
+                tool("Replay Intro", ICO.sparkles, () => playSkycordIntro(true, false), true),
                 tool("Export Settings", ICO.copy, () => { flushSave(); setTimeout(() => log("cmd:settings:export"), 50); }, true),
                 tool("Import Settings", ICO.folder, () => log("cmd:settings:import"), true),
                 SAFE_MODE
@@ -5513,7 +5555,8 @@
             { group: "Quick Actions", id: "act:lite", title: isLiteMode() ? "Switch Skycord UI to Standard Mode" : "Switch Skycord UI to Lite Mode (Low-Spec)", sub: "Toggle zero-lag UI mode live", icon: ICON_PERF, filled: true, run: () => { applyLiteMode(isLiteMode() ? "off" : "on"); toast("Skycord UI: " + (isLiteMode() ? "Lite Mode" : "Standard Mode"), "#4ade80", 2200); } },
             { group: "Quick Actions", id: "act:trim", title: "Clear Discord Cache", sub: "Free cached media & check live RAM usage", icon: ICO.refresh, filled: true, run: () => log("cmd:resources:trim") },
             { group: "Quick Actions", id: "act:xmas", title: isXmasOn() ? "Turn Off Christmas Effects" : "Turn On Christmas Effects", sub: "Toggle festive snow & lights", icon: ICO.sparkles, filled: true, run: () => { applyXmasMode(!isXmasOn()); toast("Christmas mode " + (isXmasOn() ? "ON" : "OFF"), "#ffffff", 2000); } },
-            { group: "Quick Actions", id: "act:intro", title: "Replay Skycord Startup Intro", sub: "Play the full-screen Skycord boot animation", icon: ICON_CLOUD, filled: true, run: () => playSkycordIntro(true) },
+            { group: "Quick Actions", id: "act:whatsnew", title: "Show What's New (Latest Update)", sub: "View the latest Skycord update changelog on the loading screen", icon: ICO.sparkles, filled: true, run: () => playSkycordIntro(true, true) },
+            { group: "Quick Actions", id: "act:intro", title: "Replay Skycord Startup Intro", sub: "Play the full-screen Skycord boot animation", icon: ICON_CLOUD, filled: true, run: () => playSkycordIntro(true, false) },
             { group: "Quick Actions", id: "act:wizard", title: "Run Skycord Quick Setup Wizard", sub: "Pick hardware profile & starter mod bundle", icon: ICON_CLOUD, filled: true, run: () => openOnboarding(true) },
             { group: "Quick Actions", id: "act:rescan", title: "Rescan Plugins Folder", sub: "Reload new or edited plugin files", icon: ICO.refresh, filled: true, run: () => { log("cmd:rescan"); toast("Rescanning plugins…", "#ffffff", 1800); } },
             { group: "Quick Actions", id: "act:reload", title: "Reload Discord UI (Ctrl+R)", sub: "Soft reload renderer without full restart", icon: ICO.refresh, filled: true, run: () => location.reload() },
@@ -5676,45 +5719,135 @@
         arm(durMs);
     }
 
-    // ---------- Crisp Full-Screen Skycord Startup Intro ----------
+    // ---------- Crisp Full-Screen Skycord Startup Intro (+ Once-Per-Update Changelog) ----------
     let introPlayed = false;
-    function playSkycordIntro(force) {
+    let introActive = false;
+    const afterIntroQueue = [];
+    function runAfterIntro(fn, delayMs) {
+        if (introActive) {
+            afterIntroQueue.push(() => setTimeout(fn, delayMs || 0));
+        } else {
+            setTimeout(fn, delayMs || 0);
+        }
+    }
+    function getUpdateNotes() {
+        const n = INFO && INFO.updateNotes;
+        return (n && n.key && Array.isArray(n.items) && n.items.length) ? n : null;
+    }
+    function isUpdateUnseen(notes) {
+        if (!notes) return false;
+        let lsKey = "", lsBundled = "";
+        try {
+            lsKey = localStorage.getItem("skycord_seen_update") || "";
+            lsBundled = localStorage.getItem("skycord_seen_bundled") || "";
+        } catch { }
+        const cfgKey = String(config.flags.seenUpdateKey || "");
+        const cfgBundled = String(config.flags.seenBundledId || "");
+        if (cfgKey === notes.key || lsKey === notes.key) return false;
+        if (notes.key.startsWith("rel:") && notes.bundledId && (cfgBundled === notes.bundledId || lsBundled === notes.bundledId)) return false;
+        return true;
+    }
+    function markUpdateSeen(notes) {
+        if (!notes) return;
+        config.flags.seenUpdateKey = notes.key;
+        if (notes.bundledId) config.flags.seenBundledId = notes.bundledId;
+        try {
+            localStorage.setItem("skycord_seen_update", notes.key);
+            if (notes.bundledId) localStorage.setItem("skycord_seen_bundled", notes.bundledId);
+        } catch { }
+        save();
+        flushSave();
+    }
+
+    function playSkycordIntro(force, forceShowNotes) {
         if (!force && (introPlayed || SAFE_MODE || (typeof isOverlayRuntime === "function" && isOverlayRuntime()))) return;
         if (!document.body && !document.documentElement) return;
         introPlayed = true;
         ensureStyle();
         for (const old of document.querySelectorAll("#sc-intro")) old.remove();
 
-        const splash = h("div", { id: "sc-intro", role: "presentation" },
-            h("div", { class: "sc-intro-glow" }),
-            h("div", { class: "sc-intro-mark" },
-                h("div", { class: "sc-intro-ring" }),
-                h("div", { class: "sc-intro-ring2" }),
-                h("div", { class: "sc-intro-emblem" }, svgIcon(ICON_CLOUD))),
-            h("h1", { class: "sc-intro-title" }, "SKYCORD"),
-            h("div", { class: "sc-intro-sub" }, "CLEAN · FAST · SIMPLE"),
-            h("div", { class: "sc-intro-track" }, h("div", { class: "sc-intro-fill" })),
-            h("div", { class: "sc-intro-hint" }, "Click or Esc to skip"));
+        const notes = getUpdateNotes();
+        const showNotes = !!(notes && (forceShowNotes === true || (!force && isUpdateUnseen(notes))));
 
         let done = false, t1 = 0, t2 = 0;
+        let splash = null;
         const finish = () => {
             if (done) return;
             done = true;
             clearTimeout(t1);
             document.removeEventListener("keydown", onKey, true);
-            splash.classList.add("out");
-            t2 = setTimeout(() => { splash.remove(); }, 380);
+            if (showNotes && notes) markUpdateSeen(notes);
+            if (splash) splash.classList.add("out");
+            t2 = setTimeout(() => {
+                if (splash) splash.remove();
+                introActive = false;
+                while (afterIntroQueue.length) {
+                    const cb = afterIntroQueue.shift();
+                    try { cb(); } catch { }
+                }
+            }, 380);
         };
         const onKey = e => {
-            if (e.key === "Escape" || e.key === " " || e.key === "Enter") {
+            if (e.key === "Escape" || e.key === "Enter" || (!showNotes && e.key === " ")) {
                 e.preventDefault(); e.stopPropagation();
                 finish();
             }
         };
-        splash.addEventListener("click", finish);
+
+        if (showNotes) {
+            const xBtn = h("button", { type: "button", class: "sc-intro-x", title: "Close (Esc)", "aria-label": "Close" }, svgIcon(ICO.close));
+            xBtn.addEventListener("click", e => { e.stopPropagation(); finish(); });
+            const goBtn = h("button", { type: "button", class: "sc-intro-go" }, "Continue");
+            goBtn.addEventListener("click", e => { e.stopPropagation(); finish(); });
+
+            const verBadge = notes.version ? h("span", { class: "sc-intro-ver" }, "v" + String(notes.version).replace(/^v/i, "")) : null;
+            const listEl = h("div", { class: "sc-intro-list" }, ...notes.items.map(it => {
+                const rawTag = String(it.tag || "NEW").toUpperCase();
+                const cls = rawTag === "NEW" ? " new" : rawTag === "FIX" ? " fix" : rawTag === "REMOVED" ? " removed" : "";
+                return h("div", { class: "sc-intro-item" },
+                    h("span", { class: "sc-intro-tag" + cls }, rawTag),
+                    h("div", { class: "sc-intro-txt" }, String(it.text || "")));
+            }));
+            const card = h("div", { class: "sc-intro-card", role: "dialog", "aria-modal": "true", "aria-label": notes.title || "What's New in Skycord" },
+                h("div", { class: "sc-intro-chead" },
+                    h("div", { class: "sc-intro-chead-l" },
+                        h("b", null, notes.title || "What's New in Skycord"),
+                        verBadge),
+                    xBtn),
+                listEl,
+                h("div", { class: "sc-intro-cfoot" },
+                    h("small", null, "Shown once per update · Esc to close"),
+                    goBtn));
+            card.addEventListener("click", e => e.stopPropagation());
+
+            splash = h("div", { id: "sc-intro", class: "has-notes", role: "presentation" },
+                h("div", { class: "sc-intro-glow" }),
+                h("div", { class: "sc-intro-mark" },
+                    h("div", { class: "sc-intro-ring" }),
+                    h("div", { class: "sc-intro-ring2" }),
+                    h("div", { class: "sc-intro-emblem" }, svgIcon(ICON_CLOUD))),
+                h("h1", { class: "sc-intro-title" }, "SKYCORD"),
+                h("div", { class: "sc-intro-sub" }, "NEW UPDATE INSTALLED"),
+                card);
+            splash.addEventListener("click", e => { if (e.target === splash) finish(); });
+        } else {
+            splash = h("div", { id: "sc-intro", role: "presentation" },
+                h("div", { class: "sc-intro-glow" }),
+                h("div", { class: "sc-intro-mark" },
+                    h("div", { class: "sc-intro-ring" }),
+                    h("div", { class: "sc-intro-ring2" }),
+                    h("div", { class: "sc-intro-emblem" }, svgIcon(ICON_CLOUD))),
+                h("h1", { class: "sc-intro-title" }, "SKYCORD"),
+                h("div", { class: "sc-intro-sub" }, "CLEAN · FAST · SIMPLE"),
+                h("div", { class: "sc-intro-track" }, h("div", { class: "sc-intro-fill" })),
+                h("div", { class: "sc-intro-hint" }, "Click or Esc to skip"));
+            splash.addEventListener("click", finish);
+            t1 = setTimeout(finish, 1450);
+        }
+
+        introActive = true;
         document.addEventListener("keydown", onKey, true);
         (document.body || document.documentElement).append(splash);
-        t1 = setTimeout(finish, 1450);
     }
 
     // ---------- Simple 1-Step First-Launch Setup ----------
@@ -6416,7 +6549,8 @@
         openPerformance: () => openPanel(0, "performance"),
         openCommandPalette: () => openCommandPalette(),
         openOnboarding: () => openOnboarding(true),
-        playIntro: () => playSkycordIntro(true),
+        playIntro: () => playSkycordIntro(true, false),
+        showWhatsNew: () => playSkycordIntro(true, true),
         openLogs: (view = "logs") => openPanel(0, view),
         openThemes: () => openPanel(0, "themes"),
         isCancelled: id => cancelledNonces.has(String(id)),
@@ -6445,8 +6579,8 @@
                 if (SAFE_MODE) toast(SAFE_MODE === "crash" ? "Skycord safe mode: Discord didn't start properly 3 times, so plugins and themes are off. Click the Cloud icon > System"
                     : "Skycord safe mode: plugins and themes are off. Click the Cloud icon > System", "#e8c478", 9000);
                 else {
-                    if (!config.flags.onboarded) setTimeout(() => openOnboarding(false), introPlayed ? 1750 : 400);
-                    else setTimeout(() => showLaunchIsland(listedPlugins().length), introPlayed ? 1650 : 200);
+                    if (!config.flags.onboarded) runAfterIntro(() => openOnboarding(false), 260);
+                    else runAfterIntro(() => showLaunchIsland(listedPlugins().length), 200);
                     // the start counts as good once the plugins ran for 20 s without freezing Discord
                     setTimeout(() => log("cmd:boot-ok"), 20000);
                 }

@@ -271,15 +271,19 @@ async function syncFromRepo(force) {
     const tmpDir = path.join(os.tmpdir(), "skycord-update-" + process.pid);
     try {
         const branch = cfg.branch || "main";
-        let latest;
+        let latest, latestMsg = "";
         try {
             const resp = await ghFetch(`https://api.github.com/repos/${cfg.owner}/${cfg.repo}/commits/${encodeURIComponent(branch)}?per_page=1`, cfg.token, false, force ? null : lastCommitEtag);
             if (resp && resp.notModified) return;
             if (resp && resp.etag) lastCommitEtag = resp.etag;
-            latest = resp && resp.data ? resp.data.sha : (resp && resp.sha);
+            const commitObj = resp && resp.data ? resp.data : resp;
+            latest = commitObj && commitObj.sha;
+            latestMsg = String((commitObj && commitObj.commit && commitObj.commit.message) || "").split(/\r?\n/)[0].trim();
         } catch { return; } // offline / rate-limited / repo not found -> stay quiet, retry next tick
         if (!latest) return;
-        if (!force && readUpdateState().sha === latest) return; // already up to date
+        const prevState = readUpdateState();
+        const prevSha = prevState.sha || null;
+        if (!force && prevSha === latest) return; // already up to date
 
         log("[Update] new version " + latest.slice(0, 7) + " on " + cfg.owner + "/" + cfg.repo + " - downloading");
         const buf = await ghFetch(`https://codeload.github.com/${cfg.owner}/${cfg.repo}/zip/${latest}`, cfg.token, true);
@@ -292,11 +296,17 @@ async function syncFromRepo(force) {
 
         // refresh only repo-managed parts; config.json, logs, data\update.json, data\folders.json and user themes stay put
         const srcPluginsDir = path.join(top, "plugins");
-        const prevState = readUpdateState();
         const nextRepoPlugins = fs.existsSync(srcPluginsDir)
             ? fs.readdirSync(srcPluginsDir).filter(f => /\.js$/i.test(f))
             : [];
-        if (Array.isArray(prevState.managedPlugins) && nextRepoPlugins.length) {
+        const prevManagedSet = Array.isArray(prevState.managedPlugins)
+            ? new Set(prevState.managedPlugins.map(f => String(f).toLowerCase()))
+            : null;
+        const addedPlugins = prevManagedSet
+            ? nextRepoPlugins.filter(f => !prevManagedSet.has(f.toLowerCase()))
+            : [];
+        const removedPlugins = [];
+        if (prevManagedSet && nextRepoPlugins.length) {
             const nextSet = new Set(nextRepoPlugins.map(f => f.toLowerCase()));
             for (const oldName of prevState.managedPlugins) {
                 if (!nextSet.has(String(oldName).toLowerCase())) {
@@ -304,21 +314,57 @@ async function syncFromRepo(force) {
                         const victim = path.join(pluginsDir, oldName);
                         if (fs.existsSync(victim)) {
                             fs.rmSync(victim, { force: true });
+                            removedPlugins.push(oldName);
                             log("[Update] removed retired plugin: " + oldName);
                         }
                     } catch { }
                 }
             }
         }
-        copyDirInto(srcPluginsDir, pluginsDir);
+        const pluginChanges = copyDirInto(srcPluginsDir, pluginsDir);
+        const addedLower = new Set(addedPlugins.map(f => f.toLowerCase()));
+        const updatedPlugins = pluginChanges
+            .map(p => path.basename(p))
+            .filter(n => /\.js$/i.test(n) && !addedLower.has(n.toLowerCase()));
         copyDirInto(path.join(top, "assets"), path.join(skycordDir, "assets"));
-        copyDirInto(path.join(top, "themes"), path.join(skycordDir, "themes"), [".css"]);
+        const themeChanges = copyDirInto(path.join(top, "themes"), path.join(skycordDir, "themes"), [".css"]);
         const skipData = new Set(["folders.json", "blxvol.dll", "blxvol.v2.dll"]);
         if (fs.existsSync(updateConfigFile)) skipData.add("update.json");
         const codeChanges = copyDirInto(path.join(top, "data"), dataDir, null, skipData);
         const codeChanged = codeChanges.some(p => /[\\/](loader|renderer|media|install)\.(js|ps1)$/i.test(p));
         const watcherChanged = codeChanges.some(p => /[\\/]watcher\.js$/i.test(p));
-        writeUpdateState({ sha: latest, at: Date.now(), managedPlugins: nextRepoPlugins });
+
+        // Capture commit summary for the once-per-update loading screen changelog
+        let changelog = prevState.changelog || null;
+        const isUpgrade = !!(prevSha && prevSha !== latest);
+        if (isUpgrade) {
+            let commits = [];
+            try {
+                const cmp = await ghFetch(`https://api.github.com/repos/${cfg.owner}/${cfg.repo}/compare/${prevSha}...${latest}`, cfg.token, false);
+                if (cmp && Array.isArray(cmp.commits)) {
+                    commits = cmp.commits
+                        .map(c => String((c && c.commit && c.commit.message) || "").split(/\r?\n/)[0].trim())
+                        .filter(m => m && !/^merge\s+(branch|pull request)\b/i.test(m))
+                        .reverse()
+                        .slice(0, 12);
+                }
+            } catch { }
+            if (!commits.length && latestMsg && !/^merge\s+(branch|pull request)\b/i.test(latestMsg)) {
+                commits = [latestMsg];
+            }
+            changelog = {
+                id: latest,
+                version: latest.slice(0, 7),
+                at: Date.now(),
+                commits,
+                addedPlugins: addedPlugins.slice(0, 12),
+                updatedPlugins: updatedPlugins.slice(0, 12),
+                removedPlugins: removedPlugins.slice(0, 8),
+                themesChanged: themeChanges.length > 0,
+                coreChanged: codeChanged
+            };
+        }
+        writeUpdateState({ sha: latest, prevSha: prevSha || null, at: Date.now(), managedPlugins: nextRepoPlugins, changelog });
         log("[Update] updated to " + latest.slice(0, 7) + (codeChanged ? " (core changed)" : " (plugins/assets live)"));
 
         if (codeChanged) {
