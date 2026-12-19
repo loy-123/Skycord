@@ -1079,8 +1079,64 @@ window.Skycord.definePlugin({
 
         // Leaderboard cache (starts at 400 ELO just like Chess.com)
         let myElo = Number(api.settings.get("cachedElo", 400)) || 400;
+        let nextEloResetAt = Number(api.settings.get("nextResetAt", 0)) || 0;
+        let confirmResetUntil = 0;
         let lbData = null; // { leaderboard, total, me }
         let openGames = [];
+
+        const fmtCooldown = remMs => {
+            const d = Math.floor(remMs / 86400000);
+            const hr = Math.max(1, Math.ceil((remMs % 86400000) / 3600000));
+            return d > 0 ? `${d}d ${hr}h` : `${hr}h`;
+        };
+
+        async function triggerWeeklyEloReset() {
+            const now = Date.now();
+            if (nextEloResetAt > now) {
+                api.toast(`ELO reset available in ${fmtCooldown(nextEloResetAt - now)}`, "#e8c478", 2400);
+                return;
+            }
+            if (confirmResetUntil < now) {
+                confirmResetUntil = now + 4500;
+                renderSidebarBody();
+                api.toast("Click Reset ELO again within 4s to confirm (1x / week)", "#e8c478", 2400);
+                return;
+            }
+            confirmResetUntil = 0;
+            const me = getMe();
+            const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+            if (me.userId) {
+                const r = await chessApi("POST", "/chess/reset-elo", {
+                    userId: me.userId, username: me.username, globalName: me.globalName, avatar: me.avatar
+                });
+                if (r.ok && r.data) {
+                    myElo = Number(r.data.elo) || 400;
+                    nextEloResetAt = Number(r.data.nextResetAt) || (now + WEEK_MS);
+                    api.settings.set("cachedElo", myElo);
+                    api.settings.set("nextResetAt", nextEloResetAt);
+                    api.toast("ELO reset to 400! (Next reset in 7 days)", "#81b64c", 2600);
+                    refreshLeaderboard();
+                    renderAll();
+                    return;
+                }
+                if (r.data && r.data.nextResetAt) {
+                    nextEloResetAt = Number(r.data.nextResetAt);
+                    api.settings.set("nextResetAt", nextEloResetAt);
+                    renderSidebarBody();
+                }
+                if (r.error && !r.timeout) {
+                    api.toast(r.error, "#f25f66", 2800);
+                    return;
+                }
+            }
+            // Local fallback if worker hasn't been redeployed yet
+            myElo = 400;
+            nextEloResetAt = now + WEEK_MS;
+            api.settings.set("cachedElo", 400);
+            api.settings.set("nextResetAt", nextEloResetAt);
+            api.toast("ELO reset locally to 400 (deploy updated ranks-worker.js for server reset)", "#81b64c", 2800);
+            renderAll();
+        }
 
         // Dragging state
         let dragFrom = -1;
@@ -1327,6 +1383,10 @@ window.Skycord.definePlugin({
                 if (r.data.me && typeof r.data.me.elo === "number") {
                     myElo = r.data.me.elo;
                     api.settings.set("cachedElo", myElo);
+                }
+                if (r.data.me && typeof r.data.me.nextResetAt === "number") {
+                    nextEloResetAt = r.data.me.nextResetAt;
+                    api.settings.set("nextResetAt", nextEloResetAt);
                 }
                 renderAll();
             }
@@ -1746,7 +1806,21 @@ window.Skycord.definePlugin({
                 // Worldwide Leaderboard tab
                 const refBtn = h("button", { type: "button", class: "sc-ch-btn", style: "width:100%" }, "\u21BB Refresh Worldwide Leaderboard");
                 refBtn.addEventListener("click", refreshLeaderboard);
-                body.append(refBtn);
+
+                const nowTs = Date.now();
+                const onCd = nextEloResetAt > nowTs;
+                const confirming = !onCd && confirmResetUntil > nowTs;
+                const resetBtn = h("button", {
+                    type: "button",
+                    class: "sc-ch-btn" + (confirming ? " danger" : ""),
+                    style: "width:100%" + (onCd ? ";opacity:.5;cursor:not-allowed" : ""),
+                    title: onCd ? `Available in ${fmtCooldown(nextEloResetAt - nowTs)}` : "Reset your ELO & W-L-D back to 400 (usable once every 7 days)"
+                }, onCd
+                    ? `\u21BA Reset ELO (${fmtCooldown(nextEloResetAt - nowTs)} left)`
+                    : (confirming ? "\u26A0 Click again to confirm ELO reset \u2192 400" : "\u21BA Reset ELO to 400 (1x / week)"));
+                resetBtn.addEventListener("click", triggerWeeklyEloReset);
+
+                body.append(refBtn, resetBtn);
 
                 if (!lbData) {
                     body.append(h("div", { style: "text-align:center;color:rgba(255,255,255,.5);padding:24px 8px;font-size:12px" }, "Loading Worldwide ELO Leaderboard\u2026"));

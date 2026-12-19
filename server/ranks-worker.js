@@ -396,10 +396,16 @@ export default {
                     streak: p.streak || 0
                 }));
                 let me = null;
+                const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
                 if (/^\d{15,22}$/.test(meId)) {
                     const idx = sorted.findIndex(p => p.userId === meId);
-                    if (idx >= 0) me = Object.assign({ rank: idx + 1 }, sorted[idx]);
-                    else me = { rank: null, userId: meId, elo: START_ELO, bestElo: START_ELO, wins: 0, losses: 0, draws: 0, streak: 0 };
+                    if (idx >= 0) {
+                        const rec = sorted[idx];
+                        const nextResetAt = rec.lastResetAt ? (rec.lastResetAt + WEEK_MS) : 0;
+                        me = Object.assign({ rank: idx + 1, nextResetAt }, rec);
+                    } else {
+                        me = { rank: null, userId: meId, elo: START_ELO, bestElo: START_ELO, wins: 0, losses: 0, draws: 0, streak: 0, nextResetAt: 0 };
+                    }
                 }
                 return json({ ok: true, leaderboard: top, total: sorted.length, me });
             }
@@ -624,6 +630,35 @@ export default {
                 applyResult(p, delta, outcome);
                 await saveLb(lb);
                 return json({ ok: true, elo: p.elo, delta, player: p });
+            }
+
+            if (req.method === "POST" && url.pathname === "/chess/reset-elo") {
+                if (!checkRate(clientIp, "chess_w", 10, 60000)) return json({ error: "rate limited" }, 429);
+                let b; try { b = await readJsonBody(req, 4096); } catch { return json({ error: "bad json" }, 400); }
+                const uid = String(b.userId || "").trim();
+                if (!/^\d{15,22}$/.test(uid)) return json({ error: "invalid userId" }, 400);
+                const auth = await verifyOrClaimUser(env, uid, b.authToken);
+                if (!auth.ok) return json({ error: auth.error }, auth.status);
+                const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+                const now = Date.now();
+                const lb = await loadLb();
+                const p = ensurePlayer(lb, b, cfCC);
+                if (p.lastResetAt && (now - p.lastResetAt) < WEEK_MS) {
+                    const remMs = WEEK_MS - (now - p.lastResetAt);
+                    const days = Math.floor(remMs / 86400000);
+                    const hrs = Math.ceil((remMs % 86400000) / 3600000);
+                    return json({ ok: false, error: `Reset available in ${days}d ${hrs}h`, nextResetAt: p.lastResetAt + WEEK_MS }, 429);
+                }
+                p.elo = START_ELO;
+                p.bestElo = START_ELO;
+                p.wins = 0;
+                p.losses = 0;
+                p.draws = 0;
+                p.streak = 0;
+                p.lastResetAt = now;
+                p.updated = now;
+                await saveLb(lb);
+                return json({ ok: true, elo: START_ELO, nextResetAt: now + WEEK_MS, player: p });
             }
 
             return json({ error: "unknown chess route" }, 404);
