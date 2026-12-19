@@ -730,6 +730,7 @@ window.Skycord.definePlugin({
 
         // ---------- Cloudflare Worker Chess Bridge (via authenticated api.command) ----------
         let reqSeq = 0;
+        let bridgeState = "unknown"; // unknown | ready | needs_restart
         const pendingReqs = new Map();
         const sendCmd = c => {
             if (typeof api.command === "function") api.command(c);
@@ -738,6 +739,7 @@ window.Skycord.definePlugin({
         api.on(window, "skycord-chess-res", e => {
             const d = e.detail || {};
             if (!d.reqId) return;
+            bridgeState = "ready";
             const cb = pendingReqs.get(d.reqId);
             if (!cb) return;
             pendingReqs.delete(d.reqId);
@@ -746,15 +748,23 @@ window.Skycord.definePlugin({
 
         function chessApi(method, path, body) {
             return new Promise(resolve => {
+                if (bridgeState === "needs_restart") {
+                    resolve({ ok: false, needsRestart: true, error: "Quit Discord from the system tray and reopen it once to connect to the live Chess server" });
+                    return;
+                }
                 const reqId = "ch_" + (++reqSeq) + "_" + Date.now().toString(36);
                 let done = false;
                 const finish = res => {
                     if (done) return;
                     done = true;
                     pendingReqs.delete(reqId);
-                    resolve(res || { ok: false, error: "Server timeout (restart Discord once if needed)" });
+                    resolve(res || { ok: false, error: "Server timeout" });
                 };
-                const timer = setTimeout(() => finish({ ok: false, timeout: true, error: "No response from loader.js — restart Discord once & deploy updated ranks-worker.js" }), 6500);
+                const waitMs = bridgeState === "ready" ? 4500 : 900;
+                const timer = setTimeout(() => {
+                    if (bridgeState === "unknown") bridgeState = "needs_restart";
+                    finish({ ok: false, timeout: true, needsRestart: bridgeState === "needs_restart", error: "Restart Discord once (quit from tray) to activate live Chess server" });
+                }, waitMs);
                 pendingReqs.set(reqId, res => { clearTimeout(timer); finish(res); });
                 sendCmd("bc:chess:" + JSON.stringify({ reqId, method, path, body }));
             });
@@ -1230,52 +1240,66 @@ window.Skycord.definePlugin({
             return d > 0 ? `${d}d ${hr}h` : `${hr}h`;
         };
 
-        async function triggerWeeklyEloReset() {
+        let resettingElo = false;
+        let registeredOnLb = false;
+
+        async function triggerWeeklyEloReset(confirmed) {
             const now = Date.now();
+            if (resettingElo) return;
             if (nextEloResetAt > now) {
-                api.toast(`ELO reset available in ${fmtCooldown(nextEloResetAt - now)}`, "#e8c478", 2400);
+                api.toast(`ELO reset available in ${fmtCooldown(nextEloResetAt - now)}`, "#e8c478", 2200);
                 return;
             }
-            if (confirmResetUntil < now) {
-                confirmResetUntil = now + 4500;
+            if (!confirmed) {
+                confirmResetUntil = now + 8000;
                 renderSidebarBody();
-                api.toast("Click Reset ELO again within 4s to confirm (1x / week)", "#e8c478", 2400);
                 return;
             }
             confirmResetUntil = 0;
+            resettingElo = true;
             const me = getMe();
             const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-            if (me.userId) {
-                const r = await chessApi("POST", "/chess/reset-elo", {
-                    userId: me.userId, username: me.username, globalName: me.globalName, avatar: me.avatar
-                });
-                if (r.ok && r.data) {
-                    myElo = Number(r.data.elo) || 400;
-                    nextEloResetAt = Number(r.data.nextResetAt) || (now + WEEK_MS);
-                    api.settings.set("cachedElo", myElo);
-                    api.settings.set("nextResetAt", nextEloResetAt);
-                    api.toast("ELO reset to 400! (Next reset in 7 days)", "#81b64c", 2600);
-                    refreshLeaderboard();
-                    renderAll();
-                    return;
+            try {
+                if (me.userId && bridgeState !== "needs_restart") {
+                    const r = await chessApi("POST", "/chess/reset-elo", {
+                        userId: me.userId, username: me.username, globalName: me.globalName, avatar: me.avatar
+                    });
+                    if (r.ok && r.data) {
+                        myElo = Number(r.data.elo) || 400;
+                        nextEloResetAt = Number(r.data.nextResetAt) || (now + WEEK_MS);
+                        api.settings.set("cachedElo", myElo);
+                        api.settings.set("nextResetAt", nextEloResetAt);
+                        api.toast("ELO reset to 400! (Next reset in 7 days)", "#81b64c", 2200);
+                        resettingElo = false;
+                        renderAll();
+                        refreshLeaderboard();
+                        return;
+                    }
+                    if (r.data && r.data.nextResetAt) {
+                        nextEloResetAt = Number(r.data.nextResetAt);
+                        api.settings.set("nextResetAt", nextEloResetAt);
+                        resettingElo = false;
+                        renderSidebarBody();
+                        api.toast(r.error || "Weekly reset already used", "#e8c478", 2400);
+                        return;
+                    }
+                    if (r.error && !r.timeout && !r.needsRestart) {
+                        resettingElo = false;
+                        api.toast(r.error, "#f25f66", 2600);
+                        renderSidebarBody();
+                        return;
+                    }
                 }
-                if (r.data && r.data.nextResetAt) {
-                    nextEloResetAt = Number(r.data.nextResetAt);
-                    api.settings.set("nextResetAt", nextEloResetAt);
-                    renderSidebarBody();
-                }
-                if (r.error && !r.timeout) {
-                    api.toast(r.error, "#f25f66", 2800);
-                    return;
-                }
+                // Instant local reset when offline / waiting for Discord restart
+                myElo = 400;
+                nextEloResetAt = now + WEEK_MS;
+                api.settings.set("cachedElo", 400);
+                api.settings.set("nextResetAt", nextEloResetAt);
+                api.toast("ELO reset to 400!", "#81b64c", 2000);
+            } finally {
+                resettingElo = false;
+                renderAll();
             }
-            // Local fallback if worker hasn't been redeployed yet
-            myElo = 400;
-            nextEloResetAt = now + WEEK_MS;
-            api.settings.set("cachedElo", 400);
-            api.settings.set("nextResetAt", nextEloResetAt);
-            api.toast("ELO reset locally to 400 (deploy updated ranks-worker.js for server reset)", "#81b64c", 2800);
-            renderAll();
         }
 
         // Dragging state
@@ -1492,8 +1516,16 @@ window.Skycord.definePlugin({
             api.toast("Joined match " + code + "!", "#81b64c", 2000);
         }
 
+        let lbError = "";
         async function refreshLeaderboard() {
+            lbError = "";
             const me = getMe();
+            if (me.userId && !registeredOnLb) {
+                const reg = await chessApi("POST", "/chess/register", {
+                    userId: me.userId, username: me.username, globalName: me.globalName, avatar: me.avatar
+                });
+                if (reg.ok) registeredOnLb = true;
+            }
             const q = me.userId ? ("?userId=" + encodeURIComponent(me.userId)) : "";
             const r = await chessApi("GET", "/chess/leaderboard" + q);
             if (r.ok && r.data) {
@@ -1507,6 +1539,19 @@ window.Skycord.definePlugin({
                     api.settings.set("nextResetAt", nextEloResetAt);
                 }
                 renderAll();
+            } else {
+                lbError = r.needsRestart
+                    ? "Quit Discord from the system tray and reopen it once to load the live Worldwide Leaderboard."
+                    : (r.error || "Could not load leaderboard");
+                // Show your own 400 ELO card locally so the tab is never blank
+                if (!lbData) {
+                    lbData = {
+                        total: 1,
+                        me: { rank: 1, userId: me.userId, elo: myElo, bestElo: myElo, wins: 0, losses: 0, draws: 0, streak: 0 },
+                        leaderboard: [{ rank: 1, userId: me.userId, username: me.username, globalName: me.globalName, avatar: me.avatar, elo: myElo, wins: 0, losses: 0, draws: 0, streak: 0 }]
+                    };
+                }
+                renderSidebarBody();
             }
         }
 
@@ -1948,22 +1993,37 @@ window.Skycord.definePlugin({
             } else {
                 // Worldwide Leaderboard tab
                 const refBtn = h("button", { type: "button", class: "sc-ch-btn", style: "width:100%" }, "\u21BB Refresh Worldwide Leaderboard");
-                refBtn.addEventListener("click", refreshLeaderboard);
+                refBtn.addEventListener("click", () => {
+                    if (bridgeState === "needs_restart") bridgeState = "unknown";
+                    refreshLeaderboard();
+                });
 
                 const nowTs = Date.now();
                 const onCd = nextEloResetAt > nowTs;
                 const confirming = !onCd && confirmResetUntil > nowTs;
-                const resetBtn = h("button", {
-                    type: "button",
-                    class: "sc-ch-btn" + (confirming ? " danger" : ""),
-                    style: "width:100%" + (onCd ? ";opacity:.5;cursor:not-allowed" : ""),
-                    title: onCd ? `Available in ${fmtCooldown(nextEloResetAt - nowTs)}` : "Reset your ELO & W-L-D back to 400 (usable once every 7 days)"
-                }, onCd
-                    ? `\u21BA Reset ELO (${fmtCooldown(nextEloResetAt - nowTs)} left)`
-                    : (confirming ? "\u26A0 Click again to confirm ELO reset \u2192 400" : "\u21BA Reset ELO to 400 (1x / week)"));
-                resetBtn.addEventListener("click", triggerWeeklyEloReset);
 
-                body.append(refBtn, resetBtn);
+                let resetRow;
+                if (confirming) {
+                    const confBtn = h("button", { type: "button", class: "sc-ch-btn danger", style: "flex:1" }, "Confirm");
+                    confBtn.addEventListener("click", () => triggerWeeklyEloReset(true));
+                    const cancelBtn = h("button", { type: "button", class: "sc-ch-btn", style: "flex:1" }, "Cancel");
+                    cancelBtn.addEventListener("click", () => { confirmResetUntil = 0; renderSidebarBody(); });
+                    resetRow = h("div", { style: "display:flex;gap:6px" }, confBtn, cancelBtn);
+                } else {
+                    const resetBtn = h("button", {
+                        type: "button",
+                        class: "sc-ch-btn",
+                        style: "width:100%" + (onCd ? ";opacity:.5;cursor:not-allowed" : ""),
+                        title: onCd ? `Available in ${fmtCooldown(nextEloResetAt - nowTs)}` : "Reset your ELO & W-L-D back to 400 (usable once every 7 days)"
+                    }, onCd ? `\u21BA Reset ELO (${fmtCooldown(nextEloResetAt - nowTs)} left)` : "\u21BA Reset ELO to 400 (1x / week)");
+                    resetBtn.addEventListener("click", () => triggerWeeklyEloReset(false));
+                    resetRow = resetBtn;
+                }
+
+                body.append(refBtn, resetRow);
+                if (lbError) {
+                    body.append(h("div", { style: "font-size:11px;line-height:1.35;padding:7px 9px;border-radius:7px;background:rgba(240,178,50,.12);border:1px solid rgba(240,178,50,.35);color:#ffd479" }, lbError));
+                }
 
                 if (!lbData) {
                     body.append(h("div", { style: "text-align:center;color:rgba(255,255,255,.5);padding:24px 8px;font-size:12px" }, "Loading Worldwide ELO Leaderboard\u2026"));

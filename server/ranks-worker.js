@@ -376,6 +376,20 @@ export default {
                 await saveLb(lb);
             };
 
+            if (req.method === "POST" && url.pathname === "/chess/register") {
+                if (!checkRate(clientIp, "chess_w", 30, 60000)) return json({ error: "rate limited" }, 429);
+                let b; try { b = await readJsonBody(req, 4096); } catch { return json({ error: "bad json" }, 400); }
+                const uid = String(b.userId || "").trim();
+                if (!/^\d{15,22}$/.test(uid)) return json({ error: "invalid userId" }, 400);
+                const auth = await verifyOrClaimUser(env, uid, b.authToken);
+                if (!auth.ok) return json({ error: auth.error }, auth.status);
+                const lb = await loadLb();
+                const existed = !!lb[uid];
+                const p = ensurePlayer(lb, b, cfCC);
+                if (!existed || b.username || b.globalName || b.avatar) await saveLb(lb);
+                return json({ ok: true, player: p });
+            }
+
             if (req.method === "GET" && url.pathname === "/chess/leaderboard") {
                 if (!checkRate(clientIp, "chess_r", 90, 60000)) return json({ error: "rate limited" }, 429);
                 const meId = String(url.searchParams.get("userId") || "").trim();
