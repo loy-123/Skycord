@@ -5,7 +5,7 @@ let openSkycordChess = null;
 window.Skycord.definePlugin({
     id: "chess",
     name: "Skycord Chess",
-    description: "Chess.com-style chess minigame: play friends via 1-click chat challenges, battle 10 AI bots (250–1900 ELO, starting at 400), and climb the Worldwide ELO Leaderboard (Alt+Shift+C).",
+    description: "Chess.com-style chess minigame: play friends via 1-click chat challenges, battle 14 AI bots (200–3000 ELO, starting at 400), and climb the Worldwide ELO Leaderboard (Alt+Shift+C).",
     author: "Skycord",
     version: "1.0.0",
     category: "Fun",
@@ -26,16 +26,20 @@ window.Skycord.definePlugin({
         };
 
         const BOTS = [
-            { id: "martin", name: "Martin",      elo: 250,  tag: "Beginner",     desc: "Super chill warm-up — mostly random moves, hangs pieces.", depth: 0, qDepth: 0, noise: 0,   randChance: 0.85, color: "#68b86e" },
-            { id: "elani",  name: "Elani",       elo: 400,  tag: "Beginner",     desc: "True 400 ELO — takes obvious captures, misses threats.",   depth: 0, qDepth: 0, noise: 0,   randChance: 0.68, color: "#81b64c" },
-            { id: "aron",   name: "Aron",        elo: 550,  tag: "Beginner",     desc: "Learns basic piece values but blunders frequently.",       depth: 1, qDepth: 0, noise: 420, randChance: 0.45, color: "#52b788" },
-            { id: "emir",   name: "Emir",        elo: 700,  tag: "Casual",       desc: "Develops pieces nicely, often misses forks and pins.",     depth: 1, qDepth: 0, noise: 260, randChance: 0.28, color: "#5fa8d3" },
-            { id: "sven",   name: "Sven",        elo: 850,  tag: "Casual",       desc: "Plays steady casual chess with occasional mistakes.",      depth: 1, qDepth: 0, noise: 165, randChance: 0.16, color: "#4ea8de" },
-            { id: "nadia",  name: "Nadia",       elo: 1000, tag: "Club",         desc: "Solid 1-move vision, doesn't spot deeper 2-move traps.",   depth: 1, qDepth: 0, noise: 95,  randChance: 0.08, color: "#e8c478" },
-            { id: "nelson", name: "Nelson",      elo: 1200, tag: "Aggressive",   desc: "Loves early queen raids and messy tactical scrambles.",    depth: 2, qDepth: 0, noise: 105, randChance: 0.06, color: "#f4a261" },
-            { id: "viktor", name: "Viktor",      elo: 1400, tag: "Intermediate", desc: "Clean 2-move tactics — solid challenge, very beatable.",   depth: 2, qDepth: 1, noise: 45,  randChance: 0.02, color: "#e67e22" },
-            { id: "elena",  name: "Elena",       elo: 1650, tag: "Advanced",     desc: "Strong positional sense and sharp tactical calculation.",  depth: 2, qDepth: 2, noise: 20,  randChance: 0.0,  color: "#d9534f" },
-            { id: "sf",     name: "Stockfish-X", elo: 1900, tag: "Boss",         desc: "Tough alpha-beta engine — final boss for ranked climbers.", depth: 3, qDepth: 2, noise: 8,   randChance: 0.0,  color: "#c0392b" }
+            { id: "martin",  name: "Martin",         elo: 200,  tag: "Beginner",     desc: "Ultra-chill warm-up — mostly random moves, hangs pieces.",   depth: 0, qDepth: 0, noise: 0,   randChance: 0.90, color: "#68b86e" },
+            { id: "elani",   name: "Elani",          elo: 400,  tag: "Beginner",     desc: "True 400 ELO — takes obvious captures, misses threats.",     depth: 0, qDepth: 0, noise: 0,   randChance: 0.68, color: "#81b64c" },
+            { id: "aron",    name: "Aron",           elo: 600,  tag: "Beginner",     desc: "Knows piece values but blunders frequently.",                depth: 1, qDepth: 0, noise: 380, randChance: 0.42, color: "#52b788" },
+            { id: "emir",    name: "Emir",           elo: 800,  tag: "Casual",       desc: "Develops pieces nicely, misses simple forks and pins.",      depth: 1, qDepth: 0, noise: 220, randChance: 0.24, color: "#5fa8d3" },
+            { id: "nadia",   name: "Nadia",          elo: 1000, tag: "Club",         desc: "Solid 1-move vision, doesn't spot deeper 2-move combos.",    depth: 1, qDepth: 0, noise: 110, randChance: 0.10, color: "#4ea8de" },
+            { id: "nelson",  name: "Nelson",         elo: 1200, tag: "Aggressive",   desc: "Loves early queen raids and messy tactical scrambles.",      depth: 2, qDepth: 0, noise: 110, randChance: 0.06, color: "#e8c478" },
+            { id: "antonio", name: "Antonio",        elo: 1400, tag: "Intermediate", desc: "Clean 2-move tactics — solid challenge, very beatable.",     depth: 2, qDepth: 1, noise: 55,  randChance: 0.03, color: "#f4a261" },
+            { id: "isabel",  name: "Isabel",         elo: 1600, tag: "Intermediate", desc: "Balanced positional play with sharp capture calculation.",   depth: 2, qDepth: 2, noise: 28,  randChance: 0.0,  color: "#e67e22" },
+            { id: "wally",   name: "Wally",          elo: 1800, tag: "Advanced",     desc: "Punishes loose pieces and controls key center squares.",     depth: 2, qDepth: 3, noise: 12,  randChance: 0.0,  color: "#e06c38" },
+            { id: "li",      name: "Li",             elo: 2000, tag: "Expert",       desc: "3-ply tactical search — tough club expert.",                 depth: 3, qDepth: 2, noise: 16,  randChance: 0.0,  color: "#d9534f" },
+            { id: "noam",    name: "Noam",           elo: 2200, tag: "Master",       desc: "Calculates forcing lines cleanly with rare inaccuracies.",   depth: 3, qDepth: 3, noise: 8,   randChance: 0.0,  color: "#c0392b" },
+            { id: "hikaru",  name: "Hikaru-Bot",     elo: 2500, tag: "Grandmaster",  desc: "Fast, ruthless blitz tactics — punishes any slip.",          depth: 3, qDepth: 4, noise: 2,   randChance: 0.0,  color: "#a93226", strong: true, maxMs: 520, maxNodes: 70000 },
+            { id: "magnus",  name: "Magnus-Bot",     elo: 2800, tag: "World Champ",  desc: "Deep 4-ply positional squeeze and endgame precision.",       depth: 4, qDepth: 3, noise: 0,   randChance: 0.0,  color: "#8e44ad", strong: true, maxMs: 680, maxNodes: 90000 },
+            { id: "sf3000",  name: "Stockfish-3000", elo: 3000, tag: "Engine Boss",  desc: "Maximum 4-ply + deep quiescence engine. Good luck.",         depth: 4, qDepth: 5, noise: 0,   randChance: 0.0,  color: "#9b59b6", strong: true, maxMs: 900, maxNodes: 120000 }
         ];
 
         const TIME_CONTROLS = [
@@ -665,9 +669,9 @@ window.Skycord.definePlugin({
                 return legal[Math.floor(Math.random() * legal.length)];
             }
             let nodes = 0;
-            const maxNodes = bot.strong ? 55000 : 28000;
+            const maxNodes = bot.maxNodes || (bot.strong ? 65000 : 28000);
             const startAt = performance.now();
-            const maxMs = bot.strong ? 420 : 260;
+            const maxMs = bot.maxMs || (bot.strong ? 480 : 260);
 
             function quiesce(alpha, beta, qDepth) {
                 const stand = evaluateBoard(st);
@@ -1976,7 +1980,7 @@ window.Skycord.definePlugin({
                     ["ocean", "Ice Blue"],
                     ["midnight", "Midnight"]
                 ], String(api.settings.get("boardTheme", "chesscom")), v => api.settings.set("boardTheme", v))),
-            api.ui.note("Press Alt+Shift+C (or click '\u265F Chess' in any chat header) to play friends or 10 AI bots (250–1900 ELO) starting from 400 ELO like Chess.com, and climb the Worldwide Skycord ELO Leaderboard.")
+            api.ui.note("Press Alt+Shift+C (or click '\u265F Chess' in any chat header) to play friends or 14 AI bots (200–3000 ELO) starting from 400 ELO like Chess.com, and climb the Worldwide Skycord ELO Leaderboard.")
         ];
     }
 });

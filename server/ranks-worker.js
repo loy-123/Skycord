@@ -611,7 +611,7 @@ export default {
                 if (!/^\d{15,22}$/.test(uid)) return json({ error: "invalid userId" }, 400);
                 const auth = await verifyOrClaimUser(env, uid, b.authToken);
                 if (!auth.ok) return json({ error: auth.error }, auth.status);
-                const botElo = Math.max(200, Math.min(2000, Math.round(Number(b.botElo) || 400)));
+                const botElo = Math.max(200, Math.min(3000, Math.round(Number(b.botElo) || 400)));
                 const outcome = ["win", "loss", "draw"].includes(b.result) ? b.result : "";
                 if (!outcome) return json({ error: "invalid result" }, 400);
                 const lb = await loadLb();
