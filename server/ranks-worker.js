@@ -504,6 +504,17 @@ export default {
                     expirationTtl: 86400,
                     metadata: { status: "playing", created: game.created }
                 });
+                // Clear matching duel from joiner's inbox if present
+                try {
+                    const ibRaw = await env.RANKS.get("chess:inbox:" + uid);
+                    if (ibRaw) {
+                        const arr = JSON.parse(ibRaw);
+                        if (Array.isArray(arr)) {
+                            const next = arr.filter(x => x && x.code !== code);
+                            if (next.length !== arr.length) await env.RANKS.put("chess:inbox:" + uid, JSON.stringify(next), { expirationTtl: 600 });
+                        }
+                    }
+                } catch { }
                 return json({ ok: true, game });
             }
 
@@ -611,25 +622,196 @@ export default {
             }
 
             if (req.method === "POST" && url.pathname === "/chess/bot-result") {
-                if (!checkRate(clientIp, "chess_bot", 8, 60000)) return json({ error: "rate limited" }, 429);
-                let b; try { b = await readJsonBody(req, 4096); } catch { return json({ error: "bad json" }, 400); }
+                // Bots are unrated practice only — ELO is strictly competitive PvP
+                return json({ ok: true, unrated: true, delta: 0 });
+            }
+
+            if (req.method === "POST" && url.pathname === "/chess/prefs") {
+                if (!checkRate(clientIp, "chess_w", 30, 60000)) return json({ error: "rate limited" }, 429);
+                let b; try { b = await readJsonBody(req, 2048); } catch { return json({ error: "bad json" }, 400); }
                 const uid = String(b.userId || "").trim();
                 if (!/^\d{15,22}$/.test(uid)) return json({ error: "invalid userId" }, 400);
                 const auth = await verifyOrClaimUser(env, uid, b.authToken);
                 if (!auth.ok) return json({ error: auth.error }, auth.status);
-                const botElo = Math.max(200, Math.min(3000, Math.round(Number(b.botElo) || 400)));
-                const outcome = ["win", "loss", "draw"].includes(b.result) ? b.result : "";
-                if (!outcome) return json({ error: "invalid result" }, 400);
-                const lb = await loadLb();
+                const allowDuels = b.allowDuels !== false;
+                await env.RANKS.put("chess:prefs:" + uid, JSON.stringify({ allowDuels, updated: Date.now() }));
+                if (!allowDuels) { try { await env.RANKS.delete("chess:inbox:" + uid); } catch { } }
+                return json({ ok: true, allowDuels });
+            }
+
+            if (req.method === "GET" && url.pathname === "/chess/inbox") {
+                if (!checkRate(clientIp, "chess_r", 90, 60000)) return json({ error: "rate limited" }, 429);
+                const uid = String(url.searchParams.get("userId") || "").trim();
+                if (!/^\d{15,22}$/.test(uid)) return json({ ok: true, duels: [] });
+                try {
+                    const prRaw = await env.RANKS.get("chess:prefs:" + uid);
+                    if (prRaw) {
+                        const pr = JSON.parse(prRaw);
+                        if (pr && pr.allowDuels === false) return json({ ok: true, duels: [], allowDuels: false });
+                    }
+                    const raw = await env.RANKS.get("chess:inbox:" + uid);
+                    if (!raw) return json({ ok: true, duels: [], allowDuels: true });
+                    const now = Date.now();
+                    const arr = JSON.parse(raw);
+                    const fresh = (Array.isArray(arr) ? arr : []).filter(d => d && d.code && d.expiresAt > now);
+                    return json({ ok: true, duels: fresh, allowDuels: true });
+                } catch { return json({ ok: true, duels: [] }); }
+            }
+
+            if (req.method === "POST" && url.pathname === "/chess/duel-decline") {
+                if (!checkRate(clientIp, "chess_w", 40, 60000)) return json({ error: "rate limited" }, 429);
+                let b; try { b = await readJsonBody(req, 2048); } catch { return json({ error: "bad json" }, 400); }
+                const uid = String(b.userId || "").trim();
+                const code = cleanCode(b.code);
+                if (!/^\d{15,22}$/.test(uid) || !code) return json({ error: "invalid request" }, 400);
+                const auth = await verifyOrClaimUser(env, uid, b.authToken);
+                if (!auth.ok) return json({ error: auth.error }, auth.status);
+                try {
+                    const raw = await env.RANKS.get("chess:inbox:" + uid);
+                    if (raw) {
+                        const arr = JSON.parse(raw);
+                        if (Array.isArray(arr)) {
+                            const next = arr.filter(x => x && x.code !== code);
+                            await env.RANKS.put("chess:inbox:" + uid, JSON.stringify(next), { expirationTtl: 600 });
+                        }
+                    }
+                } catch { }
+                return json({ ok: true });
+            }
+
+            if (req.method === "POST" && url.pathname === "/chess/duel") {
+                if (!checkRate(clientIp, "chess_w", 20, 60000)) return json({ error: "rate limited" }, 429);
+                let b; try { b = await readJsonBody(req, 4096); } catch { return json({ error: "bad json" }, 400); }
+                const uid = String(b.userId || "").trim();
+                const rawTarget = String(b.target || "").trim().replace(/^@+/, "");
+                if (!/^\d{15,22}$/.test(uid) || !rawTarget) return json({ error: "Enter a Skycord username or @handle" }, 400);
+                const auth = await verifyOrClaimUser(env, uid, b.authToken);
+                if (!auth.ok) return json({ error: auth.error }, auth.status);
+
+                const DUEL_CD_MS = 5 * 60 * 1000;
+                const now = Date.now();
+                // Enforce 5-minute cooldown per sender
+                try {
+                    const cdRaw = await env.RANKS.get("chess:cd:" + uid);
+                    if (cdRaw) {
+                        const cd = JSON.parse(cdRaw);
+                        if (cd && cd.until > now) {
+                            const remS = Math.ceil((cd.until - now) / 1000);
+                            const m = Math.floor(remS / 60), s = remS % 60;
+                            return json({ ok: false, error: `Duel cooldown: wait ${m}m ${String(s).padStart(2, "0")}s`, nextDuelAt: cd.until }, 429);
+                        }
+                    }
+                } catch { }
+
+                // Resolve Skycord target by Discord ID, Custom Profile @handle, Leaderboard name, or active u:<id> profile
+                let targetId = "";
+                let targetLabel = rawTarget;
+                const low = rawTarget.toLowerCase();
+                const [cp, lb] = await Promise.all([loadCustomProfiles(env), loadLb()]);
+                if (/^\d{15,22}$/.test(rawTarget)) {
+                    targetId = rawTarget;
+                } else {
+                    const hOwner = handleOwner(cp, rawTarget);
+                    if (hOwner) {
+                        targetId = hOwner;
+                        targetLabel = "@" + ((cp[hOwner] && cp[hOwner].handle) || rawTarget);
+                    }
+                }
+                if (!targetId) {
+                    for (const [id, rec] of Object.entries(lb)) {
+                        if (!rec) continue;
+                        if (String(rec.username || "").toLowerCase() === low || String(rec.globalName || "").toLowerCase() === low) {
+                            targetId = id;
+                            targetLabel = rec.globalName || rec.username || rawTarget;
+                            break;
+                        }
+                    }
+                }
+                if (!targetId) {
+                    try {
+                        const l = await env.RANKS.list({ prefix: "u:", limit: 120 });
+                        const vals = await Promise.all((l.keys || []).map(k => env.RANKS.get(k.name).then(s => s ? { id: k.name.slice(2), u: JSON.parse(s) } : null).catch(() => null)));
+                        for (const item of vals) {
+                            if (!item || !item.u) continue;
+                            if (String(item.u.username || "").toLowerCase() === low || String(item.u.globalName || "").toLowerCase() === low) {
+                                targetId = item.id;
+                                targetLabel = item.u.globalName || item.u.username || rawTarget;
+                                break;
+                            }
+                        }
+                    } catch { }
+                }
+                if (!targetId) return json({ error: `Skycord user "${rawTarget}" not found` }, 404);
+                if (targetId === uid) return json({ error: "You cannot duel yourself" }, 400);
+
+                // Respect target's "Allow Duel Requests" setting
+                try {
+                    const prRaw = await env.RANKS.get("chess:prefs:" + targetId);
+                    if (prRaw) {
+                        const pr = JSON.parse(prRaw);
+                        if (pr && pr.allowDuels === false) {
+                            return json({ error: `${targetLabel} has Chess duel requests turned off` }, 403);
+                        }
+                    }
+                } catch { }
+
                 const p = ensurePlayer(lb, b, cfCC);
-                const score = outcome === "win" ? 1 : (outcome === "draw" ? 0.5 : 0);
-                let delta = calcDelta(p.elo, botElo, score);
-                // Keep bot games fair on the worldwide leaderboard (can't farm low bots past their rating band)
-                if (outcome === "win" && p.elo > botElo + 250) delta = Math.min(delta, 2);
-                delta = Math.max(-32, Math.min(32, delta));
-                applyResult(p, delta, outcome);
-                await saveLb(lb);
-                return json({ ok: true, elo: p.elo, delta, player: p });
+                const tc = [0, 60, 180, 300, 600, 900].includes(Number(b.timeControl)) ? Number(b.timeControl) : 300;
+                const wantColor = b.color === "black" ? "black" : (b.color === "random" ? (Math.random() < 0.5 ? "white" : "black") : "white");
+                const code = makeCode();
+                const seat = { userId: uid, username: p.username, globalName: p.globalName, avatar: p.avatar, country: p.country || cfCC, elo: p.elo };
+                const game = {
+                    code,
+                    timeControl: tc,
+                    created: now,
+                    updated: now,
+                    status: "waiting",
+                    duelTarget: targetId,
+                    white: wantColor === "white" ? seat : null,
+                    black: wantColor === "black" ? seat : null,
+                    fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                    moves: [],
+                    lastMove: null,
+                    wTime: tc * 1000,
+                    bTime: tc * 1000,
+                    turnSince: 0,
+                    drawOffer: null,
+                    result: null,
+                    reason: null,
+                    eloDelta: null,
+                    eloSettled: false
+                };
+
+                let inbox = [];
+                try {
+                    const ibRaw = await env.RANKS.get("chess:inbox:" + targetId);
+                    if (ibRaw) {
+                        const parsed = JSON.parse(ibRaw);
+                        if (Array.isArray(parsed)) inbox = parsed.filter(d => d && d.expiresAt > now && d.fromId !== uid);
+                    }
+                } catch { }
+                inbox.unshift({
+                    code,
+                    fromId: uid,
+                    fromName: seat.globalName || seat.username || "Skycord Player",
+                    fromAvatar: seat.avatar || "",
+                    fromElo: seat.elo || START_ELO,
+                    tc,
+                    createdAt: now,
+                    expiresAt: now + DUEL_CD_MS
+                });
+                if (inbox.length > 5) inbox = inbox.slice(0, 5);
+
+                const nextDuelAt = now + DUEL_CD_MS;
+                await Promise.all([
+                    env.RANKS.put("chess:g:" + code, JSON.stringify(game), {
+                        expirationTtl: 86400,
+                        metadata: { status: "duel", host: seat.globalName || seat.username, elo: seat.elo, tc, created: now }
+                    }),
+                    env.RANKS.put("chess:inbox:" + targetId, JSON.stringify(inbox), { expirationTtl: 600 }),
+                    env.RANKS.put("chess:cd:" + uid, JSON.stringify({ at: now, until: nextDuelAt }), { expirationTtl: 300 })
+                ]);
+                return json({ ok: true, game, targetName: targetLabel, nextDuelAt });
             }
 
             if (req.method === "POST" && url.pathname === "/chess/reset-elo") {

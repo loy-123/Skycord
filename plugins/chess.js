@@ -1,6 +1,7 @@
-// Skycord Chess: Chess.com-styled chess minigame inside Discord with live PvP friend matches,
-// 5 AI bots (400–2000 ELO), real FIDE ELO rating, and a Worldwide Skycord ELO Leaderboard (Alt+Shift+C).
+// Skycord Chess: Chess.com-styled chess minigame inside Discord with Competitive Ranked PvP & Direct Duels,
+// 14 unrated practice AI bots (200–3000 ELO), real FIDE ELO rating, and a Worldwide Leaderboard (Alt+Shift+C).
 let openSkycordChess = null;
+let syncDuelPref = null;
 
 window.Skycord.definePlugin({
     id: "chess",
@@ -1041,6 +1042,31 @@ window.Skycord.definePlugin({
     cursor:pointer;box-shadow:0 2px 0 #45753c;transition:filter .12s;
 }
 .sc-ch-invite-pill:hover{filter:brightness(1.1)}
+#sc-ch-duel-toast{
+    position:fixed;right:20px;bottom:20px;z-index:100055;width:320px;
+    padding:12px 13px;border-radius:11px;background:#262421;color:#f1f1f1;
+    border:1px solid rgba(129,182,76,.55);
+    box-shadow:0 16px 44px rgba(0,0,0,.68);
+    font-family:var(--font-primary,Inter,system-ui,sans-serif);
+    display:flex;flex-direction:column;gap:9px;
+}
+.sc-ch-dt-hdr{display:flex;align-items:center;gap:8px}
+.sc-ch-dt-title{font-size:12.5px;font-weight:800;color:#a3d160}
+.sc-ch-dt-sub{font-size:12px;color:#fff;line-height:1.35}
+.sc-ch-dt-acts{display:flex;gap:6px;align-items:center}
+.sc-ch-dt-mute{margin-left:auto;background:transparent;border:0;color:rgba(255,255,255,.48);font-size:10.5px;cursor:pointer;text-decoration:underline}
+.sc-ch-dt-mute:hover{color:#fff}
+.sc-ch-toggle-row{
+    display:flex;align-items:center;justify-content:space-between;gap:8px;
+    padding:7px 9px;border-radius:8px;background:#1f1d1a;border:1px solid rgba(255,255,255,.07);
+    font-size:11.5px;color:rgba(235,240,245,.86);
+}
+.sc-ch-sw{
+    width:34px;height:18px;border-radius:999px;border:0;padding:2px;cursor:pointer;
+    background:rgba(255,255,255,.18);display:flex;align-items:center;transition:background .15s;
+}
+.sc-ch-sw.on{background:#81b64c;justify-content:flex-end}
+.sc-ch-sw i{width:14px;height:14px;border-radius:50%;background:#fff;display:block}
 `);
 
         // ---------- Game Controller State ----------
@@ -1077,12 +1103,126 @@ window.Skycord.definePlugin({
         // Clocks
         let wTimeMs = 300000, bTimeMs = 300000, clockTickAt = 0, clockTimer = 0;
 
-        // Leaderboard cache (starts at 400 ELO just like Chess.com)
+        // Leaderboard cache (starts at 400 ELO just like Chess.com — Competitive PvP only)
         let myElo = Number(api.settings.get("cachedElo", 400)) || 400;
         let nextEloResetAt = Number(api.settings.get("nextResetAt", 0)) || 0;
+        let nextDuelAt = Number(api.settings.get("nextDuelAt", 0)) || 0;
         let confirmResetUntil = 0;
         let lbData = null; // { leaderboard, total, me }
         let openGames = [];
+        let duelCdTimer = 0;
+        let inboxTimer = 0;
+        let duelToastEl = null;
+        const dismissedDuels = new Set();
+
+        const fmtMinSec = remMs => {
+            const s = Math.max(0, Math.ceil(remMs / 1000));
+            return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
+        };
+
+        async function setAllowDuelsPref(allow) {
+            api.settings.set("allowDuels", !!allow);
+            if (!allow && duelToastEl) { duelToastEl.remove(); duelToastEl = null; }
+            const me = getMe();
+            if (me.userId) {
+                await chessApi("POST", "/chess/prefs", { userId: me.userId, allowDuels: !!allow });
+            }
+            if (overlay) renderSidebarBody();
+        }
+        syncDuelPref = setAllowDuelsPref;
+
+        async function sendDirectDuel(rawTarget) {
+            const target = String(rawTarget || "").trim().replace(/^@+/, "");
+            if (!target) { api.toast("Enter a Skycord @handle or username", "#f0b232", 2000); return; }
+            const now = Date.now();
+            if (nextDuelAt > now) {
+                api.toast(`Duel cooldown: wait ${fmtMinSec(nextDuelAt - now)}`, "#e8c478", 2200);
+                return;
+            }
+            const me = getMe();
+            if (!me.userId) { api.toast("Discord user not ready yet", "#f0b232", 2000); return; }
+            const r = await chessApi("POST", "/chess/duel", {
+                userId: me.userId, username: me.username, globalName: me.globalName, avatar: me.avatar,
+                target, timeControl: selectedTc, color: selectedSide
+            });
+            if (r.data && r.data.nextDuelAt) {
+                nextDuelAt = Number(r.data.nextDuelAt);
+                api.settings.set("nextDuelAt", nextDuelAt);
+            }
+            if (!r.ok || !r.data || !r.data.game) {
+                api.toast(r.error || "Could not send duel request", "#f25f66", 3000);
+                renderSidebarBody();
+                return;
+            }
+            nextDuelAt = Number(r.data.nextDuelAt) || (Date.now() + 5 * 60 * 1000);
+            api.settings.set("nextDuelAt", nextDuelAt);
+            lastEloChange = null;
+            selectedSq = -1;
+            legalForSel = [];
+            activeTab = "moves";
+            applyPvpState(r.data.game);
+            startPvpPoll();
+            api.toast(`Duel sent to ${r.data.targetName || target}! (5m cooldown)`, "#81b64c", 2800);
+        }
+
+        function showIncomingDuelToast(duel) {
+            if (!duel || !duel.code || dismissedDuels.has(duel.code)) return;
+            if (api.settings.get("allowDuels", true) === false) return;
+            if (mode === "pvp" && pvpCode === duel.code) return;
+            if (duelToastEl) {
+                if (duelToastEl.getAttribute("data-code") === duel.code) return;
+                duelToastEl.remove();
+            }
+            playSfx("check");
+            const tcTxt = duel.tc > 0 ? `${Math.round(duel.tc / 60)}+0 Ranked` : "Unlimited Ranked";
+            const av = h("div", { class: "sc-ch-av", style: "width:32px;height:32px" });
+            const url = avatarUrl(duel.fromId, duel.fromAvatar);
+            if (url) av.append(h("img", { src: url, alt: "" }));
+            else av.textContent = (duel.fromName || "P")[0].toUpperCase();
+
+            const accBtn = h("button", { type: "button", class: "sc-ch-btn-green", style: "width:auto;padding:6px 14px;font-size:12px" }, "\u2694 Accept");
+            accBtn.addEventListener("click", () => {
+                dismissedDuels.add(duel.code);
+                if (duelToastEl) { duelToastEl.remove(); duelToastEl = null; }
+                openChess(duel.code);
+            });
+            const decBtn = h("button", { type: "button", class: "sc-ch-btn", style: "padding:6px 11px;font-size:12px" }, "Decline");
+            decBtn.addEventListener("click", () => {
+                dismissedDuels.add(duel.code);
+                if (duelToastEl) { duelToastEl.remove(); duelToastEl = null; }
+                const me = getMe();
+                if (me.userId) chessApi("POST", "/chess/duel-decline", { userId: me.userId, code: duel.code });
+            });
+            const muteBtn = h("button", { type: "button", class: "sc-ch-dt-mute" }, "Turn off duels");
+            muteBtn.addEventListener("click", () => {
+                dismissedDuels.add(duel.code);
+                setAllowDuelsPref(false);
+                api.toast("Chess duel requests turned OFF", "#a8b2c4", 2200);
+            });
+
+            duelToastEl = h("div", { id: "sc-ch-duel-toast", "data-code": duel.code },
+                h("div", { class: "sc-ch-dt-hdr" },
+                    av,
+                    h("div", { style: "min-width:0;flex:1" },
+                        h("div", { class: "sc-ch-dt-title" }, "\u265F Incoming Chess Duel"),
+                        h("div", { class: "sc-ch-dt-sub" }, `${duel.fromName} (${duel.fromElo || 400} ELO) \u00B7 ${tcTxt}`)
+                    )
+                ),
+                h("div", { class: "sc-ch-dt-acts" }, accBtn, decBtn, muteBtn)
+            );
+            document.body.append(duelToastEl);
+        }
+
+        async function pollDuelInbox() {
+            if (document.hidden || api.settings.get("allowDuels", true) === false) return;
+            const me = getMe();
+            if (!me.userId) return;
+            const r = await chessApi("GET", "/chess/inbox?userId=" + encodeURIComponent(me.userId));
+            if (r.ok && r.data && Array.isArray(r.data.duels) && r.data.duels.length) {
+                const next = r.data.duels.find(d => d && d.code && !dismissedDuels.has(d.code));
+                if (next) showIncomingDuelToast(next);
+            }
+        }
 
         const fmtCooldown = remMs => {
             const d = Math.floor(remMs / 86400000);
@@ -1231,7 +1371,7 @@ window.Skycord.definePlugin({
             }, delay);
         }
 
-        async function finishLocalBotGame(result, reason) {
+        function finishLocalBotGame(result, reason) {
             if (gameStatus === "finished") return;
             gameStatus = "finished";
             gameResult = result;
@@ -1239,30 +1379,8 @@ window.Skycord.definePlugin({
             stopClocks();
             const outcome = result === "draw" ? "draw" : ((result === "white" && myColor === "w") || (result === "black" && myColor === "b") ? "win" : "loss");
             playSfx(outcome === "loss" ? "loss" : "win");
-
-            // Optimistic local ELO preview while syncing with Cloudflare Worker
-            const expected = 1 / (1 + Math.pow(10, (activeBot.elo - myElo) / 400));
-            const k = myElo < 1200 ? 32 : 24;
-            const sVal = outcome === "win" ? 1 : (outcome === "draw" ? 0.5 : 0);
-            let localDelta = Math.round(k * (sVal - expected));
-            if (outcome === "win" && myElo > activeBot.elo + 250) localDelta = Math.min(localDelta, 2);
-            const me = getMe();
-            if (me.userId) {
-                const res = await chessApi("POST", "/chess/bot-result", {
-                    userId: me.userId, username: me.username, globalName: me.globalName, avatar: me.avatar,
-                    botElo: activeBot.elo, result: outcome
-                });
-                if (res.ok && res.data && typeof res.data.elo === "number") {
-                    myElo = res.data.elo;
-                    api.settings.set("cachedElo", myElo);
-                    lastEloChange = { elo: res.data.elo, delta: res.data.delta || 0 };
-                    renderAll();
-                    return;
-                }
-            }
-            myElo = Math.max(100, myElo + localDelta);
-            api.settings.set("cachedElo", myElo);
-            lastEloChange = { elo: myElo, delta: localDelta, offline: true };
+            // Bot matches are strictly unrated practice — ELO is Competitive PvP only
+            lastEloChange = { elo: myElo, delta: 0, unrated: true };
             renderAll();
         }
 
@@ -1615,9 +1733,13 @@ window.Skycord.definePlugin({
                     h("div", { class: "sc-ch-end-sub" }, "by " + (gameReason || "Checkmate"))
                 );
                 if (lastEloChange) {
-                    const d = lastEloChange.delta || 0;
-                    const deltaEl = h("span", { class: d >= 0 ? "pos" : "neg" }, (d >= 0 ? "+" : "") + d);
-                    card.append(h("div", { class: "sc-ch-end-elo" }, h("span", {}, String(lastEloChange.elo)), deltaEl));
+                    if (lastEloChange.unrated) {
+                        card.append(h("div", { class: "sc-ch-end-elo", style: "font-size:12px;color:rgba(255,255,255,.68)" }, "Unrated Practice (Bots don't change ELO)"));
+                    } else {
+                        const d = lastEloChange.delta || 0;
+                        const deltaEl = h("span", { class: d >= 0 ? "pos" : "neg" }, (d >= 0 ? "+" : "") + d);
+                        card.append(h("div", { class: "sc-ch-end-elo" }, h("span", {}, String(lastEloChange.elo)), deltaEl));
+                    }
                 }
                 const actions = h("div", { style: "display:flex;gap:8px;justify-content:center" });
                 const rematchBtn = h("button", { type: "button", class: "sc-ch-btn-green", style: "width:auto;padding:8px 16px" }, mode === "bot" ? "Rematch Bot" : "New Match");
@@ -1672,19 +1794,40 @@ window.Skycord.definePlugin({
                 });
 
                 body.append(
-                    h("div", { class: "sc-ch-sec" }, "Play With a Friend (Rated PvP)"),
+                    h("div", { class: "sc-ch-sec" }, "Competitive Ranked (PvP Only · ELO)"),
                     h("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:6px" }, tcSel, sideSel)
                 );
 
-                const createBtn = h("button", { type: "button", class: "sc-ch-btn-green" }, "\u265F Create Friend Match");
+                // Direct Duel any Skycord user (even if not friends!) with 5m cooldown
+                const duelInp = h("input", { class: "sc-ch-inp", placeholder: "Duel @handle or Skycord name" });
+                const duelOnCd = nextDuelAt > Date.now();
+                const duelBtn = h("button", {
+                    type: "button",
+                    id: "sc-ch-duel-btn",
+                    class: "sc-ch-btn",
+                    style: "flex:0 0 auto;padding:0 12px;background:#81b64c;color:#fff;border:0" + (duelOnCd ? ";opacity:.55;cursor:not-allowed" : "")
+                }, duelOnCd ? `\u2694 ${fmtMinSec(nextDuelAt - Date.now())}` : "\u2694 Duel");
+                duelBtn.addEventListener("click", () => sendDirectDuel(duelInp.value));
+                duelInp.addEventListener("keydown", e => { if (e.key === "Enter") sendDirectDuel(duelInp.value); });
+
+                const allowDuels = api.settings.get("allowDuels", true) !== false;
+                const swBtn = h("button", { type: "button", class: "sc-ch-sw" + (allowDuels ? " on" : ""), title: "Allow incoming Chess duel requests from other Skycord users" }, h("i"));
+                swBtn.addEventListener("click", () => setAllowDuelsPref(!allowDuels));
+
+                const createBtn = h("button", { type: "button", class: "sc-ch-btn-green" }, "\u265F Create Room Invite");
                 createBtn.addEventListener("click", createPvpMatch);
 
-                const codeInp = h("input", { class: "sc-ch-inp", placeholder: "Enter code (e.g. SKY-4927)", maxlength: "10" });
+                const codeInp = h("input", { class: "sc-ch-inp", placeholder: "Join code (e.g. SKY-4927)", maxlength: "10" });
                 const joinBtn = h("button", { type: "button", class: "sc-ch-btn", style: "flex:0 0 auto;padding:0 14px" }, "Join");
                 joinBtn.addEventListener("click", () => joinPvpMatch(codeInp.value));
                 codeInp.addEventListener("keydown", e => { if (e.key === "Enter") joinPvpMatch(codeInp.value); });
 
-                body.append(createBtn, h("div", { style: "display:flex;gap:6px" }, codeInp, joinBtn));
+                body.append(
+                    h("div", { style: "display:flex;gap:6px" }, duelInp, duelBtn),
+                    h("div", { class: "sc-ch-toggle-row" }, h("span", {}, "Allow incoming Duel requests"), swBtn),
+                    createBtn,
+                    h("div", { style: "display:flex;gap:6px" }, codeInp, joinBtn)
+                );
 
                 if (openGames.length) {
                     body.append(h("div", { class: "sc-ch-sec", style: "margin-top:2px" }, "Open Friend Challenges"));
@@ -1704,8 +1847,8 @@ window.Skycord.definePlugin({
                     }
                 }
 
-                // Play vs Bots
-                body.append(h("div", { class: "sc-ch-sec", style: "margin-top:4px" }, `Play vs Bots (${BOTS.length} Bots · Rated ELO)`));
+                // Play vs Bots (Unrated Practice)
+                body.append(h("div", { class: "sc-ch-sec", style: "margin-top:4px" }, `Play vs Bots (${BOTS.length} Bots · Unrated Practice)`));
                 for (const b of BOTS) {
                     const card = h("div", { class: "sc-ch-bot-card" + (selectedBotId === b.id ? " sel" : "") },
                         h("div", { class: "sc-ch-bot-badge", style: `background:${b.color}` }, "\u265E"),
@@ -1840,7 +1983,7 @@ window.Skycord.definePlugin({
                     body.append(h("div", { class: "sc-ch-sec" }, `Top Players Worldwide (${lbData.total || 0})`));
                     const list = Array.isArray(lbData.leaderboard) ? lbData.leaderboard : [];
                     if (!list.length) {
-                        body.append(h("div", { style: "text-align:center;color:rgba(255,255,255,.45);padding:18px 8px;font-size:12px" }, "No rated games finished yet — play a Bot or Friend match to claim #1 Worldwide!"));
+                        body.append(h("div", { style: "text-align:center;color:rgba(255,255,255,.45);padding:18px 8px;font-size:12px" }, "No competitive PvP games finished yet — duel a Skycord player to claim #1 Worldwide!"));
                     } else {
                         for (const p of list) {
                             const av = h("div", { class: "sc-ch-av", style: "width:26px;height:26px;font-size:11px" });
@@ -1898,6 +2041,7 @@ window.Skycord.definePlugin({
             stopClocks();
             stopPvpPoll();
             clearTimeout(botThinkTimer);
+            if (duelCdTimer) { clearInterval(duelCdTimer); duelCdTimer = 0; }
             if (dragGhost) { dragGhost.remove(); dragGhost = null; }
             if (overlay) { overlay.remove(); overlay = null; }
             refs = null;
@@ -1966,6 +2110,23 @@ window.Skycord.definePlugin({
                 renderAll();
                 refreshLeaderboard();
                 refreshOpenGames();
+                if (!duelCdTimer) {
+                    duelCdTimer = setInterval(() => {
+                        if (!overlay || activeTab !== "play") return;
+                        const btn = document.getElementById("sc-ch-duel-btn");
+                        if (!btn) return;
+                        const rem = nextDuelAt - Date.now();
+                        if (rem > 0) {
+                            btn.textContent = `\u2694 ${fmtMinSec(rem)}`;
+                            btn.style.opacity = ".55";
+                            btn.style.cursor = "not-allowed";
+                        } else if (btn.textContent !== "\u2694 Duel") {
+                            btn.textContent = "\u2694 Duel";
+                            btn.style.opacity = "1";
+                            btn.style.cursor = "pointer";
+                        }
+                    }, 1000);
+                }
             }
             if (typeof joinCode === "string" && /^SKY-[A-Z0-9]{4}$/i.test(joinCode)) {
                 joinPvpMatch(joinCode);
@@ -2022,14 +2183,21 @@ window.Skycord.definePlugin({
         this.__openModal = openChess;
         mountHeaderButton();
         scanChatInvites();
+        // Lightweight inbox poll for incoming direct Skycord duels (only while allowed & window visible)
+        inboxTimer = setInterval(pollDuelInbox, 15000);
+        const initInboxTimer = setTimeout(pollDuelInbox, 3500);
 
         api.cleanup(() => {
+            clearTimeout(initInboxTimer);
+            clearInterval(inboxTimer);
             closeChess();
+            if (duelToastEl) { duelToastEl.remove(); duelToastEl = null; }
             pendingReqs.clear();
             if (hdrBtn) { hdrBtn.remove(); hdrBtn = null; }
             for (const el of document.querySelectorAll("[data-sc-ch-inv]")) el.remove();
             for (const m of document.querySelectorAll('[id^="chat-messages-"] [id^="message-content-"]')) delete m.__scChessScanned;
             openSkycordChess = null;
+            syncDuelPref = null;
             delete this.__openModal;
         });
     },
@@ -2043,6 +2211,11 @@ window.Skycord.definePlugin({
 
         return [
             api.ui.row("Play Chess", launchBtn),
+            api.ui.row("Allow incoming Chess duel requests from other Skycord users",
+                api.ui.toggle(api.settings.get("allowDuels", true), v => {
+                    if (syncDuelPref) syncDuelPref(v);
+                    else api.settings.set("allowDuels", v);
+                })),
             api.ui.row("Show '\u265F Chess' button in channel header",
                 api.ui.toggle(api.settings.get("showHeaderBtn", true), v => api.settings.set("showHeaderBtn", v))),
             api.ui.row("Chess.com move & capture sounds",
@@ -2054,7 +2227,7 @@ window.Skycord.definePlugin({
                     ["ocean", "Ice Blue"],
                     ["midnight", "Midnight"]
                 ], String(api.settings.get("boardTheme", "chesscom")), v => api.settings.set("boardTheme", v))),
-            api.ui.note("Press Alt+Shift+C (or click '\u265F Chess' in any chat header) to play friends or 14 AI bots (200–3000 ELO) starting from 400 ELO like Chess.com, and climb the Worldwide Skycord ELO Leaderboard.")
+            api.ui.note("ELO starts at 400 and is Competitive PvP ONLY (bot matches 200–3000 ELO are unrated practice). Duel any Skycord user by @handle or username (5-minute cooldown; toggle incoming requests off anytime).")
         ];
     }
 });
