@@ -3727,7 +3727,7 @@
         "spotify-lyrics": "Clean, compact live synced Spotify lyrics pill with 1-click chat drop & drag-anywhere (Alt+Shift+L).",
         "autotune": "15ms Antares-style rap autotune & vocal chain (Travis, T-Pain, Carti, Juice, Yeat) + custom presets (Alt+Shift+A).",
         "chat-flags": "Automatic opt-in Skycord region flags next to usernames in server & DM chats only (never on profiles).",
-        "chess": "Chess.com-style chess minigame: play friends via chat invites, 5 AI bots (400–2000 ELO) & Worldwide ELO Leaderboard (Alt+Shift+C)."
+        "chess": "Chess.com-style chess minigame: play friends via chat invites, 10 AI bots (250–1900 ELO, starts at 400) & Worldwide Leaderboard (Alt+Shift+C)."
     };
     const shortDescForPlugin = rec => {
         const id = String(rec.id || "").toLowerCase();
@@ -3760,7 +3760,7 @@
         "spotify-lyrics": { key: "Alt+Shift+L", tip: "Play Spotify — drag the compact pill anywhere, hover to drop lyric into chat", launch: rec => rec.def.__toggleLyrics && rec.def.__toggleLyrics(), btn: "Toggle Lyrics Pill" },
         "autotune": { key: "Alt+Shift+A", tip: "15ms Antares-style rap autotune & FX studio (Alt+Shift+P to Bypass mid-call)", launch: rec => rec.def.__openModal && rec.def.__openModal(), btn: "Open Autotune Studio" },
         "chat-flags": { key: "Automatic", tip: "Shows automatic opt-in Skycord region flags next to chat usernames only (toggle off anytime)" },
-        "chess": { key: "Alt+Shift+C", tip: "Play friends (1-click chat invite) or 5 AI bots & climb the Worldwide ELO Leaderboard", launch: rec => rec.def.__openModal && rec.def.__openModal(), btn: "Open Skycord Chess" },
+        "chess": { key: "Alt+Shift+C", tip: "Play friends (1-click chat invite) or 10 AI bots (250–1900 ELO) & climb the Worldwide Leaderboard", launch: rec => rec.def.__openModal && rec.def.__openModal(), btn: "Open Skycord Chess" },
         "chat-polish": { key: "//macro", tip: "Type // in any chat box and press Tab or Enter" },
         "split-large-messages": { key: "Automatic", tip: "Just send messages over 2000 chars (@nosplit to bypass once)" },
         "fix-embeds": { key: "Automatic", tip: "Send any X, TikTok, Instagram or Reddit link (@raw to skip)" },

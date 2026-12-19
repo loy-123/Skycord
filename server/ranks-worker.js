@@ -305,7 +305,7 @@ export default {
 
         // ---- Skycord Chess: PvP matches, bot-rated games & Worldwide ELO Leaderboard ----
         if (url.pathname.startsWith("/chess/")) {
-            const START_ELO = 1000;
+            const START_ELO = 400;
             const loadLb = async () => {
                 try { const s = await env.RANKS.get("chess:lb"); if (s) { const o = JSON.parse(s); if (o && typeof o === "object") return o; } } catch { }
                 return {};
@@ -332,7 +332,7 @@ export default {
             };
             const calcDelta = (myElo, oppElo, score) => {
                 const expected = 1 / (1 + Math.pow(10, (oppElo - myElo) / 400));
-                const k = myElo < 1600 ? 32 : (myElo < 2200 ? 24 : 16);
+                const k = myElo < 1200 ? 32 : (myElo < 1800 ? 24 : 16);
                 return Math.round(k * (score - expected));
             };
             const applyResult = (p, delta, outcome) => {
@@ -611,7 +611,7 @@ export default {
                 if (!/^\d{15,22}$/.test(uid)) return json({ error: "invalid userId" }, 400);
                 const auth = await verifyOrClaimUser(env, uid, b.authToken);
                 if (!auth.ok) return json({ error: auth.error }, auth.status);
-                const botElo = Math.max(400, Math.min(2000, Math.round(Number(b.botElo) || 800)));
+                const botElo = Math.max(200, Math.min(2000, Math.round(Number(b.botElo) || 400)));
                 const outcome = ["win", "loss", "draw"].includes(b.result) ? b.result : "";
                 if (!outcome) return json({ error: "invalid result" }, 400);
                 const lb = await loadLb();

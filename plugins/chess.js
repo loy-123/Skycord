@@ -5,7 +5,7 @@ let openSkycordChess = null;
 window.Skycord.definePlugin({
     id: "chess",
     name: "Skycord Chess",
-    description: "Chess.com-style chess minigame: play friends via 1-click chat challenges, battle 5 AI bots (400–2000 ELO), and climb the Worldwide ELO Leaderboard (Alt+Shift+C).",
+    description: "Chess.com-style chess minigame: play friends via 1-click chat challenges, battle 10 AI bots (250–1900 ELO, starting at 400), and climb the Worldwide ELO Leaderboard (Alt+Shift+C).",
     author: "Skycord",
     version: "1.0.0",
     category: "Fun",
@@ -26,11 +26,16 @@ window.Skycord.definePlugin({
         };
 
         const BOTS = [
-            { id: "martin", name: "Martin",      elo: 400,  tag: "Beginner",    desc: "Friendly warm-up bot — plays loosely and hangs pieces.", depth: 1, noise: 380, randChance: 0.45, color: "#68b86e" },
-            { id: "emir",   name: "Emir",        elo: 800,  tag: "Casual",      desc: "Knows basic tactics but occasionally misses forks.",     depth: 1, noise: 130, randChance: 0.14, color: "#5fa8d3" },
-            { id: "nadia",  name: "Nadia",       elo: 1200, tag: "Club Player", desc: "Solid positional play and punishes simple blunders.",    depth: 2, noise: 45,  randChance: 0.03, color: "#e8c478" },
-            { id: "viktor", name: "Viktor",      elo: 1600, tag: "Master",      desc: "Sharp tactical vision with quiescence search.",          depth: 3, noise: 14,  randChance: 0.0,  color: "#e67e22" },
-            { id: "sf",     name: "Stockfish-X", elo: 2000, tag: "Grandmaster", desc: "Relentless alpha-beta engine — bring your A-game.",      depth: 3, noise: 0,   randChance: 0.0,  color: "#e74c3c", strong: true }
+            { id: "martin", name: "Martin",      elo: 250,  tag: "Beginner",     desc: "Super chill warm-up — mostly random moves, hangs pieces.", depth: 0, qDepth: 0, noise: 0,   randChance: 0.85, color: "#68b86e" },
+            { id: "elani",  name: "Elani",       elo: 400,  tag: "Beginner",     desc: "True 400 ELO — takes obvious captures, misses threats.",   depth: 0, qDepth: 0, noise: 0,   randChance: 0.68, color: "#81b64c" },
+            { id: "aron",   name: "Aron",        elo: 550,  tag: "Beginner",     desc: "Learns basic piece values but blunders frequently.",       depth: 1, qDepth: 0, noise: 420, randChance: 0.45, color: "#52b788" },
+            { id: "emir",   name: "Emir",        elo: 700,  tag: "Casual",       desc: "Develops pieces nicely, often misses forks and pins.",     depth: 1, qDepth: 0, noise: 260, randChance: 0.28, color: "#5fa8d3" },
+            { id: "sven",   name: "Sven",        elo: 850,  tag: "Casual",       desc: "Plays steady casual chess with occasional mistakes.",      depth: 1, qDepth: 0, noise: 165, randChance: 0.16, color: "#4ea8de" },
+            { id: "nadia",  name: "Nadia",       elo: 1000, tag: "Club",         desc: "Solid 1-move vision, doesn't spot deeper 2-move traps.",   depth: 1, qDepth: 0, noise: 95,  randChance: 0.08, color: "#e8c478" },
+            { id: "nelson", name: "Nelson",      elo: 1200, tag: "Aggressive",   desc: "Loves early queen raids and messy tactical scrambles.",    depth: 2, qDepth: 0, noise: 105, randChance: 0.06, color: "#f4a261" },
+            { id: "viktor", name: "Viktor",      elo: 1400, tag: "Intermediate", desc: "Clean 2-move tactics — solid challenge, very beatable.",   depth: 2, qDepth: 1, noise: 45,  randChance: 0.02, color: "#e67e22" },
+            { id: "elena",  name: "Elena",       elo: 1650, tag: "Advanced",     desc: "Strong positional sense and sharp tactical calculation.",  depth: 2, qDepth: 2, noise: 20,  randChance: 0.0,  color: "#d9534f" },
+            { id: "sf",     name: "Stockfish-X", elo: 1900, tag: "Boss",         desc: "Tough alpha-beta engine — final boss for ranked climbers.", depth: 3, qDepth: 2, noise: 8,   randChance: 0.0,  color: "#c0392b" }
         ];
 
         const TIME_CONTROLS = [
@@ -653,6 +658,12 @@ window.Skycord.definePlugin({
             if (bot.randChance > 0 && Math.random() < bot.randChance) {
                 return legal[Math.floor(Math.random() * legal.length)];
             }
+            // True beginner mode (250–400 ELO): zero lookahead, just grabs a random capture or random move
+            if (bot.depth <= 0) {
+                const caps = legal.filter(m => m.cap || m.promo);
+                if (caps.length) return caps[Math.floor(Math.random() * caps.length)];
+                return legal[Math.floor(Math.random() * legal.length)];
+            }
             let nodes = 0;
             const maxNodes = bot.strong ? 55000 : 28000;
             const startAt = performance.now();
@@ -685,7 +696,7 @@ window.Skycord.definePlugin({
                     const chk = kSq >= 0 && isSquareAttacked(st.board, kSq, us === "w" ? "b" : "w");
                     return chk ? (-100000 - depth * 100) : 0;
                 }
-                if (depth <= 0) return bot.depth >= 2 ? quiesce(alpha, beta, bot.strong ? 4 : 2) : evaluateBoard(st);
+                if (depth <= 0) return (bot.qDepth || 0) > 0 ? quiesce(alpha, beta, bot.qDepth) : evaluateBoard(st);
                 orderMoves(st, moves);
                 let best = -999999;
                 for (const mv of moves) {
@@ -1031,7 +1042,7 @@ window.Skycord.definePlugin({
         // ---------- Game Controller State ----------
         let overlay = null;
         let activeTab = "play"; // play | moves | leaderboard
-        let selectedBotId = "nadia";
+        let selectedBotId = "elani";
         let selectedTc = 300;
         let selectedSide = "white";
         let boardThemeKey = api.settings.get("boardTheme", "chesscom");
@@ -1062,8 +1073,8 @@ window.Skycord.definePlugin({
         // Clocks
         let wTimeMs = 300000, bTimeMs = 300000, clockTickAt = 0, clockTimer = 0;
 
-        // Leaderboard cache
-        let myElo = Number(api.settings.get("cachedElo", 1000)) || 1000;
+        // Leaderboard cache (starts at 400 ELO just like Chess.com)
+        let myElo = Number(api.settings.get("cachedElo", 400)) || 400;
         let lbData = null; // { leaderboard, total, me }
         let openGames = [];
 
@@ -1171,7 +1182,7 @@ window.Skycord.definePlugin({
 
             // Optimistic local ELO preview while syncing with Cloudflare Worker
             const expected = 1 / (1 + Math.pow(10, (activeBot.elo - myElo) / 400));
-            const k = myElo < 1600 ? 32 : 24;
+            const k = myElo < 1200 ? 32 : 24;
             const sVal = outcome === "win" ? 1 : (outcome === "draw" ? 0.5 : 0);
             let localDelta = Math.round(k * (sVal - expected));
             if (outcome === "win" && myElo > activeBot.elo + 250) localDelta = Math.min(localDelta, 2);
@@ -1411,7 +1422,7 @@ window.Skycord.definePlugin({
                 if (mode === "pvp" && pvpGame) {
                     const seat = color === "w" ? pvpGame.white : pvpGame.black;
                     if (!seat) return { name: "Waiting for friend\u2026", elo: "?", av: "", initial: "?" };
-                    return { name: seat.globalName || seat.username || "Player", elo: seat.elo || 1000, av: avatarUrl(seat.userId, seat.avatar), initial: (seat.username || "P")[0].toUpperCase() };
+                    return { name: seat.globalName || seat.username || "Player", elo: seat.elo || 400, av: avatarUrl(seat.userId, seat.avatar), initial: (seat.username || "P")[0].toUpperCase() };
                 }
                 if (color === myColor) {
                     return { name: me.globalName || me.username || "You", elo: myElo, av: avatarUrl(me.userId, me.avatar), initial: (me.username || "Y")[0].toUpperCase() };
@@ -1630,7 +1641,7 @@ window.Skycord.definePlugin({
                 }
 
                 // Play vs Bots
-                body.append(h("div", { class: "sc-ch-sec", style: "margin-top:4px" }, "Play vs Bots (Rated ELO)"));
+                body.append(h("div", { class: "sc-ch-sec", style: "margin-top:4px" }, `Play vs Bots (${BOTS.length} Bots · Rated ELO)`));
                 for (const b of BOTS) {
                     const card = h("div", { class: "sc-ch-bot-card" + (selectedBotId === b.id ? " sel" : "") },
                         h("div", { class: "sc-ch-bot-badge", style: `background:${b.color}` }, "\u265E"),
@@ -1745,7 +1756,7 @@ window.Skycord.definePlugin({
                                 h("div", { style: "font-size:12.5px;font-weight:700;color:#fff" }, "Your Worldwide Rank"),
                                 h("div", { class: "sc-ch-lb-wl" }, `${m.wins || 0}W \u00B7 ${m.losses || 0}L \u00B7 ${m.draws || 0}D \u00B7 Peak ${m.bestElo || m.elo}`)
                             ),
-                            h("div", { class: "sc-ch-lb-elo" }, String(m.elo || 1000))
+                            h("div", { class: "sc-ch-lb-elo" }, String(m.elo || 400))
                         ));
                     }
                     body.append(h("div", { class: "sc-ch-sec" }, `Top Players Worldwide (${lbData.total || 0})`));
@@ -1819,7 +1830,7 @@ window.Skycord.definePlugin({
                 const mkBar = () => {
                     const av = h("div", { class: "sc-ch-av" });
                     const name = h("div", { class: "sc-ch-pname" }, "Player");
-                    const elo = h("div", { class: "sc-ch-elo" }, "(1000)");
+                    const elo = h("div", { class: "sc-ch-elo" }, "(400)");
                     const caps = h("div", { class: "sc-ch-caps" });
                     const clock = h("div", { class: "sc-ch-clock" }, "5:00");
                     const el = h("div", { class: "sc-ch-pbar" },
@@ -1965,7 +1976,7 @@ window.Skycord.definePlugin({
                     ["ocean", "Ice Blue"],
                     ["midnight", "Midnight"]
                 ], String(api.settings.get("boardTheme", "chesscom")), v => api.settings.set("boardTheme", v))),
-            api.ui.note("Press Alt+Shift+C (or click '\u265F Chess' in any chat header) to play friends or 5 AI bots (400–2000 ELO) and climb the Worldwide Skycord ELO Leaderboard.")
+            api.ui.note("Press Alt+Shift+C (or click '\u265F Chess' in any chat header) to play friends or 10 AI bots (250–1900 ELO) starting from 400 ELO like Chess.com, and climb the Worldwide Skycord ELO Leaderboard.")
         ];
     }
 });
