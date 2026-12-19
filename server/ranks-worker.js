@@ -303,6 +303,332 @@ export default {
             return json({ banned: false });
         }
 
+        // ---- Skycord Chess: PvP matches, bot-rated games & Worldwide ELO Leaderboard ----
+        if (url.pathname.startsWith("/chess/")) {
+            const START_ELO = 1000;
+            const loadLb = async () => {
+                try { const s = await env.RANKS.get("chess:lb"); if (s) { const o = JSON.parse(s); if (o && typeof o === "object") return o; } } catch { }
+                return {};
+            };
+            const saveLb = async lb => {
+                // Keep top 500 active players by ELO + recency so KV stays tiny & fast
+                const entries = Object.entries(lb);
+                if (entries.length > 500) {
+                    entries.sort((a, b) => (b[1].elo || START_ELO) - (a[1].elo || START_ELO) || (b[1].updated || 0) - (a[1].updated || 0));
+                    lb = Object.fromEntries(entries.slice(0, 500));
+                }
+                await env.RANKS.put("chess:lb", JSON.stringify(lb));
+            };
+            const ensurePlayer = (lb, info, cc) => {
+                const uid = String(info.userId || "");
+                const cur = lb[uid] || { userId: uid, username: "Player", globalName: "", avatar: "", country: "", elo: START_ELO, bestElo: START_ELO, wins: 0, losses: 0, draws: 0, streak: 0, updated: 0 };
+                if (info.username) cur.username = String(info.username).slice(0, 40);
+                if (info.globalName !== undefined) cur.globalName = String(info.globalName || "").slice(0, 40);
+                if (info.avatar !== undefined) cur.avatar = String(info.avatar || "").slice(0, 64);
+                if (cc) cur.country = cc;
+                cur.updated = Date.now();
+                lb[uid] = cur;
+                return cur;
+            };
+            const calcDelta = (myElo, oppElo, score) => {
+                const expected = 1 / (1 + Math.pow(10, (oppElo - myElo) / 400));
+                const k = myElo < 1600 ? 32 : (myElo < 2200 ? 24 : 16);
+                return Math.round(k * (score - expected));
+            };
+            const applyResult = (p, delta, outcome) => {
+                p.elo = Math.max(100, Math.min(3500, (p.elo || START_ELO) + delta));
+                if (p.elo > (p.bestElo || START_ELO)) p.bestElo = p.elo;
+                if (outcome === "win") { p.wins = (p.wins || 0) + 1; p.streak = (p.streak || 0) >= 0 ? (p.streak || 0) + 1 : 1; }
+                else if (outcome === "loss") { p.losses = (p.losses || 0) + 1; p.streak = (p.streak || 0) <= 0 ? (p.streak || 0) - 1 : -1; }
+                else { p.draws = (p.draws || 0) + 1; }
+                p.updated = Date.now();
+            };
+            const cfRaw = String((req.cf && req.cf.country) || req.headers.get("CF-IPCountry") || "").toUpperCase();
+            const cfCC = (/^[A-Z]{2}$/.test(cfRaw) && cfRaw !== "XX" && cfRaw !== "T1") ? cfRaw : "";
+            const cleanCode = raw => {
+                const c = String(raw || "").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 12);
+                return /^SKY-[A-Z0-9]{4}$/.test(c) ? c : "";
+            };
+            const makeCode = () => {
+                const alpha = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+                const bytes = new Uint8Array(4);
+                crypto.getRandomValues(bytes);
+                let s = "SKY-";
+                for (let i = 0; i < 4; i++) s += alpha[bytes[i] % alpha.length];
+                return s;
+            };
+            const settlePvpElo = async game => {
+                if (!game || game.eloSettled || !game.white || !game.black || !game.result) return;
+                if (game.white.userId === game.black.userId) { game.eloSettled = true; game.eloDelta = { w: 0, b: 0 }; return; }
+                const lb = await loadLb();
+                const wp = ensurePlayer(lb, game.white, game.white.country || "");
+                const bp = ensurePlayer(lb, game.black, game.black.country || "");
+                const wScore = game.result === "white" ? 1 : (game.result === "draw" ? 0.5 : 0);
+                const bScore = 1 - wScore;
+                const dW = calcDelta(wp.elo, bp.elo, wScore);
+                const dB = calcDelta(bp.elo, wp.elo, bScore);
+                applyResult(wp, dW, wScore === 1 ? "win" : (wScore === 0.5 ? "draw" : "loss"));
+                applyResult(bp, dB, bScore === 1 ? "win" : (bScore === 0.5 ? "draw" : "loss"));
+                game.white.elo = wp.elo;
+                game.black.elo = bp.elo;
+                game.eloDelta = { w: dW, b: dB };
+                game.eloSettled = true;
+                await saveLb(lb);
+            };
+
+            if (req.method === "GET" && url.pathname === "/chess/leaderboard") {
+                if (!checkRate(clientIp, "chess_r", 90, 60000)) return json({ error: "rate limited" }, 429);
+                const meId = String(url.searchParams.get("userId") || "").trim();
+                const lb = await loadLb();
+                const sorted = Object.values(lb).sort((a, b) => (b.elo || START_ELO) - (a.elo || START_ELO) || (b.wins || 0) - (a.wins || 0));
+                const top = sorted.slice(0, 100).map((p, idx) => ({
+                    rank: idx + 1,
+                    userId: p.userId,
+                    username: p.username || "Player",
+                    globalName: p.globalName || "",
+                    avatar: p.avatar || "",
+                    country: p.country || "",
+                    elo: p.elo || START_ELO,
+                    bestElo: p.bestElo || p.elo || START_ELO,
+                    wins: p.wins || 0,
+                    losses: p.losses || 0,
+                    draws: p.draws || 0,
+                    streak: p.streak || 0
+                }));
+                let me = null;
+                if (/^\d{15,22}$/.test(meId)) {
+                    const idx = sorted.findIndex(p => p.userId === meId);
+                    if (idx >= 0) me = Object.assign({ rank: idx + 1 }, sorted[idx]);
+                    else me = { rank: null, userId: meId, elo: START_ELO, bestElo: START_ELO, wins: 0, losses: 0, draws: 0, streak: 0 };
+                }
+                return json({ ok: true, leaderboard: top, total: sorted.length, me });
+            }
+
+            if (req.method === "GET" && url.pathname === "/chess/open") {
+                if (!checkRate(clientIp, "chess_r", 90, 60000)) return json({ error: "rate limited" }, 429);
+                const games = [];
+                try {
+                    const l = await env.RANKS.list({ prefix: "chess:g:", limit: 25 });
+                    const now = Date.now();
+                    for (const k of (l.keys || [])) {
+                        const m = k.metadata;
+                        if (m && m.status === "waiting" && m.created && (now - m.created) < 20 * 60 * 1000) {
+                            games.push({ code: k.name.slice(8), host: m.host || "Player", elo: m.elo || START_ELO, tc: m.tc || 300, created: m.created });
+                        }
+                    }
+                    games.sort((a, b) => b.created - a.created);
+                } catch { }
+                return json({ ok: true, games: games.slice(0, 12) });
+            }
+
+            if (req.method === "GET" && url.pathname === "/chess/game") {
+                if (!checkRate(clientIp, "chess_poll", 180, 60000)) return json({ error: "rate limited" }, 429);
+                const code = cleanCode(url.searchParams.get("code"));
+                if (!code) return json({ error: "invalid code" }, 400);
+                const raw = await env.RANKS.get("chess:g:" + code);
+                if (!raw) return json({ error: "game not found" }, 404);
+                try { return json({ ok: true, game: JSON.parse(raw) }); } catch { return json({ error: "corrupt game" }, 500); }
+            }
+
+            if (req.method === "POST" && url.pathname === "/chess/create") {
+                if (!checkRate(clientIp, "chess_w", 30, 60000)) return json({ error: "rate limited" }, 429);
+                let b; try { b = await readJsonBody(req, 4096); } catch { return json({ error: "bad json" }, 400); }
+                const uid = String(b.userId || "").trim();
+                if (!/^\d{15,22}$/.test(uid)) return json({ error: "invalid userId" }, 400);
+                const auth = await verifyOrClaimUser(env, uid, b.authToken);
+                if (!auth.ok) return json({ error: auth.error }, auth.status);
+                const lb = await loadLb();
+                const p = ensurePlayer(lb, b, cfCC);
+                const tc = [0, 60, 180, 300, 600, 900].includes(Number(b.timeControl)) ? Number(b.timeControl) : 300;
+                const wantColor = b.color === "black" ? "black" : (b.color === "random" ? (Math.random() < 0.5 ? "white" : "black") : "white");
+                const code = makeCode();
+                const seat = { userId: uid, username: p.username, globalName: p.globalName, avatar: p.avatar, country: p.country || cfCC, elo: p.elo };
+                const now = Date.now();
+                const game = {
+                    code,
+                    timeControl: tc,
+                    created: now,
+                    updated: now,
+                    status: "waiting",
+                    white: wantColor === "white" ? seat : null,
+                    black: wantColor === "black" ? seat : null,
+                    fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                    moves: [],
+                    lastMove: null,
+                    wTime: tc * 1000,
+                    bTime: tc * 1000,
+                    turnSince: 0,
+                    drawOffer: null,
+                    result: null,
+                    reason: null,
+                    eloDelta: null,
+                    eloSettled: false
+                };
+                await env.RANKS.put("chess:g:" + code, JSON.stringify(game), {
+                    expirationTtl: 86400,
+                    metadata: { status: "waiting", host: seat.globalName || seat.username, elo: seat.elo, tc, created: now }
+                });
+                return json({ ok: true, game });
+            }
+
+            if (req.method === "POST" && url.pathname === "/chess/join") {
+                if (!checkRate(clientIp, "chess_w", 30, 60000)) return json({ error: "rate limited" }, 429);
+                let b; try { b = await readJsonBody(req, 4096); } catch { return json({ error: "bad json" }, 400); }
+                const uid = String(b.userId || "").trim();
+                const code = cleanCode(b.code);
+                if (!/^\d{15,22}$/.test(uid) || !code) return json({ error: "invalid request" }, 400);
+                const auth = await verifyOrClaimUser(env, uid, b.authToken);
+                if (!auth.ok) return json({ error: auth.error }, auth.status);
+                const raw = await env.RANKS.get("chess:g:" + code);
+                if (!raw) return json({ error: "Game not found or expired" }, 404);
+                const game = JSON.parse(raw);
+                if (game.white && game.white.userId === uid) return json({ ok: true, game });
+                if (game.black && game.black.userId === uid) return json({ ok: true, game });
+                if (game.status !== "waiting") return json({ error: "Game already full" }, 409);
+                const lb = await loadLb();
+                const p = ensurePlayer(lb, b, cfCC);
+                const seat = { userId: uid, username: p.username, globalName: p.globalName, avatar: p.avatar, country: p.country || cfCC, elo: p.elo };
+                if (!game.white) game.white = seat;
+                else if (!game.black) game.black = seat;
+                else return json({ error: "Game already full" }, 409);
+                game.status = "playing";
+                game.turnSince = Date.now();
+                game.updated = Date.now();
+                await env.RANKS.put("chess:g:" + code, JSON.stringify(game), {
+                    expirationTtl: 86400,
+                    metadata: { status: "playing", created: game.created }
+                });
+                return json({ ok: true, game });
+            }
+
+            if (req.method === "POST" && url.pathname === "/chess/move") {
+                if (!checkRate(clientIp, "chess_m", 120, 60000)) return json({ error: "rate limited" }, 429);
+                let b; try { b = await readJsonBody(req, 8192); } catch { return json({ error: "bad json" }, 400); }
+                const uid = String(b.userId || "").trim();
+                const code = cleanCode(b.code);
+                if (!/^\d{15,22}$/.test(uid) || !code) return json({ error: "invalid request" }, 400);
+                const auth = await verifyOrClaimUser(env, uid, b.authToken);
+                if (!auth.ok) return json({ error: auth.error }, auth.status);
+                const raw = await env.RANKS.get("chess:g:" + code);
+                if (!raw) return json({ error: "Game not found" }, 404);
+                const game = JSON.parse(raw);
+                if (game.status !== "playing") return json({ error: "Game not active", game }, 409);
+                const turnColor = (String(game.fen || "").split(" ")[1] === "b") ? "black" : "white";
+                const expectedSeat = turnColor === "white" ? game.white : game.black;
+                if (!expectedSeat || expectedSeat.userId !== uid) return json({ error: "Not your turn", game }, 409);
+                const nextFen = String(b.fen || "").trim();
+                if (!nextFen || nextFen.length > 140 || nextFen.split(" ").length < 4) return json({ error: "Invalid FEN" }, 400);
+
+                const now = Date.now();
+                if (game.timeControl > 0 && game.turnSince > 0) {
+                    const elapsed = Math.max(0, now - game.turnSince);
+                    if (turnColor === "white") game.wTime = Math.max(0, game.wTime - elapsed);
+                    else game.bTime = Math.max(0, game.bTime - elapsed);
+                }
+                game.fen = nextFen;
+                game.moves.push({
+                    san: String(b.san || "").slice(0, 16),
+                    from: Number(b.from),
+                    to: Number(b.to),
+                    by: turnColor === "white" ? "w" : "b",
+                    t: now
+                });
+                if (game.moves.length > 500) game.moves = game.moves.slice(-500);
+                game.lastMove = { from: Number(b.from), to: Number(b.to) };
+                game.turnSince = now;
+                game.drawOffer = null;
+                game.updated = now;
+
+                if (b.status === "finished" && ["white", "black", "draw"].includes(b.result)) {
+                    game.status = "finished";
+                    game.result = b.result;
+                    game.reason = String(b.reason || "Checkmate").slice(0, 48);
+                    await settlePvpElo(game);
+                }
+                await env.RANKS.put("chess:g:" + code, JSON.stringify(game), {
+                    expirationTtl: 86400,
+                    metadata: { status: game.status, created: game.created }
+                });
+                return json({ ok: true, game });
+            }
+
+            if (req.method === "POST" && url.pathname === "/chess/action") {
+                if (!checkRate(clientIp, "chess_w", 45, 60000)) return json({ error: "rate limited" }, 429);
+                let b; try { b = await readJsonBody(req, 4096); } catch { return json({ error: "bad json" }, 400); }
+                const uid = String(b.userId || "").trim();
+                const code = cleanCode(b.code);
+                const action = String(b.action || "");
+                if (!/^\d{15,22}$/.test(uid) || !code) return json({ error: "invalid request" }, 400);
+                const auth = await verifyOrClaimUser(env, uid, b.authToken);
+                if (!auth.ok) return json({ error: auth.error }, auth.status);
+                const raw = await env.RANKS.get("chess:g:" + code);
+                if (!raw) return json({ error: "Game not found" }, 404);
+                const game = JSON.parse(raw);
+                const isW = game.white && game.white.userId === uid;
+                const isB = game.black && game.black.userId === uid;
+                if (!isW && !isB) return json({ error: "Not in game" }, 403);
+                if (game.status !== "playing") return json({ ok: true, game });
+                const now = Date.now();
+                if (action === "resign") {
+                    game.status = "finished";
+                    game.result = isW ? "black" : "white";
+                    game.reason = "Resignation";
+                    await settlePvpElo(game);
+                } else if (action === "offer_draw") {
+                    game.drawOffer = isW ? "white" : "black";
+                } else if (action === "decline_draw") {
+                    game.drawOffer = null;
+                } else if (action === "accept_draw" && game.drawOffer && game.drawOffer !== (isW ? "white" : "black")) {
+                    game.status = "finished";
+                    game.result = "draw";
+                    game.reason = "Mutual Agreement";
+                    game.drawOffer = null;
+                    await settlePvpElo(game);
+                } else if (action === "timeout" && game.timeControl > 0 && game.turnSince > 0) {
+                    const turnColor = (String(game.fen || "").split(" ")[1] === "b") ? "black" : "white";
+                    const elapsed = Math.max(0, now - game.turnSince);
+                    const rem = (turnColor === "white" ? game.wTime : game.bTime) - elapsed;
+                    if (rem <= 1500) {
+                        if (turnColor === "white") game.wTime = 0; else game.bTime = 0;
+                        game.status = "finished";
+                        game.result = turnColor === "white" ? "black" : "white";
+                        game.reason = "Timeout";
+                        await settlePvpElo(game);
+                    }
+                }
+                game.updated = now;
+                await env.RANKS.put("chess:g:" + code, JSON.stringify(game), {
+                    expirationTtl: 86400,
+                    metadata: { status: game.status, created: game.created }
+                });
+                return json({ ok: true, game });
+            }
+
+            if (req.method === "POST" && url.pathname === "/chess/bot-result") {
+                if (!checkRate(clientIp, "chess_bot", 8, 60000)) return json({ error: "rate limited" }, 429);
+                let b; try { b = await readJsonBody(req, 4096); } catch { return json({ error: "bad json" }, 400); }
+                const uid = String(b.userId || "").trim();
+                if (!/^\d{15,22}$/.test(uid)) return json({ error: "invalid userId" }, 400);
+                const auth = await verifyOrClaimUser(env, uid, b.authToken);
+                if (!auth.ok) return json({ error: auth.error }, auth.status);
+                const botElo = Math.max(400, Math.min(2000, Math.round(Number(b.botElo) || 800)));
+                const outcome = ["win", "loss", "draw"].includes(b.result) ? b.result : "";
+                if (!outcome) return json({ error: "invalid result" }, 400);
+                const lb = await loadLb();
+                const p = ensurePlayer(lb, b, cfCC);
+                const score = outcome === "win" ? 1 : (outcome === "draw" ? 0.5 : 0);
+                let delta = calcDelta(p.elo, botElo, score);
+                // Keep bot games fair on the worldwide leaderboard (can't farm low bots past their rating band)
+                if (outcome === "win" && p.elo > botElo + 250) delta = Math.min(delta, 2);
+                delta = Math.max(-32, Math.min(32, delta));
+                applyResult(p, delta, outcome);
+                await saveLb(lb);
+                return json({ ok: true, elo: p.elo, delta, player: p });
+            }
+
+            return json({ error: "unknown chess route" }, 404);
+        }
+
         // ---- public interactions: vote in a poll / join a giveaway (bound per-user; one per user) ----
         if (req.method === "POST" && url.pathname === "/poll/vote") {
             if (!checkRate(clientIp, "pub", 45, 60000)) return json({ error: "rate limited" }, 429);

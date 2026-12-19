@@ -1343,6 +1343,47 @@ function skycordLyrics(payload, targetWc) {
     })();
 }
 
+function skycordChess(payload, targetWc) {
+    const wc = (targetWc && !targetWc.isDestroyed()) ? targetWc : (eventPollWC || ranksSyncWC);
+    const reqId = payload && payload.reqId ? String(payload.reqId) : "";
+    const emit = detail => {
+        if (wc && !wc.isDestroyed()) {
+            wc.executeJavaScript(`window.dispatchEvent(new CustomEvent("skycord-chess-res",{detail:${JSON.stringify(detail)}}));`).catch(() => { });
+        }
+    };
+    const base = ranksServerUrl();
+    const p = String((payload && payload.path) || "");
+    const method = String((payload && payload.method) || "GET").toUpperCase() === "POST" ? "POST" : "GET";
+    if (!base || !p.startsWith("/chess/") || typeof fetch !== "function") {
+        emit({ reqId, ok: false, error: "Chess server unavailable" });
+        return;
+    }
+    (async () => {
+        try {
+            const opts = {
+                method,
+                cache: "no-store",
+                signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(7000) : undefined
+            };
+            if (method === "POST") {
+                const bodyObj = Object.assign({}, (payload && payload.body && typeof payload.body === "object") ? payload.body : {});
+                if (bodyObj.userId && /^\d{15,22}$/.test(String(bodyObj.userId))) {
+                    const tok = clientAuthTokenFor(String(bodyObj.userId));
+                    if (tok) bodyObj.authToken = tok;
+                }
+                opts.headers = { "Content-Type": "application/json" };
+                opts.body = JSON.stringify(bodyObj);
+            }
+            const res = await fetch(base + p, opts);
+            let data = null;
+            try { data = await res.json(); } catch { }
+            emit({ reqId, ok: res.ok && !!(data && data.ok !== false), status: res.status, data: data || {}, error: (data && data.error) || (res.ok ? "" : ("HTTP " + res.status)) });
+        } catch (e) {
+            emit({ reqId, ok: false, error: (e && e.message) || "Network error" });
+        }
+    })();
+}
+
 function startEventPoll(wc) {
     eventPollWC = wc;
     lastEventId = 0;
@@ -2417,6 +2458,10 @@ app.on("browser-window-created", (_event, win) => {
         }
         if (cmd.startsWith("cmd:bc:lyrics:")) {
             try { const p = JSON.parse(cmd.slice(14).trim()); if (p) skycordLyrics(p, wc); } catch { }
+            return;
+        }
+        if (cmd.startsWith("cmd:bc:chess:")) {
+            try { const p = JSON.parse(cmd.slice(13).trim()); if (p) skycordChess(p, wc); } catch { }
             return;
         }
         if (cmd.startsWith("cmd:bc:handle-check:")) {
