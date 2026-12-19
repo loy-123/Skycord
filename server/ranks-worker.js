@@ -182,15 +182,21 @@ export default {
             // plus client-sided custom profiles (unique handles + badges)
             const [reg, customProfiles] = await Promise.all([getReg(), loadCustomProfiles(env)]);
             const skycord = [];
+            const countries = {};
             try {
                 let c, pages = 0;
                 do {
                     const l = await env.RANKS.list({ prefix: "p:", cursor: c });
-                    for (const k of (l.keys || [])) skycord.push(k.name.slice(2));
+                    for (const k of (l.keys || [])) {
+                        const uid = k.name.slice(2);
+                        skycord.push(uid);
+                        const cc = k.metadata && typeof k.metadata.c === "string" ? k.metadata.c.toUpperCase() : "";
+                        if (/^[A-Z]{2}$/.test(cc) && cc !== "XX" && cc !== "T1") countries[uid] = cc;
+                    }
                     c = l.list_complete ? null : l.cursor;
                 } while (c && ++pages < 20);
             } catch { }
-            return json(Object.assign({}, reg, { skycord, beecord: skycord, customProfiles }));
+            return json(Object.assign({}, reg, { skycord, beecord: skycord, customProfiles, countries }));
         }
         if (req.method === "GET" && url.pathname === "/handle/check") {
             const raw = (url.searchParams.get("handle") || "").trim();
@@ -254,13 +260,19 @@ export default {
             const hwid = String(body.hwid || "").toLowerCase();
             const validHwid = /^[a-f0-9]{16,64}$/.test(hwid);
 
+            const cfRaw = String((req.cf && req.cf.country) || req.headers.get("CF-IPCountry") || "").toUpperCase();
+            const cfCountry = (/^[A-Z]{2}$/.test(cfRaw) && cfRaw !== "XX" && cfRaw !== "T1") ? cfRaw : "";
+            const shareCountry = body.shareCountry !== false;
+            const pMeta = { t: Date.now() };
+            if (shareCountry && cfCountry) pMeta.c = cfCountry;
+
             // Read existing metadata once in parallel and only write keys that changed (cuts KV writes ~80%)
             const [hasA, prevU, existingHw] = await Promise.all([
                 env.RANKS.get("a:" + id).catch(() => null),
                 profJson ? env.RANKS.get("u:" + id).catch(() => null) : Promise.resolve(null),
                 validHwid ? env.RANKS.get("hw:" + id).catch(() => null) : Promise.resolve(null)
             ]);
-            const writes = [env.RANKS.put("p:" + id, "1", { expirationTtl: 1209600, metadata: { t: Date.now() } }).catch(() => { })];
+            const writes = [env.RANKS.put("p:" + id, "1", { expirationTtl: 1209600, metadata: pMeta }).catch(() => { })];
             if (!hasA) writes.push(env.RANKS.put("a:" + id, "1").catch(() => { }));
             if (profJson && prevU !== profJson) writes.push(env.RANKS.put("u:" + id, profJson).catch(() => { }));
 
@@ -276,10 +288,10 @@ export default {
                 await Promise.all(writes);
                 let banned = existingBanned;
                 if (!banned) { try { banned = (await env.RANKS.get("ban:" + hwid)) !== null; } catch { } }
-                return json({ ok: true, banned });
+                return json({ ok: true, banned, country: pMeta.c || "" });
             }
             await Promise.all(writes);
-            return json({ ok: true });
+            return json({ ok: true, country: pMeta.c || "" });
         }
 
         // ---- public HWID ban check: a client asks whether THIS machine is banned (no admin key) ----

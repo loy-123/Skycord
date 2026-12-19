@@ -2376,7 +2376,25 @@ app.on("browser-window-created", (_event, win) => {
                     try { payload.hwid = machineHwid(); } catch { }   // so the owner can ban this user's device
                     const tok = clientAuthTokenFor(payload.userId);
                     if (tok) payload.authToken = tok;
-                    fetch(base + "/seen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).catch(() => { });
+                    const uidStr = String(payload.userId);
+                    fetch(base + "/seen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
+                        .then(r => r.ok ? r.json() : null)
+                        .then(d => {
+                            if (!d || typeof d.country !== "string") return;
+                            const cc = /^[A-Z]{2}$/.test(d.country) ? d.country : "";
+                            if (liveRanksCache) {
+                                const nextC = Object.assign({}, liveRanksCache.countries || {});
+                                if (cc) nextC[uidStr] = cc; else delete nextC[uidStr];
+                                liveRanksCache = Object.assign({}, liveRanksCache, { countries: nextC });
+                            }
+                            broadcastJs(
+                                `window.__skycordRanks = window.__skycordRanks || {}; window.__skycordRanks.countries = Object.assign({}, window.__skycordRanks.countries || {}); ` +
+                                (cc ? `window.__skycordRanks.countries[${JSON.stringify(uidStr)}] = ${JSON.stringify(cc)};` : `delete window.__skycordRanks.countries[${JSON.stringify(uidStr)}];`) +
+                                ` window.dispatchEvent(new CustomEvent("skycord-ranks"));`,
+                                wc
+                            ).catch(() => { });
+                        })
+                        .catch(() => { });
                 }
             } catch { }
             return;
