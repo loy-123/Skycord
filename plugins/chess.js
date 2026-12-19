@@ -43,13 +43,20 @@ window.Skycord.definePlugin({
             { id: "sf3000",  name: "Stockfish-3000", elo: 3000, tag: "Engine Boss",  desc: "Maximum 4-ply + deep quiescence engine. Good luck.",         depth: 4, qDepth: 5, noise: 0,   randChance: 0.0,  color: "#9b59b6", strong: true, maxMs: 900, maxNodes: 120000 }
         ];
 
-        const TIME_CONTROLS = [
-            { sec: 180, label: "3 min (Blitz)" },
-            { sec: 300, label: "5 min (Blitz)" },
-            { sec: 600, label: "10 min (Rapid)" },
-            { sec: 900, label: "15 min (Rapid)" },
-            { sec: 0,   label: "Unlimited" }
+        const GAME_MODES = [
+            { key: "1+0",   cat: "bullet",    icon: "\u26A1", catName: "Bullet",    short: "1 min",   label: "\u26A1 Bullet 1+0",   sec: 60,   inc: 0 },
+            { key: "1+1",   cat: "bullet",    icon: "\u26A1", catName: "Bullet",    short: "1 | 1",   label: "\u26A1 Bullet 1+1",   sec: 60,   inc: 1 },
+            { key: "2+1",   cat: "bullet",    icon: "\u26A1", catName: "Bullet",    short: "2 | 1",   label: "\u26A1 Bullet 2+1",   sec: 120,  inc: 1 },
+            { key: "3+0",   cat: "blitz",     icon: "\uD83D\uDD25", catName: "Blitz", short: "3 min",  label: "\uD83D\uDD25 Blitz 3+0",  sec: 180,  inc: 0 },
+            { key: "3+2",   cat: "blitz",     icon: "\uD83D\uDD25", catName: "Blitz", short: "3 | 2",  label: "\uD83D\uDD25 Blitz 3+2",  sec: 180,  inc: 2 },
+            { key: "5+0",   cat: "blitz",     icon: "\uD83D\uDD25", catName: "Blitz", short: "5 min",  label: "\uD83D\uDD25 Blitz 5+0",  sec: 300,  inc: 0 },
+            { key: "5+3",   cat: "blitz",     icon: "\uD83D\uDD25", catName: "Blitz", short: "5 | 3",  label: "\uD83D\uDD25 Blitz 5+3",  sec: 300,  inc: 3 },
+            { key: "10+0",  cat: "rapid",     icon: "\u23F1", catName: "Rapid",     short: "10 min",  label: "\u23F1 Rapid 10+0",   sec: 600,  inc: 0 },
+            { key: "15+10", cat: "rapid",     icon: "\u23F1", catName: "Rapid",     short: "15 | 10", label: "\u23F1 Rapid 15+10",  sec: 900,  inc: 10 },
+            { key: "30+0",  cat: "rapid",     icon: "\u23F1", catName: "Rapid",     short: "30 min",  label: "\u23F1 Rapid 30+0",   sec: 1800, inc: 0 },
+            { key: "0+0",   cat: "unlimited", icon: "\u221E", catName: "No Clock",  short: "No Clock",label: "\u221E Unlimited",    sec: 0,    inc: 0 }
         ];
+        const getModeObj = key => GAME_MODES.find(m => m.key === key) || GAME_MODES[5]; // default Blitz 5+0
 
         // ---------- Crisp Chess.com-style Staunton SVG pieces (100% inline, zero CSP issues) ----------
         function pieceSvg(ch) {
@@ -797,9 +804,9 @@ window.Skycord.definePlugin({
             || document.querySelector('[class*="channelTextArea"] [role="textbox"][data-slate-editor="true"]')
             || document.querySelector('[role="textbox"][data-slate-editor="true"]');
 
-        function dropInviteToChat(code, tcSec) {
-            const tcTxt = tcSec > 0 ? `${Math.round(tcSec / 60)}+0` : "Unlimited";
-            const text = `\u265F\uFE0F Skycord Chess Challenge (${tcTxt}) \u2014 Code: ${code}`;
+        function dropInviteToChat(code, modeObjOrLabel) {
+            const mLbl = typeof modeObjOrLabel === "string" ? modeObjOrLabel : (modeObjOrLabel ? modeObjOrLabel.label : "Blitz 5+0");
+            const text = `\u265F\uFE0F Skycord Chess Challenge (${mLbl}) \u2014 Code: ${code}`;
             const box = findEditor();
             if (box) {
                 box.focus();
@@ -1077,15 +1084,36 @@ window.Skycord.definePlugin({
 }
 .sc-ch-sw.on{background:#81b64c;justify-content:flex-end}
 .sc-ch-sw i{width:14px;height:14px;border-radius:50%;background:#fff;display:block}
+.sc-ch-mode-box{display:flex;flex-direction:column;gap:5px;padding:8px;border-radius:8px;background:#1f1d1a;border:1px solid rgba(255,255,255,.07)}
+.sc-ch-mode-cat{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.sc-ch-mode-tag{width:54px;flex:0 0 auto;font-size:10.5px;font-weight:700;color:rgba(255,255,255,.65);display:inline-flex;align-items:center;gap:3px}
+.sc-ch-mchip{
+    flex:1;min-width:44px;height:25px;padding:0 6px;border-radius:6px;
+    border:1px solid rgba(255,255,255,.1);background:#2c2a27;color:#ddd;
+    font-size:11px;font-weight:700;cursor:pointer;transition:all .1s;
+    font-family:ui-monospace,Consolas,monospace;
+}
+.sc-ch-mchip:hover{background:#3a3733;color:#fff}
+.sc-ch-mchip.sel{background:rgba(129,182,76,.22);border-color:#81b64c;color:#c2f086}
 `);
 
         // ---------- Game Controller State ----------
         let overlay = null;
         let activeTab = "play"; // play | moves | leaderboard
         let selectedBotId = "elani";
-        let selectedTc = 300;
+        let selectedModeKey = api.settings.get("modeKey", "5+0");
+        let selectedTc = getModeObj(selectedModeKey).sec;
+        let selectedInc = getModeObj(selectedModeKey).inc;
         let selectedSide = "white";
         let boardThemeKey = api.settings.get("boardTheme", "chesscom");
+
+        const setModeKey = key => {
+            const m = getModeObj(key);
+            selectedModeKey = m.key;
+            selectedTc = m.sec;
+            selectedInc = m.inc;
+            api.settings.set("modeKey", m.key);
+        };
 
         let mode = "bot"; // bot | pvp
         let myColor = "w";
@@ -1205,9 +1233,10 @@ window.Skycord.definePlugin({
             }
             const me = getMe();
             if (!me.userId) { api.toast("Discord user not ready yet", "#f0b232", 2000); return; }
+            const md = getModeObj(selectedModeKey);
             const r = await chessApi("POST", "/chess/duel", {
                 userId: me.userId, username: me.username, globalName: me.globalName, avatar: me.avatar,
-                target, timeControl: selectedTc, color: selectedSide
+                target, timeControl: md.sec, increment: md.inc, modeKey: md.key, color: selectedSide
             });
             if (r.data && r.data.nextDuelAt) {
                 nextDuelAt = Number(r.data.nextDuelAt);
@@ -1238,7 +1267,8 @@ window.Skycord.definePlugin({
                 duelToastEl.remove();
             }
             playSfx("check");
-            const tcTxt = duel.tc > 0 ? `${Math.round(duel.tc / 60)}+0 Ranked` : "Unlimited Ranked";
+            const modeLbl = duel.modeLabel || (duel.tc > 0 ? `${Math.round(duel.tc / 60)}+${duel.inc || 0}` : "Unlimited");
+            const tcTxt = `${modeLbl} \u00B7 Ranked`;
             const av = h("div", { class: "sc-ch-av", style: "width:32px;height:32px" });
             const url = avatarUrl(duel.fromId, duel.fromAvatar);
             if (url) av.append(h("img", { src: url, alt: "" }));
@@ -1495,7 +1525,13 @@ window.Skycord.definePlugin({
             if (moveList.length > prevLen && prevStatus === "playing") {
                 const last = moveList[moveList.length - 1];
                 const san = (last && last.san) || "";
-                if (san.includes("+") || san.includes("#")) playSfx("check");
+                // Apply Fischer increment in bot mode
+            if (mode === "bot" && selectedTc > 0 && selectedInc > 0) {
+                if (movedBy === "w") wTimeMs += selectedInc * 1000;
+                else bTimeMs += selectedInc * 1000;
+            }
+
+            if (san.includes("+") || san.includes("#")) playSfx("check");
                 else if (san.startsWith("O-O")) playSfx("castle");
                 else if (san.includes("x")) playSfx("capture");
                 else playSfx("move");
@@ -1531,9 +1567,10 @@ window.Skycord.definePlugin({
         async function createPvpMatch() {
             const me = getMe();
             if (!me.userId) { api.toast("Discord user not ready yet", "#f0b232", 2000); return; }
+            const md = getModeObj(selectedModeKey);
             const r = await chessApi("POST", "/chess/create", {
                 userId: me.userId, username: me.username, globalName: me.globalName, avatar: me.avatar,
-                timeControl: selectedTc, color: selectedSide
+                timeControl: md.sec, increment: md.inc, modeKey: md.key, color: selectedSide
             });
             if (!r.ok || !r.data || !r.data.game) {
                 api.toast(r.error || "Could not create match (deploy updated ranks-worker.js)", "#f25f66", 3200);
@@ -1637,6 +1674,12 @@ window.Skycord.definePlugin({
             selectedSq = -1;
             legalForSel = [];
             pendingPromo = null;
+
+            // Apply Fischer increment in bot mode
+            if (mode === "bot" && selectedTc > 0 && selectedInc > 0) {
+                if (movedBy === "w") wTimeMs += selectedInc * 1000;
+                else bTimeMs += selectedInc * 1000;
+            }
 
             if (san.includes("+") || san.includes("#")) playSfx("check");
             else if (match.castle) playSfx("castle");
@@ -1867,15 +1910,6 @@ window.Skycord.definePlugin({
             body.replaceChildren();
 
             if (activeTab === "play") {
-                // Time control & color row
-                const tcSel = h("select", { class: "sc-ch-sel" });
-                for (const t of TIME_CONTROLS) {
-                    const o = h("option", { value: String(t.sec) }, t.label);
-                    if (t.sec === selectedTc) o.selected = true;
-                    tcSel.append(o);
-                }
-                tcSel.addEventListener("change", () => { selectedTc = Number(tcSel.value); });
-
                 const sideSel = h("select", { class: "sc-ch-sel" },
                     h("option", { value: "white" }, "Play White"),
                     h("option", { value: "black" }, "Play Black"),
@@ -1896,19 +1930,48 @@ window.Skycord.definePlugin({
                     renderBoard();
                 });
 
+                // Chess.com-style Mode Picker (Bullet / Blitz / Rapid / Unlimited)
+                const modeBox = h("div", { class: "sc-ch-mode-box" });
+                const groups = [
+                    { cat: "bullet",    label: "\u26A1 Bullet" },
+                    { cat: "blitz",     label: "\uD83D\uDD25 Blitz" },
+                    { cat: "rapid",     label: "\u23F1 Rapid" },
+                    { cat: "unlimited", label: "\u221E Free" }
+                ];
+                for (const g of groups) {
+                    const row = h("div", { class: "sc-ch-mode-cat" }, h("span", { class: "sc-ch-mode-tag" }, g.label));
+                    for (const m of GAME_MODES.filter(x => x.cat === g.cat)) {
+                        const chip = h("button", {
+                            type: "button",
+                            class: "sc-ch-mchip" + (selectedModeKey === m.key ? " sel" : ""),
+                            title: m.label
+                        }, m.short);
+                        chip.addEventListener("click", () => {
+                            setModeKey(m.key);
+                            renderSidebarBody();
+                        });
+                        row.append(chip);
+                    }
+                    modeBox.append(row);
+                }
+
+                const curMode = getModeObj(selectedModeKey);
                 body.append(
-                    h("div", { class: "sc-ch-sec" }, "Competitive Ranked (PvP Only · ELO)"),
-                    h("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:6px" }, tcSel, sideSel)
+                    h("div", { class: "sc-ch-sec" }, `Game Mode \u00B7 ${curMode.label}`),
+                    modeBox,
+                    h("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:6px" }, sideSel, themeSel),
+                    h("div", { class: "sc-ch-sec", style: "margin-top:2px" }, "Competitive Ranked (PvP Only · ELO)")
                 );
 
-                // Direct Duel any Skycord user (even if not friends!) with 5m cooldown
+                // Direct Duel any Skycord user (even if not friends!) with chosen mode & 5m cooldown
                 const duelInp = h("input", { class: "sc-ch-inp", placeholder: "Duel @handle or Skycord name" });
                 const duelOnCd = nextDuelAt > Date.now();
                 const duelBtn = h("button", {
                     type: "button",
                     id: "sc-ch-duel-btn",
                     class: "sc-ch-btn",
-                    style: "flex:0 0 auto;padding:0 12px;background:#81b64c;color:#fff;border:0" + (duelOnCd ? ";opacity:.55;cursor:not-allowed" : "")
+                    style: "flex:0 0 auto;padding:0 12px;background:#81b64c;color:#fff;border:0" + (duelOnCd ? ";opacity:.55;cursor:not-allowed" : ""),
+                    title: `Challenge in ${curMode.label}`
                 }, duelOnCd ? `\u2694 ${fmtMinSec(nextDuelAt - Date.now())}` : "\u2694 Duel");
                 duelBtn.addEventListener("click", () => sendDirectDuel(duelInp.value));
                 duelInp.addEventListener("keydown", e => { if (e.key === "Enter") sendDirectDuel(duelInp.value); });
@@ -1917,7 +1980,7 @@ window.Skycord.definePlugin({
                 const swBtn = h("button", { type: "button", class: "sc-ch-sw" + (allowDuels ? " on" : ""), title: "Allow incoming Chess duel requests from other Skycord users" }, h("i"));
                 swBtn.addEventListener("click", () => setAllowDuelsPref(!allowDuels));
 
-                const createBtn = h("button", { type: "button", class: "sc-ch-btn-green" }, "\u265F Create Room Invite");
+                const createBtn = h("button", { type: "button", class: "sc-ch-btn-green" }, `\u265F Create ${curMode.catName} (${curMode.short}) Room`);
                 createBtn.addEventListener("click", createPvpMatch);
 
                 const codeInp = h("input", { class: "sc-ch-inp", placeholder: "Join code (e.g. SKY-4927)", maxlength: "10" });
@@ -1935,10 +1998,11 @@ window.Skycord.definePlugin({
                 if (openGames.length) {
                     body.append(h("div", { class: "sc-ch-sec", style: "margin-top:2px" }, "Open Friend Challenges"));
                     for (const g of openGames.slice(0, 4)) {
+                        const mTxt = g.modeLabel || (g.tc ? `${Math.round(g.tc / 60)}+${g.inc || 0}` : "Unlimited");
                         const row = h("div", { class: "sc-ch-lb-row", style: "padding:6px 8px" },
                             h("div", { style: "min-width:0;flex:1" },
                                 h("div", { style: "font-size:12px;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" }, g.host),
-                                h("div", { style: "font-size:10.5px;color:rgba(255,255,255,.55)" }, `${g.code} \u00B7 ELO ${g.elo} \u00B7 ${g.tc ? Math.round(g.tc / 60) + "m" : "No clock"}`)
+                                h("div", { style: "font-size:10.5px;color:rgba(255,255,255,.55)" }, `${g.code} \u00B7 ELO ${g.elo} \u00B7 ${mTxt}`)
                             ),
                             (() => {
                                 const jb = h("button", { type: "button", class: "sc-ch-btn", style: "background:#81b64c;color:#fff;border:0;padding:4px 10px" }, "Play");
@@ -1963,21 +2027,16 @@ window.Skycord.definePlugin({
                     card.addEventListener("click", () => startBotMatch(b.id));
                     body.append(card);
                 }
-
-                body.append(
-                    h("div", { class: "sc-ch-sec", style: "margin-top:2px" }, "Board Theme"),
-                    themeSel
-                );
             } else if (activeTab === "moves") {
                 if (mode === "pvp" && pvpCode && gameStatus === "waiting") {
                     const dropBtn = h("button", { type: "button", class: "sc-ch-btn-green" }, "\uD83D\uDCE8 Drop Challenge in Chat");
-                    dropBtn.addEventListener("click", () => dropInviteToChat(pvpCode, pvpGame ? pvpGame.timeControl : selectedTc));
+                    dropBtn.addEventListener("click", () => dropInviteToChat(pvpCode, (pvpGame && pvpGame.modeLabel) || getModeObj(selectedModeKey)));
                     const copyBtn = h("button", { type: "button", class: "sc-ch-btn" }, "Copy Code");
                     copyBtn.addEventListener("click", () => {
                         try { navigator.clipboard.writeText(pvpCode); api.toast("Copied " + pvpCode, "#81b64c", 1600); } catch { }
                     });
                     body.append(h("div", { class: "sc-ch-room-box" },
-                        h("div", { style: "font-size:11.5px;color:rgba(255,255,255,.7)" }, "Waiting for friend to join\u2026"),
+                        h("div", { style: "font-size:11.5px;color:rgba(255,255,255,.7)" }, `Waiting for opponent (${(pvpGame && pvpGame.modeLabel) || getModeObj(selectedModeKey).label})\u2026`),
                         h("div", { class: "sc-ch-code" }, pvpCode),
                         dropBtn, copyBtn
                     ));
@@ -2000,8 +2059,9 @@ window.Skycord.definePlugin({
                     ));
                 }
 
+                const activeModeLbl = mode === "pvp" ? ((pvpGame && pvpGame.modeLabel) || "") : getModeObj(selectedModeKey).label;
                 const statusText = gameStatus === "playing"
-                    ? ((st.turn === myColor ? "Your turn" : (mode === "bot" ? activeBot.name + " thinking\u2026" : "Opponent's turn")) + (mode === "pvp" ? ` \u00B7 ${pvpCode}` : ""))
+                    ? ((st.turn === myColor ? "Your turn" : (mode === "bot" ? activeBot.name + " thinking\u2026" : "Opponent's turn")) + (activeModeLbl ? ` \u00B7 ${activeModeLbl}` : ""))
                     : (gameStatus === "finished" ? `${gameReason || "Game Over"}` : "Start a match from the Play tab");
                 body.append(h("div", { style: "font-size:12px;font-weight:700;color:#a3d160" }, statusText));
 

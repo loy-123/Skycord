@@ -345,6 +345,28 @@ export default {
             };
             const cfRaw = String((req.cf && req.cf.country) || req.headers.get("CF-IPCountry") || "").toUpperCase();
             const cfCC = (/^[A-Z]{2}$/.test(cfRaw) && cfRaw !== "XX" && cfRaw !== "T1") ? cfRaw : "";
+            const VALID_MODES = {
+                "1+0":  { tc: 60,   inc: 0,  cat: "bullet",    label: "Bullet 1+0" },
+                "1+1":  { tc: 60,   inc: 1,  cat: "bullet",    label: "Bullet 1+1" },
+                "2+1":  { tc: 120,  inc: 1,  cat: "bullet",    label: "Bullet 2+1" },
+                "3+0":  { tc: 180,  inc: 0,  cat: "blitz",     label: "Blitz 3+0" },
+                "3+2":  { tc: 180,  inc: 2,  cat: "blitz",     label: "Blitz 3+2" },
+                "5+0":  { tc: 300,  inc: 0,  cat: "blitz",     label: "Blitz 5+0" },
+                "5+3":  { tc: 300,  inc: 3,  cat: "blitz",     label: "Blitz 5+3" },
+                "10+0": { tc: 600,  inc: 0,  cat: "rapid",     label: "Rapid 10+0" },
+                "15+10":{ tc: 900,  inc: 10, cat: "rapid",     label: "Rapid 15+10" },
+                "30+0": { tc: 1800, inc: 0,  cat: "rapid",     label: "Rapid 30+0" },
+                "0+0":  { tc: 0,    inc: 0,  cat: "unlimited", label: "Unlimited" }
+            };
+            const resolveMode = b => {
+                const key = String((b && b.modeKey) || "").trim();
+                if (VALID_MODES[key]) return Object.assign({ key }, VALID_MODES[key]);
+                const rawTc = Number(b && b.timeControl);
+                const rawInc = Math.max(0, Math.min(30, Math.round(Number(b && b.increment) || 0)));
+                const fallbackKey = `${Number.isFinite(rawTc) ? Math.round(rawTc / 60) : 5}+${rawInc}`;
+                if (VALID_MODES[fallbackKey]) return Object.assign({ key: fallbackKey }, VALID_MODES[fallbackKey]);
+                return Object.assign({ key: "5+0" }, VALID_MODES["5+0"]);
+            };
             const cleanCode = raw => {
                 const c = String(raw || "").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 12);
                 return /^SKY-[A-Z0-9]{4}$/.test(c) ? c : "";
@@ -433,7 +455,7 @@ export default {
                     for (const k of (l.keys || [])) {
                         const m = k.metadata;
                         if (m && m.status === "waiting" && m.created && (now - m.created) < 20 * 60 * 1000) {
-                            games.push({ code: k.name.slice(8), host: m.host || "Player", elo: m.elo || START_ELO, tc: m.tc || 300, created: m.created });
+                            games.push({ code: k.name.slice(8), host: m.host || "Player", elo: m.elo || START_ELO, tc: m.tc || 0, inc: m.inc || 0, modeLabel: m.modeLabel || (m.tc ? `${Math.round(m.tc / 60)}+0` : "Unlimited"), created: m.created });
                         }
                     }
                     games.sort((a, b) => b.created - a.created);
@@ -459,7 +481,9 @@ export default {
                 if (!auth.ok) return json({ error: auth.error }, auth.status);
                 const lb = await loadLb();
                 const p = ensurePlayer(lb, b, cfCC);
-                const tc = [0, 60, 180, 300, 600, 900].includes(Number(b.timeControl)) ? Number(b.timeControl) : 300;
+                const md = resolveMode(b);
+                const tc = md.tc;
+                const inc = md.inc;
                 const wantColor = b.color === "black" ? "black" : (b.color === "random" ? (Math.random() < 0.5 ? "white" : "black") : "white");
                 const code = makeCode();
                 const seat = { userId: uid, username: p.username, globalName: p.globalName, avatar: p.avatar, country: p.country || cfCC, elo: p.elo };
@@ -467,6 +491,10 @@ export default {
                 const game = {
                     code,
                     timeControl: tc,
+                    increment: inc,
+                    modeKey: md.key,
+                    modeCat: md.cat,
+                    modeLabel: md.label,
                     created: now,
                     updated: now,
                     status: "waiting",
@@ -486,7 +514,7 @@ export default {
                 };
                 await env.RANKS.put("chess:g:" + code, JSON.stringify(game), {
                     expirationTtl: 86400,
-                    metadata: { status: "waiting", host: seat.globalName || seat.username, elo: seat.elo, tc, created: now }
+                    metadata: { status: "waiting", host: seat.globalName || seat.username, elo: seat.elo, tc, inc, modeLabel: md.label, created: now }
                 });
                 return json({ ok: true, game });
             }
@@ -553,8 +581,9 @@ export default {
                 const now = Date.now();
                 if (game.timeControl > 0 && game.turnSince > 0) {
                     const elapsed = Math.max(0, now - game.turnSince);
-                    if (turnColor === "white") game.wTime = Math.max(0, game.wTime - elapsed);
-                    else game.bTime = Math.max(0, game.bTime - elapsed);
+                    const incMs = Math.max(0, Number(game.increment || 0)) * 1000;
+                    if (turnColor === "white") game.wTime = Math.max(0, game.wTime - elapsed) + incMs;
+                    else game.bTime = Math.max(0, game.bTime - elapsed) + incMs;
                 }
                 game.fen = nextFen;
                 game.moves.push({
@@ -770,13 +799,19 @@ export default {
                 } catch { }
 
                 const p = ensurePlayer(lb, b, cfCC);
-                const tc = [0, 60, 180, 300, 600, 900].includes(Number(b.timeControl)) ? Number(b.timeControl) : 300;
+                const md = resolveMode(b);
+                const tc = md.tc;
+                const inc = md.inc;
                 const wantColor = b.color === "black" ? "black" : (b.color === "random" ? (Math.random() < 0.5 ? "white" : "black") : "white");
                 const code = makeCode();
                 const seat = { userId: uid, username: p.username, globalName: p.globalName, avatar: p.avatar, country: p.country || cfCC, elo: p.elo };
                 const game = {
                     code,
                     timeControl: tc,
+                    increment: inc,
+                    modeKey: md.key,
+                    modeCat: md.cat,
+                    modeLabel: md.label,
                     created: now,
                     updated: now,
                     status: "waiting",
@@ -811,6 +846,10 @@ export default {
                     fromAvatar: seat.avatar || "",
                     fromElo: seat.elo || START_ELO,
                     tc,
+                    inc,
+                    modeKey: md.key,
+                    modeCat: md.cat,
+                    modeLabel: md.label,
                     createdAt: now,
                     expiresAt: now + DUEL_CD_MS
                 });
@@ -820,7 +859,7 @@ export default {
                 await Promise.all([
                     env.RANKS.put("chess:g:" + code, JSON.stringify(game), {
                         expirationTtl: 86400,
-                        metadata: { status: "duel", host: seat.globalName || seat.username, elo: seat.elo, tc, created: now }
+                        metadata: { status: "duel", host: seat.globalName || seat.username, elo: seat.elo, tc, inc, modeLabel: md.label, created: now }
                     }),
                     env.RANKS.put("chess:inbox:" + targetId, JSON.stringify(inbox), { expirationTtl: 600 }),
                     env.RANKS.put("chess:cd:" + uid, JSON.stringify({ at: now, until: nextDuelAt }), { expirationTtl: 300 })
