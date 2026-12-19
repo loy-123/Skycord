@@ -1104,6 +1104,60 @@ window.Skycord.definePlugin({
         let activeBot = BOTS[2];
         let botThinking = false;
         let botThinkTimer = 0;
+        // Bot practice move timeline for instant Back (Undo) / Forward (Redo)
+        let botTimeline = [];
+        let botTimelineIdx = 0;
+
+        function pushBotSnapshot() {
+            if (mode !== "bot") return;
+            const snap = {
+                fen: toFen(st),
+                lastMove: lastMove ? { from: lastMove.from, to: lastMove.to } : null,
+                moveList: moveList.map(m => Object.assign({}, m)),
+                historyFens: historyFens.slice()
+            };
+            botTimeline = botTimeline.slice(0, botTimelineIdx + 1);
+            botTimeline.push(snap);
+            botTimelineIdx = botTimeline.length - 1;
+        }
+
+        function jumpBotTimeline(nextIdx) {
+            if (mode !== "bot" || nextIdx < 0 || nextIdx >= botTimeline.length) return;
+            clearTimeout(botThinkTimer);
+            botThinkTimer = 0;
+            botThinking = false;
+            botTimelineIdx = nextIdx;
+            const snap = botTimeline[botTimelineIdx];
+            st = parseFen(snap.fen);
+            lastMove = snap.lastMove ? { from: snap.lastMove.from, to: snap.lastMove.to } : null;
+            moveList = snap.moveList.map(m => Object.assign({}, m));
+            historyFens = snap.historyFens.slice();
+            selectedSq = -1;
+            legalForSel = [];
+            pendingPromo = null;
+            gameStatus = "playing";
+            gameResult = null;
+            gameReason = "";
+            lastEloChange = null;
+            playSfx("move");
+            renderAll();
+            startClocks();
+        }
+
+        function botStepBack() {
+            if (mode !== "bot" || botTimelineIdx <= 0) return;
+            // Jump back to the player's turn so you can immediately fix a misclick or try another move
+            let target = botTimelineIdx - 1;
+            if (target > 0 && parseFen(botTimeline[target].fen).turn !== myColor) target--;
+            jumpBotTimeline(target);
+        }
+
+        function botStepForward() {
+            if (mode !== "bot" || botTimelineIdx >= botTimeline.length - 1) return;
+            let target = botTimelineIdx + 1;
+            if (target < botTimeline.length - 1 && parseFen(botTimeline[target].fen).turn !== myColor) target++;
+            jumpBotTimeline(target);
+        }
 
         // PvP state
         let pvpCode = "";
@@ -1374,6 +1428,9 @@ window.Skycord.definePlugin({
             lastEloChange = null;
             wTimeMs = selectedTc * 1000;
             bTimeMs = selectedTc * 1000;
+            botTimeline = [];
+            botTimelineIdx = 0;
+            pushBotSnapshot();
             activeTab = "moves";
             renderAll();
             startClocks();
@@ -1602,6 +1659,7 @@ window.Skycord.definePlugin({
                 return;
             }
 
+            pushBotSnapshot();
             if (end.over) {
                 renderAll();
                 finishLocalBotGame(end.result, end.reason);
@@ -1963,6 +2021,37 @@ window.Skycord.definePlugin({
                 }
                 body.append(mvBox);
 
+                // Bot Practice Controls: Back (Undo), Forward (Redo), Restart Match
+                if (mode === "bot" && botTimeline.length > 0) {
+                    const canBack = botTimelineIdx > 0;
+                    const canFwd = botTimelineIdx < botTimeline.length - 1;
+                    const backBtn = h("button", {
+                        type: "button",
+                        class: "sc-ch-btn",
+                        style: "flex:1" + (canBack ? "" : ";opacity:.42;cursor:not-allowed"),
+                        title: "Take back last move (Left Arrow)"
+                    }, "\u25C0 Back");
+                    backBtn.addEventListener("click", botStepBack);
+
+                    const fwdBtn = h("button", {
+                        type: "button",
+                        class: "sc-ch-btn",
+                        style: "flex:1" + (canFwd ? "" : ";opacity:.42;cursor:not-allowed"),
+                        title: "Go forward to undone move (Right Arrow)"
+                    }, "Forward \u25B6");
+                    fwdBtn.addEventListener("click", botStepForward);
+
+                    const rstBtn = h("button", {
+                        type: "button",
+                        class: "sc-ch-btn",
+                        style: "flex:1",
+                        title: "Restart fresh game vs " + activeBot.name
+                    }, "\u21BA Reset");
+                    rstBtn.addEventListener("click", () => startBotMatch(activeBot.id));
+
+                    body.append(h("div", { style: "display:flex;gap:6px" }, backBtn, fwdBtn, rstBtn));
+                }
+
                 // Action bar
                 const flipBtn = h("button", { type: "button", class: "sc-ch-btn", style: "flex:1" }, "\u21C5 Flip");
                 flipBtn.addEventListener("click", () => { flipped = !flipped; renderAll(); });
@@ -2232,6 +2321,10 @@ window.Skycord.definePlugin({
         }, { throttle: 750 });
 
         api.on(window, "keydown", e => {
+            if (overlay && mode === "bot" && !e.target.closest("input,textarea,select")) {
+                if (e.key === "ArrowLeft") { e.preventDefault(); botStepBack(); return; }
+                if (e.key === "ArrowRight") { e.preventDefault(); botStepForward(); return; }
+            }
             if (e.key === "Escape" && overlay) { closeChess(); return; }
             if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey) return;
             if ((e.key || "").toLowerCase() !== "c") return;
