@@ -160,11 +160,10 @@ window.Skycord.definePlugin({
         // ---------- resolve chat message author ID (STRICTLY chat rows only) ----------
         let MS = null, SC = null, US = null;
         function getStores() {
-            const wp = window.Skycord && window.Skycord.wp;
-            if (!wp || typeof wp.findStore !== "function") return;
-            if (!MS) MS = wp.findStore("MessageStore");
-            if (!SC) SC = wp.findStore("SelectedChannelStore");
-            if (!US) US = wp.findStore("UserStore");
+            if (!api.stores || typeof api.stores.get !== "function") return;
+            if (!MS) MS = api.stores.get("MessageStore");
+            if (!SC) SC = api.stores.get("SelectedChannelStore");
+            if (!US) US = api.stores.get("UserStore");
         }
 
         function resolveChatAuthorId(el) {
@@ -177,6 +176,11 @@ window.Skycord.definePlugin({
                 }
                 const rep = el.closest('[class*="repliedMessage_"], [class*="threadMessageAccessory_"]');
                 if (rep && !api.settings.get("showInReplies", false)) return null;
+
+                // Fast path: reuse author ID already resolved by Skycord core on chat usernames
+                if (!rep && typeof el.__bcAuthor === "string" && /^\d{15,22}$/.test(el.__bcAuthor)) {
+                    return el.__bcAuthor;
+                }
 
                 const m = /chat-messages-(?:(\d+)-)?(\d+)/.exec(row.id);
                 if (!m) return null;

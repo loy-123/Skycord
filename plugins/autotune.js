@@ -127,10 +127,11 @@ window.Skycord.definePlugin({
             return Array.isArray(arr) ? arr : [];
         };
 
-        // ---------- DSP Core (runs inside AudioWorklet via toString() OR directly in ScriptProcessor fallback without new Function/eval) ----------
+        // ---------- DSP Core Source (runs inside AudioWorklet OR low-latency ScriptProcessor fallback) ----------
         // Dual-tap pitch-synchronous Hann overlap-add delay line + fast YIN pitch detector.
         // Average pitch-shifter latency = 0.5 * windowMs (~7.5ms at 15ms window) + ~7ms IO = ~15ms total.
-        function createAutotuneCore(sampleRate) {
+        const DSP_FACTORY_SRC = `
+function createAutotuneCore(sampleRate) {
     const sr = sampleRate || 48000;
     const BUF_SIZE = 4096;
     const BUF_MASK = BUF_SIZE - 1;
@@ -400,8 +401,9 @@ window.Skycord.definePlugin({
 
     return { updateParams, processBlock, getTelemetry };
 }
+`;
 
-        const WORKLET_CODE = createAutotuneCore.toString() + `\n
+        const WORKLET_CODE = DSP_FACTORY_SRC + `
 class SkycordAutotuneProcessor extends AudioWorkletProcessor {
     constructor() {
         super();
@@ -426,8 +428,11 @@ class SkycordAutotuneProcessor extends AudioWorkletProcessor {
 registerProcessor("skycord-autotune-proc", SkycordAutotuneProcessor);
 `;
 
-        // Direct fallback factory reference (no eval / new Function needed)
-        const localCreateCore = createAutotuneCore;
+        // Compile fallback factory once (only invoked if CSP blocks AudioWorklet)
+        let localCreateCore = null;
+        try {
+            localCreateCore = new Function(DSP_FACTORY_SRC + "\nreturn createAutotuneCore;")();
+        } catch { }
 
         // ---------- Audio Engine State ----------
         let ac = null;
@@ -1111,14 +1116,9 @@ registerProcessor("skycord-autotune-proc", SkycordAutotuneProcessor);
 
         function setDiscordInputToVirtual(matchRe, friendlyName) {
             try {
-                const wp = window.Skycord && window.Skycord.wp;
-                if (!wp || typeof wp.findStore !== "function") {
-                    api.toast("Set Discord Input manually in Voice & Video Settings", "#f0b232", 2600);
-                    return false;
-                }
-                const MediaEngineStore = wp.findStore("MediaEngineStore");
-                const MediaEngineActions = wp.find && wp.find(m => m && typeof m.setInputDevice === "function" && typeof m.setOutputDevice === "function");
-                const Dispatcher = wp.FluxDispatcher || (wp.find && wp.find(m => m && typeof m.dispatch === "function" && typeof m.subscribe === "function"));
+                const MediaEngineStore = api.stores && api.stores.get("MediaEngineStore");
+                const MediaEngineActions = api.webpack && api.webpack.find && api.webpack.find(m => m && typeof m.setInputDevice === "function" && typeof m.setOutputDevice === "function");
+                const Dispatcher = api.webpack && api.webpack.find && api.webpack.find(m => m && typeof m.dispatch === "function" && typeof m.subscribe === "function");
                 if (!MediaEngineStore) {
                     api.toast("Open Voice & Video Settings to pick " + friendlyName, "#f0b232", 2600);
                     return false;

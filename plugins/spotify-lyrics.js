@@ -270,6 +270,11 @@ window.Skycord.definePlugin({
             return netErr ? { ok: false, networkError: true } : { ok: false, notFound: true };
         }
 
+        const sendCmd = c => {
+            if (typeof api.command === "function") api.command(c);
+            else console.log("[skycord] cmd:" + c);
+        };
+
         function fetchViaBridge(title, artist, durSec) {
             return new Promise(resolve => {
                 const reqId = "ly_" + (++reqSeq) + "_" + Date.now().toString(36);
@@ -284,7 +289,7 @@ window.Skycord.definePlugin({
                 const t = setTimeout(() => done(null), bridgeKnown === true ? 7000 : 1200);
                 const orig = pendingReqs.get(reqId);
                 pendingReqs.set(reqId, res => { clearTimeout(t); orig(res); });
-                api.command("bc:lyrics:" + JSON.stringify({ reqId, title, artist, durSec: Math.round(durSec || 0) }));
+                sendCmd("bc:lyrics:" + JSON.stringify({ reqId, title, artist, durSec: Math.round(durSec || 0) }));
             });
         }
 
@@ -773,10 +778,9 @@ window.Skycord.definePlugin({
             if (document.hidden || (Date.now() - lastMediaEventAt) < 6000) return;
             try {
                 if (!cachedStores) {
-                    const wp = window.Skycord && window.Skycord.wp;
-                    if (!wp || typeof wp.findStore !== "function") return;
-                    const UserStore = wp.findStore("UserStore");
-                    const PresenceStore = wp.findStore("PresenceStore");
+                    if (!api.stores || typeof api.stores.get !== "function") return;
+                    const UserStore = api.stores.get("UserStore");
+                    const PresenceStore = api.stores.get("PresenceStore");
                     if (UserStore && PresenceStore) cachedStores = { UserStore, PresenceStore };
                     else return;
                 }
@@ -845,7 +849,7 @@ window.Skycord.definePlugin({
         mountSpButton();
         api.dom.observe(() => { try { mountSpButton(); } catch { } }, { throttle: 900 });
         // Start/attach to existing Windows media helper (idempotent; replays last track immediately)
-        api.command("media:start");
+        sendCmd("media:start");
         // Quick presence check in case user is on mobile/web Spotify
         setTimeout(pollDiscordPresence, 1500);
 
@@ -861,7 +865,7 @@ window.Skycord.definePlugin({
             delete this.__toggleLyrics;
             // Only stop media helper if Spotify Controls plugin isn't using it
             if (!document.querySelector('[data-bsp="1"]')) {
-                api.command("media:stop");
+                sendCmd("media:stop");
             }
         });
     },
