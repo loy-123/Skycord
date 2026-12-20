@@ -1,14 +1,14 @@
-// DM Folders v2.0.0 for Skycord
+// DM Folders v2.1.0 for Skycord
 // Rewritten from scratch for zero-lag rendering, keyed DOM reuse, full theme support (Christmas ImGui & Celestial ImGui),
-// and virtualizer-safe scrolling with all Direct Message profiles intact.
+// strict per-account folder isolation (logout & account-switcher safe), and virtualizer-safe scrolling.
 // Author: blxstn (2026)
 
 window.Skycord.definePlugin({
     id: "dm-folders",
     name: "DM Folders",
-    description: "Create and organize folders in your Direct Messages sidebar with drag & drop, arrow reordering, custom names, and theme-aware colors.",
+    description: "Create and organize per-account folders in your Direct Messages sidebar with drag & drop, arrow reordering, custom names, and theme-aware colors.",
     author: "blxstn",
-    version: "2.0.0",
+    version: "2.1.0",
     enabledByDefault: true,
     webpack: false,
 
@@ -57,18 +57,30 @@ window.Skycord.definePlugin({
             { name: "Snow White", hex: "#f1f6ff" }
         ];
 
-        // ==================== Multi-Layer Redundant Persistence ====================
+        // ==================== Per-Account Multi-Layer Persistence ====================
         const IDB_NAME = "skycord_dm_folders_db";
+        const SNOW_RE = /^\d{15,22}$/;
+        let activeAccountId = "";
+        let saveTargetAccountId = "";
+
+        const sendCmd = c => {
+            try {
+                if (typeof api.command === "function") api.command(c);
+                else console.log("[skycord] cmd:" + c);
+            } catch { }
+        };
 
         function saveToIDB(data) {
             try {
                 const req = indexedDB.open(IDB_NAME, 1);
-                req.onupgradeneeded = () => req.result.createObjectStore("store");
+                req.onupgradeneeded = () => {
+                    if (!req.result.objectStoreNames.contains("store")) req.result.createObjectStore("store");
+                };
                 req.onsuccess = () => {
                     try {
                         const db = req.result;
                         const tx = db.transaction("store", "readwrite");
-                        tx.objectStore("store").put(data, "folders");
+                        tx.objectStore("store").put(data, "folders_v2");
                         tx.oncomplete = () => db.close();
                     } catch { }
                 };
@@ -78,17 +90,20 @@ window.Skycord.definePlugin({
         function loadFromIDB(callback) {
             try {
                 const req = indexedDB.open(IDB_NAME, 1);
-                req.onupgradeneeded = () => req.result.createObjectStore("store");
+                req.onupgradeneeded = () => {
+                    if (!req.result.objectStoreNames.contains("store")) req.result.createObjectStore("store");
+                };
                 req.onsuccess = () => {
                     try {
                         const db = req.result;
                         const tx = db.transaction("store", "readonly");
-                        const getReq = tx.objectStore("store").get("folders");
-                        getReq.onsuccess = () => {
+                        const stObj = tx.objectStore("store");
+                        const rV2 = stObj.get("folders_v2");
+                        const rLeg = stObj.get("folders");
+                        tx.oncomplete = () => {
                             db.close();
-                            if (Array.isArray(getReq.result) && getReq.result.length > 0) {
-                                callback(getReq.result);
-                            }
+                            if (rV2 && rV2.result) callback(rV2.result);
+                            else if (Array.isArray(rLeg && rLeg.result) && rLeg.result.length > 0) callback(rLeg.result);
                         };
                     } catch { }
                 };
@@ -110,12 +125,10 @@ window.Skycord.definePlugin({
                     }
                 }
                 if (ids.length === 0) continue;
-                const rawColor = String(f.color || "#9bd0ff").trim();
-                const safeColor = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor : "#9bd0ff";
                 out.push({
                     id: String(f.id || "dmf_" + Math.random().toString(36).slice(2, 9)),
-                    name: String(f.name || "Folder").slice(0, 32),
-                    color: safeColor,
+                    name: String(f.name || "Folder"),
+                    color: String(f.color || "#9bd0ff"),
                     collapsed: !!f.collapsed,
                     channelIds: ids
                 });
@@ -123,62 +136,128 @@ window.Skycord.definePlugin({
             return out;
         }
 
-        function loadState() {
-            try {
-                if (Array.isArray(window.__skycordDiskFolders) && window.__skycordDiskFolders.length > 0) {
-                    return { folders: sanitizeFolders(window.__skycordDiskFolders) };
-                }
-                const settingVal = api.settings.get("folders", null);
-                if (Array.isArray(settingVal) && settingVal.length > 0) {
-                    return { folders: sanitizeFolders(settingVal) };
-                }
-                try {
-                    const lsVal = JSON.parse(localStorage.getItem("skycord_dm_folders") || localStorage.getItem("beecord_dm_folders") || "null");
-                    if (Array.isArray(lsVal) && lsVal.length > 0) {
-                        return { folders: sanitizeFolders(lsVal) };
-                    }
-                } catch { }
-            } catch (err) {
-                api.log("loadState error:", err && err.message ? err.message : String(err));
+        function normalizeFolderStore(raw) {
+            const out = { version: 2, byAccount: {}, legacy: [] };
+            if (!raw) return out;
+            if (Array.isArray(raw)) {
+                out.legacy = sanitizeFolders(raw);
+                return out;
             }
-            return { folders: [] };
+            if (typeof raw === "object") {
+                if (raw.byAccount && typeof raw.byAccount === "object") {
+                    for (const [uid, list] of Object.entries(raw.byAccount)) {
+                        if (SNOW_RE.test(uid)) out.byAccount[uid] = sanitizeFolders(list);
+                    }
+                }
+                if (Array.isArray(raw.legacy) && raw.legacy.length > 0) {
+                    out.legacy = sanitizeFolders(raw.legacy);
+                }
+            }
+            return out;
         }
 
-        let state = loadState();
-        if (state.folders.length === 0) {
-            loadFromIDB(folders => {
-                if (!running || state.folders.length > 0) return;
-                const clean = sanitizeFolders(folders);
-                if (clean.length > 0) {
-                    state.folders = clean;
-                    saveState();
-                    scheduleReconcile(0);
+        function mergeIntoFolderStore(target, incoming) {
+            const norm = normalizeFolderStore(incoming);
+            let changed = false;
+            for (const [uid, list] of Object.entries(norm.byAccount)) {
+                if (!Object.prototype.hasOwnProperty.call(target.byAccount, uid)) {
+                    target.byAccount[uid] = list;
+                    changed = true;
                 }
-            });
+            }
+            if (target.legacy.length === 0 && norm.legacy.length > 0 && Object.keys(target.byAccount).length === 0) {
+                target.legacy = norm.legacy;
+                changed = true;
+            }
+            return changed;
+        }
+
+        function loadFolderStore() {
+            const store = { version: 2, byAccount: {}, legacy: [] };
+            try {
+                // 1. Disk folders.json injected by loader.js (highest priority)
+                if (window.__skycordDiskFolders) mergeIntoFolderStore(store, window.__skycordDiskFolders);
+                // 2. Per-account settings in config.json
+                const byAccSetting = api.settings.get("foldersByAccount", null);
+                if (byAccSetting && typeof byAccSetting === "object") {
+                    mergeIntoFolderStore(store, { version: 2, byAccount: byAccSetting });
+                }
+                // 3. Per-account localStorage v2
+                try {
+                    const lsV2 = JSON.parse(localStorage.getItem("skycord_dm_folders_v2") || "null");
+                    if (lsV2) mergeIntoFolderStore(store, lsV2);
+                } catch { }
+                // 4. Legacy flat fallbacks (only kept in `legacy` until claimed by their real owner account)
+                if (store.legacy.length === 0 && Object.keys(store.byAccount).length === 0) {
+                    const legacySetting = api.settings.get("folders", null);
+                    if (Array.isArray(legacySetting) && legacySetting.length > 0) {
+                        store.legacy = sanitizeFolders(legacySetting);
+                    }
+                }
+                if (store.legacy.length === 0 && Object.keys(store.byAccount).length === 0) {
+                    try {
+                        const lsOld = JSON.parse(localStorage.getItem("skycord_dm_folders") || localStorage.getItem("beecord_dm_folders") || "null");
+                        if (Array.isArray(lsOld) && lsOld.length > 0) {
+                            store.legacy = sanitizeFolders(lsOld);
+                        }
+                    } catch { }
+                }
+            } catch (err) {
+                api.log("loadFolderStore error:", err && err.message ? err.message : String(err));
+            }
+            return store;
+        }
+
+        let folderStore = loadFolderStore();
+        let state = { folders: [] };
+
+        loadFromIDB(raw => {
+            if (!running) return;
+            if (mergeIntoFolderStore(folderStore, raw)) {
+                syncAccountFolders(getDMListUl(), true);
+                scheduleReconcile(0);
+            }
+        });
+
+        function persistFolderStore() {
+            const payload = { version: 2, byAccount: folderStore.byAccount };
+            if (folderStore.legacy && folderStore.legacy.length > 0) payload.legacy = folderStore.legacy;
+            window.__skycordDiskFolders = payload;
+            api.settings.set("foldersByAccount", folderStore.byAccount);
+            if (!payload.legacy) {
+                // Clear flat legacy keys once migrated so other accounts never inherit them
+                if (api.settings.get("folders", null)) api.settings.set("folders", null);
+                try { localStorage.removeItem("skycord_dm_folders"); } catch { }
+                try { localStorage.removeItem("beecord_dm_folders"); } catch { }
+            }
+            try { localStorage.setItem("skycord_dm_folders_v2", JSON.stringify(payload)); } catch { }
+            saveToIDB(payload);
+            sendCmd("save-folders:" + JSON.stringify(payload));
         }
 
         function flushSaveState() {
             if (saveStateTimer) { clearTimeout(saveStateTimer); saveStateTimer = 0; }
             if (!saveStateDirty) return;
             saveStateDirty = false;
+            const uid = saveTargetAccountId || activeAccountId;
+            if (!SNOW_RE.test(uid)) return; // Never write folders when logged out
             try {
                 const clean = sanitizeFolders(state.folders);
-                state.folders = clean;
-                window.__skycordDiskFolders = clean;
-                api.settings.set("folders", clean);
-                try { localStorage.setItem("skycord_dm_folders", JSON.stringify(clean)); } catch { }
-                saveToIDB(clean);
-                try { api.command("save-folders:" + JSON.stringify(clean)); } catch { }
+                if (uid === activeAccountId) state.folders = clean;
+                folderStore.byAccount[uid] = clean;
+                persistFolderStore();
             } catch (err) {
                 api.log("saveState error:", err && err.message ? err.message : String(err));
             }
         }
 
         function saveState(immediate = false) {
+            if (!SNOW_RE.test(activeAccountId)) return; // Ignore writes while logged out
             try {
                 const clean = sanitizeFolders(state.folders);
                 state.folders = clean;
-                window.__skycordDiskFolders = clean;
+                folderStore.byAccount[activeAccountId] = clean;
+                saveTargetAccountId = activeAccountId;
                 saveStateDirty = true;
                 if (immediate) {
                     flushSaveState();
@@ -192,6 +271,116 @@ window.Skycord.definePlugin({
         }
         api.on(window, "beforeunload", flushSaveState);
         api.on(window, "pagehide", flushSaveState);
+
+        function getCurrentAccountId() {
+            try {
+                let uStore = (typeof stores !== "undefined" && stores && stores.users) ? stores.users : null;
+                if (!uStore && api.stores && api.stores.get) uStore = api.stores.get("UserStore");
+                const me = uStore && typeof uStore.getCurrentUser === "function" ? uStore.getCurrentUser() : null;
+                const id = me && me.id ? String(me.id) : "";
+                return SNOW_RE.test(id) ? id : "";
+            } catch {
+                return "";
+            }
+        }
+
+        function resetAccountDomAndCaches() {
+            try { closeBdfMenu(false); } catch { }
+            try { closeFolderModal(); } catch { }
+            dmNodes.clear();
+            folderNodes.clear();
+            try { loadMoreBtn = null; } catch { }
+            cachedFiberOrder = [];
+            lastUnfiledIds = [];
+            lastTopHeight = 0;
+            lastUlChildCount = 0;
+            unfiledLimit = 40;
+            for (const k of Object.keys(cachedChannels)) delete cachedChannels[k];
+            for (const k of Object.keys(cachedStatus)) delete cachedStatus[k];
+            for (const u of document.querySelectorAll("ul.bdf-managed-ul")) {
+                u.classList.remove("bdf-managed-ul");
+                u.style.removeProperty("--bdf-ul-min-h");
+            }
+            const rootContainer = document.getElementById("bdf-folders-container");
+            if (rootContainer) rootContainer.remove();
+        }
+
+        function getKnownAccountDmIds(ul) {
+            const set = new Set();
+            try {
+                if (typeof stores !== "undefined" && stores) {
+                    if (stores.privateSort && typeof stores.privateSort.getPrivateChannelIds === "function") {
+                        for (const id of (stores.privateSort.getPrivateChannelIds() || [])) set.add(String(id));
+                    }
+                    if (stores.channels && typeof stores.channels.getSortedPrivateChannels === "function") {
+                        for (const ch of (stores.channels.getSortedPrivateChannels() || [])) {
+                            if (ch && ch.id) set.add(String(ch.id));
+                        }
+                    }
+                }
+                if (ul) {
+                    for (const a of ul.querySelectorAll('a[href^="/channels/@me/"]')) {
+                        const m = /\/channels\/@me\/(\d+)/.exec(a.getAttribute("href") || "");
+                        if (m) set.add(m[1]);
+                    }
+                }
+            } catch { }
+            return set;
+        }
+
+        function syncAccountFolders(ul, forceReload = false) {
+            const uid = getCurrentAccountId();
+            if (uid !== activeAccountId) {
+                // Save pending edits under the PREVIOUS account before swapping!
+                if (saveStateDirty && SNOW_RE.test(activeAccountId)) flushSaveState();
+                saveStateDirty = false;
+                saveTargetAccountId = "";
+                activeAccountId = uid;
+                resetAccountDomAndCaches();
+                if (!uid) {
+                    state = { folders: [] };
+                    return false;
+                }
+                forceReload = true;
+            }
+            if (!uid) {
+                if (state.folders.length > 0) state = { folders: [] };
+                return false;
+            }
+
+            if (Object.prototype.hasOwnProperty.call(folderStore.byAccount, uid)) {
+                if (forceReload) {
+                    state = { folders: sanitizeFolders(folderStore.byAccount[uid]) };
+                }
+                return true;
+            }
+
+            // Account has no dedicated entry yet: only claim old flat `legacy` folders if they actually match this account's DM channels!
+            if (folderStore.legacy && folderStore.legacy.length > 0) {
+                const myDms = getKnownAccountDmIds(ul);
+                if (myDms.size > 0) {
+                    let matched = false;
+                    for (const f of folderStore.legacy) {
+                        if (f.channelIds && f.channelIds.some(cid => myDms.has(String(cid)))) {
+                            matched = true;
+                            break;
+                        }
+                    }
+                    if (matched) {
+                        const claimed = sanitizeFolders(folderStore.legacy);
+                        folderStore.byAccount[uid] = claimed;
+                        folderStore.legacy = [];
+                        state = { folders: claimed };
+                        persistFolderStore();
+                        api.log("DM Folders: migrated legacy folders to account " + uid);
+                        return true;
+                    }
+                }
+            }
+
+            if (forceReload) state = { folders: [] };
+            return true;
+        }
 
         function findFolderOfChannel(channelId) {
             const target = String(channelId);
@@ -208,10 +397,8 @@ window.Skycord.definePlugin({
 
         // ==================== Icons & CSS (100% Theme Variable Aware) ====================
         const ICONS = {
-            folder: (color) => {
-                const safe = /^#[0-9a-fA-F]{3,8}$/.test(String(color || "").trim()) ? String(color).trim() : "#9bd0ff";
-                return `<svg viewBox="0 0 24 24" class="bdf-icon-svg" style="fill:${safe};"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>`;
-            },
+            folder: (color) =>
+                `<svg viewBox="0 0 24 24" class="bdf-icon-svg" style="fill:${color};"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>`,
             chevron:
                 `<svg viewBox="0 0 24 24"><path fill="currentColor" d="M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z"/></svg>`,
             arrowUp:
@@ -1126,7 +1313,14 @@ window.Skycord.definePlugin({
             wireStore(stores.privateSort, () => scheduleReconcile(140));
             wireStore(stores.selected, () => syncSelectionOnly());
             wireStore(stores.pinned, () => scheduleReconcile(160));
-            wireStore(stores.users, () => scheduleSlowReconcile());
+            wireStore(stores.users, () => {
+                if (getCurrentAccountId() !== activeAccountId) {
+                    syncAccountFolders(getDMListUl(), true);
+                    scheduleReconcile(0);
+                } else {
+                    scheduleSlowReconcile();
+                }
+            });
             wireStore(stores.presence, () => scheduleSlowReconcile());
             wireStore(stores.readState, () => { if (!document.hidden && getDMListUl()) scheduleReconcile(240); });
             wireStore(stores.relationship, () => scheduleSlowReconcile());
@@ -1946,9 +2140,14 @@ window.Skycord.definePlugin({
                 resolveStores();
                 extractChannelsFromFiber(ul);
 
-                if (state.folders.length === 0) {
-                    const reloaded = loadState();
-                    if (reloaded.folders.length > 0) state = reloaded;
+                // Strictly bind folders to the currently logged-in Discord account (hide completely when logged out)
+                if (!syncAccountFolders(ul, false)) {
+                    ul.classList.remove("bdf-managed-ul");
+                    ul.style.removeProperty("--bdf-ul-min-h");
+                    lastUnfiledIds = [];
+                    const oldRoot = host.querySelector("#bdf-folders-container") || document.getElementById("bdf-folders-container");
+                    if (oldRoot) oldRoot.remove();
+                    return;
                 }
 
                 const visibleFolders = state.folders.filter(f => f.channelIds && f.channelIds.length > 0);
@@ -2939,6 +3138,12 @@ window.Skycord.definePlugin({
 
         // ==================== Observers & Lifecycle ====================
         function ensureObserved() {
+            resolveStores();
+            const curUid = getCurrentAccountId();
+            if (curUid !== activeAccountId) {
+                syncAccountFolders(getDMListUl(), true);
+                scheduleReconcile(0);
+            }
             const ul = getDMListUl();
             if (ul) {
                 if (ul !== observedUl) {
@@ -2950,7 +3155,7 @@ window.Skycord.definePlugin({
                     mutationObserver = new MutationObserver(() => scheduleReconcile(120));
                     mutationObserver.observe(ul, { childList: true });
                     requestAnimationFrame(() => { if (running) render(); });
-                } else if (ul.parentElement && state.folders.length > 0) {
+                } else if (ul.parentElement && activeAccountId && state.folders.length > 0) {
                     const rootContainer = ul.parentElement.querySelector("#bdf-folders-container");
                     if (!rootContainer || ul.nextElementSibling !== rootContainer) render();
                 }
@@ -3002,7 +3207,7 @@ window.Skycord.definePlugin({
             if (rootContainer) rootContainer.remove();
         });
 
-        api.log("DM Folders v2.0.0 started cleanly!");
+        api.log("DM Folders v2.1.0 started cleanly!");
     },
 
     stop(api) {
@@ -3016,19 +3221,32 @@ window.Skycord.definePlugin({
             toggle ? row("Unified DM right-click menu (folders + Discord options)", toggle(api.settings.get("unifiedMenu", true), v => api.settings.set("unifiedMenu", v))) : null,
             select ? row("Quick “Add to folder” shortcut (when unified menu is off)", select([["shift", "Shift + right-click"], ["ctrl", "Ctrl + right-click"], ["alt", "Alt + right-click"]], api.settings.get("menuKey", "shift"), v => api.settings.set("menuKey", v))) : null,
             note("Drag and drop folders or DMs with left click (or use the up/down arrows on a folder header) to reorder, group, or ungroup them."),
-            row("Reset all folders", (() => {
+            row("Reset folders (this account)", (() => {
                 const b = h("button", {
                     type: "button",
                     style: "padding: 6px 14px; background: #e86472; color: #fff; border: none; border-radius: 4px; cursor: pointer; font-weight: 600;"
                 }, "Clear DM Folders");
                 b.addEventListener("click", () => {
-                    if (confirm("Are you sure you want to remove all DM folders? Your messages will not be deleted, and DMs will return to the main list.")) {
-                        api.settings.set("folders", []);
-                        window.__skycordDiskFolders = [];
+                    if (confirm("Are you sure you want to remove all DM folders for this Discord account? Other accounts' folders will be kept.")) {
+                        let uid = "";
+                        try {
+                            const US = api.stores && api.stores.get ? api.stores.get("UserStore") : null;
+                            const me = US && US.getCurrentUser ? US.getCurrentUser() : null;
+                            if (me && me.id) uid = String(me.id);
+                        } catch { }
+                        const curMap = Object.assign({}, api.settings.get("foldersByAccount", {}) || {});
+                        if (uid) curMap[uid] = [];
+                        const payload = { version: 2, byAccount: curMap };
+                        api.settings.set("foldersByAccount", curMap);
+                        api.settings.set("folders", null);
+                        window.__skycordDiskFolders = payload;
+                        try { localStorage.setItem("skycord_dm_folders_v2", JSON.stringify(payload)); } catch { }
                         try { localStorage.removeItem("skycord_dm_folders"); } catch { }
                         try { localStorage.removeItem("beecord_dm_folders"); } catch { }
-                        try { indexedDB.deleteDatabase("skycord_dm_folders_db"); } catch { }
-                        try { api.command("save-folders:[]"); } catch { }
+                        try {
+                            if (typeof api.command === "function") api.command("save-folders:" + JSON.stringify(payload));
+                            else console.log("[skycord] cmd:save-folders:" + JSON.stringify(payload));
+                        } catch { }
                         setTimeout(() => location.reload(), 160);
                     }
                 });
