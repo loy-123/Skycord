@@ -12,6 +12,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -26,6 +27,14 @@ using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using System.Xml;
+
+[assembly: AssemblyTitle("Skycord Online Installer")]
+[assembly: AssemblyDescription("Official standalone online installer for the Skycord Discord client mod")]
+[assembly: AssemblyCompany("Skycord")]
+[assembly: AssemblyProduct("Skycord")]
+[assembly: AssemblyCopyright("Copyright (c) Skycord")]
+[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyFileVersion("2.0.0.0")]
 
 namespace SkycordInstaller
 {
@@ -2395,24 +2404,62 @@ namespace SkycordInstaller
             return outList;
         }
 
+        [DllImport("shell32.dll")]
+        private static extern void SHChangeNotify(int wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);
+
         private static void SetShortcutIcons(string iconLocation)
         {
+            object shell = null;
             try
             {
-                string esc = iconLocation.Replace("'", "''");
-                string ps =
-                    "$ws = New-Object -ComObject WScript.Shell; " +
-                    "$dirs = @([Environment]::GetFolderPath('DesktopDirectory'), " +
-                    "(Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs\\Discord Inc'), " +
-                    "(Join-Path $env:APPDATA 'Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar')); " +
-                    "$ico = '" + esc + "'; " +
-                    "foreach ($d in $dirs) { if (-not $d -or -not (Test-Path $d)) { continue }; " +
-                    "Get-ChildItem -LiteralPath $d -Filter '*.lnk' -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -match '^Discord' } | ForEach-Object { " +
-                    "try { $sc = $ws.CreateShortcut($_.FullName); $sc.IconLocation = $ico; $sc.Save() } catch {} } }";
-                RunHidden("powershell.exe", "-NoProfile -NonInteractive -Command \"" + ps.Replace("\"", "\\\"") + "\"", 6000);
-                RunHidden("ie4uinit.exe", "-show", 3000);
+                Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+                if (shellType == null) return;
+                shell = Activator.CreateInstance(shellType);
+
+                string[] dirs =
+                {
+                    Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                    System.IO.Path.Combine(AppData, "Microsoft", "Windows", "Start Menu", "Programs", "Discord Inc"),
+                    System.IO.Path.Combine(AppData, "Microsoft", "Internet Explorer", "Quick Launch", "User Pinned", "TaskBar")
+                };
+
+                foreach (var dir in dirs)
+                {
+                    if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
+                    string[] links;
+                    try { links = Directory.GetFiles(dir, "*.lnk"); }
+                    catch { continue; }
+
+                    foreach (var lnk in links)
+                    {
+                        string baseName = System.IO.Path.GetFileNameWithoutExtension(lnk) ?? "";
+                        if (!baseName.StartsWith("Discord", StringComparison.OrdinalIgnoreCase)) continue;
+                        object sc = null;
+                        try
+                        {
+                            sc = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { lnk });
+                            if (sc != null)
+                            {
+                                sc.GetType().InvokeMember("IconLocation", BindingFlags.SetProperty, null, sc, new object[] { iconLocation });
+                                sc.GetType().InvokeMember("Save", BindingFlags.InvokeMethod, null, sc, null);
+                            }
+                        }
+                        catch { }
+                        finally
+                        {
+                            if (sc != null) { try { Marshal.FinalReleaseComObject(sc); } catch { } }
+                        }
+                    }
+                }
+
+                // Notify Windows Explorer to refresh cached shortcut icons natively
+                SHChangeNotify(0x08000000, 0x0000, IntPtr.Zero, IntPtr.Zero);
             }
             catch { }
+            finally
+            {
+                if (shell != null) { try { Marshal.FinalReleaseComObject(shell); } catch { } }
+            }
         }
 
         private static void ApplyDiscordIcons(DiscordInstall d)
@@ -2457,8 +2504,28 @@ namespace SkycordInstaller
         {
             try
             {
-                string ps = "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -match '\\\\(skycord|beecord|blxstncord|fakecord)\\\\.*watcher\\.js' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
-                RunHidden("powershell.exe", "-NoProfile -NonInteractive -Command \"" + ps.Replace("\"", "\\\"") + "\"", 5000);
+                string pidFile = System.IO.Path.Combine(TargetLogs, "watcher.pid");
+                if (File.Exists(pidFile))
+                {
+                    int pid;
+                    if (int.TryParse((File.ReadAllText(pidFile) ?? "").Trim(), out pid) && pid > 0)
+                    {
+                        try
+                        {
+                            using (var proc = Process.GetProcessById(pid))
+                            {
+                                if (proc != null && !proc.HasExited &&
+                                    proc.ProcessName.Equals("node", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    proc.Kill();
+                                    proc.WaitForExit(3000);
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                    try { File.Delete(pidFile); } catch { }
+                }
             }
             catch { }
         }
@@ -2468,15 +2535,19 @@ namespace SkycordInstaller
             StopWatcher();
             string watcher = System.IO.Path.Combine(TargetData, "watcher.js");
             if (_nodeExe == null || !File.Exists(watcher)) return;
-            string startupDir = System.IO.Path.Combine(AppData, "Microsoft", "Windows", "Start Menu", "Programs", "Startup");
-            Directory.CreateDirectory(startupDir);
-            foreach (var old in new[] { "beecord-updater.vbs", "blxstncord-updater.vbs", "fakecord-updater.vbs" })
+
+            // Remove any legacy .vbs startup entries (loader.js automatically keeps watcher.js running)
+            try
             {
-                try { File.Delete(System.IO.Path.Combine(startupDir, old)); } catch { }
+                string startupDir = System.IO.Path.Combine(AppData, "Microsoft", "Windows", "Start Menu", "Programs", "Startup");
+                foreach (var old in new[] { "skycord-updater.vbs", "beecord-updater.vbs", "blxstncord-updater.vbs", "fakecord-updater.vbs" })
+                {
+                    string p = System.IO.Path.Combine(startupDir, old);
+                    if (File.Exists(p)) { try { File.Delete(p); } catch { } }
+                }
             }
-            string cmd = "\"" + _nodeExe + "\" \"" + watcher + "\"";
-            string vbs = "CreateObject(\"WScript.Shell\").Run \"" + cmd.Replace("\"", "\"\"") + "\", 0, False\r\n";
-            File.WriteAllText(System.IO.Path.Combine(startupDir, "skycord-updater.vbs"), vbs, Encoding.ASCII);
+            catch { }
+
             try
             {
                 Process.Start(new ProcessStartInfo(_nodeExe, "\"" + watcher + "\"")
@@ -2507,6 +2578,35 @@ namespace SkycordInstaller
             catch { return false; }
         }
 
+        private static void StopProcessByExe(string exeName)
+        {
+            string procName = System.IO.Path.GetFileNameWithoutExtension(exeName);
+            try
+            {
+                var procs = Process.GetProcessesByName(procName);
+                foreach (var p in procs)
+                {
+                    try { p.CloseMainWindow(); } catch { }
+                }
+                Thread.Sleep(600);
+                foreach (var p in Process.GetProcessesByName(procName))
+                {
+                    try
+                    {
+                        if (!p.HasExited)
+                        {
+                            p.Kill();
+                            p.WaitForExit(3000);
+                        }
+                    }
+                    catch { }
+                    finally { try { p.Dispose(); } catch { } }
+                }
+                foreach (var p in procs) { try { p.Dispose(); } catch { } }
+            }
+            catch { }
+        }
+
         private static void LaunchDiscord(DiscordInstall d)
         {
             try
@@ -2532,7 +2632,7 @@ namespace SkycordInstaller
             if (IsProcessRunning(d.ExeName))
             {
                 Log("Closing running " + d.Name + "...");
-                RunHidden("taskkill.exe", "/f /t /im " + d.ExeName, 6000);
+                StopProcessByExe(d.ExeName);
                 for (int i = 0; i < 16 && IsProcessRunning(d.ExeName); i++) Thread.Sleep(350);
                 Thread.Sleep(900);
             }
@@ -2543,23 +2643,6 @@ namespace SkycordInstaller
                 Thread.Sleep(500);
                 if (IsProcessRunning(d.ExeName)) { Log(d.Name + " restarted cleanly."); return; }
             }
-        }
-
-        private static void RunHidden(string exe, string args, int timeoutMs)
-        {
-            try
-            {
-                using (var p = Process.Start(new ProcessStartInfo(exe, args)
-                {
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    WindowStyle = ProcessWindowStyle.Hidden
-                }))
-                {
-                    if (p != null) p.WaitForExit(timeoutMs);
-                }
-            }
-            catch { }
         }
 
         // ==================== UNINSTALL ====================
