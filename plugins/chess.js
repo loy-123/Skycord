@@ -1268,7 +1268,8 @@ window.Skycord.definePlugin({
             }
             playSfx("check");
             const modeLbl = duel.modeLabel || (duel.tc > 0 ? `${Math.round(duel.tc / 60)}+${duel.inc || 0}` : "Unlimited");
-            const tcTxt = `${modeLbl} \u00B7 Ranked`;
+            const duelGap = Math.abs((Number(duel.fromElo) || 400) - myElo);
+            const tcTxt = `${modeLbl} \u00B7 ${duelGap > 150 ? "Unrated (>150 ELO diff)" : "Ranked"}`;
             const av = h("div", { class: "sc-ch-av", style: "width:32px;height:32px" });
             const url = avatarUrl(duel.fromId, duel.fromAvatar);
             if (url) av.append(h("img", { src: url, alt: "" }));
@@ -1543,7 +1544,12 @@ window.Skycord.definePlugin({
                     myElo = mySeat.elo;
                     api.settings.set("cachedElo", myElo);
                 }
-                lastEloChange = { elo: myElo, delta: d };
+                lastEloChange = {
+                    elo: myElo,
+                    delta: d,
+                    unrated: game.rated === false,
+                    reason: game.unratedReason || ""
+                };
                 const won = (game.result === "white" && myColor === "w") || (game.result === "black" && myColor === "b");
                 playSfx(game.result === "draw" || won ? "win" : "loss");
                 stopPvpPoll();
@@ -1880,7 +1886,8 @@ window.Skycord.definePlugin({
                 );
                 if (lastEloChange) {
                     if (lastEloChange.unrated) {
-                        card.append(h("div", { class: "sc-ch-end-elo", style: "font-size:12px;color:rgba(255,255,255,.68)" }, "Unrated Practice (Bots don't change ELO)"));
+                        card.append(h("div", { class: "sc-ch-end-elo", style: "font-size:12px;color:rgba(255,255,255,.72)" },
+                            lastEloChange.reason || "Unrated Practice (Bots don't change ELO)"));
                     } else {
                         const d = lastEloChange.delta || 0;
                         const deltaEl = h("span", { class: d >= 0 ? "pos" : "neg" }, (d >= 0 ? "+" : "") + d);
@@ -1999,10 +2006,11 @@ window.Skycord.definePlugin({
                     body.append(h("div", { class: "sc-ch-sec", style: "margin-top:2px" }, "Open Friend Challenges"));
                     for (const g of openGames.slice(0, 4)) {
                         const mTxt = g.modeLabel || (g.tc ? `${Math.round(g.tc / 60)}+${g.inc || 0}` : "Unlimited");
+                        const gapTag = Math.abs((Number(g.elo) || 400) - myElo) > 150 ? " \u00B7 Unrated" : "";
                         const row = h("div", { class: "sc-ch-lb-row", style: "padding:6px 8px" },
                             h("div", { style: "min-width:0;flex:1" },
                                 h("div", { style: "font-size:12px;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" }, g.host),
-                                h("div", { style: "font-size:10.5px;color:rgba(255,255,255,.55)" }, `${g.code} \u00B7 ELO ${g.elo} \u00B7 ${mTxt}`)
+                                h("div", { style: "font-size:10.5px;color:rgba(255,255,255,.55)" }, `${g.code} \u00B7 ELO ${g.elo} \u00B7 ${mTxt}${gapTag}`)
                             ),
                             (() => {
                                 const jb = h("button", { type: "button", class: "sc-ch-btn", style: "background:#81b64c;color:#fff;border:0;padding:4px 10px" }, "Play");
@@ -2040,6 +2048,12 @@ window.Skycord.definePlugin({
                         h("div", { class: "sc-ch-code" }, pvpCode),
                         dropBtn, copyBtn
                     ));
+                }
+
+                if (mode === "pvp" && pvpGame && pvpGame.rated === false && gameStatus === "playing") {
+                    body.append(h("div", {
+                        style: "padding:6px 9px;border-radius:7px;background:rgba(232,196,120,.12);border:1px solid rgba(232,196,120,.32);color:#e8c478;font-size:11px;font-weight:600;text-align:center"
+                    }, pvpGame.unratedReason || "Unrated \u2014 ELO gap over 150 (+0 ELO)"));
                 }
 
                 if (mode === "pvp" && pvpGame && pvpGame.drawOffer && pvpGame.drawOffer !== (myColor === "w" ? "white" : "black") && gameStatus === "playing") {

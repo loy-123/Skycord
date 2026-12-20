@@ -358,6 +358,7 @@ export default {
         // ---- Skycord Chess: PvP matches, bot-rated games & Worldwide ELO Leaderboard ----
         if (url.pathname.startsWith("/chess/")) {
             const START_ELO = 400;
+            const MAX_RATED_ELO_DIFF = 150;
             const loadLb = async () => {
                 try { const s = await env.RANKS.get("chess:lb"); if (s) { const o = JSON.parse(s); if (o && typeof o === "object") return o; } } catch { }
                 return {};
@@ -382,9 +383,10 @@ export default {
                 lb[uid] = cur;
                 return cur;
             };
+            const tierK = elo => (elo < 1200 ? 32 : (elo < 1800 ? 24 : (elo < 2100 ? 16 : 10)));
             const calcDelta = (myElo, oppElo, score) => {
                 const expected = 1 / (1 + Math.pow(10, (oppElo - myElo) / 400));
-                const k = myElo < 1200 ? 32 : (myElo < 1800 ? 24 : 16);
+                const k = Math.min(tierK(myElo), tierK(oppElo));
                 return Math.round(k * (score - expected));
             };
             const applyResult = (p, delta, outcome) => {
@@ -433,16 +435,38 @@ export default {
             };
             const settlePvpElo = async game => {
                 if (!game || game.eloSettled || !game.white || !game.black || !game.result) return;
-                if (game.white.userId === game.black.userId) { game.eloSettled = true; game.eloDelta = { w: 0, b: 0 }; return; }
+                if (game.white.userId === game.black.userId) {
+                    game.rated = false;
+                    game.unratedReason = "Self match (unrated)";
+                    game.eloSettled = true;
+                    game.eloDelta = { w: 0, b: 0 };
+                    return;
+                }
                 const lb = await loadLb();
                 const wp = ensurePlayer(lb, game.white, game.white.country || "");
                 const bp = ensurePlayer(lb, game.black, game.black.country || "");
+                const wElo = wp.elo || START_ELO;
+                const bElo = bp.elo || START_ELO;
+                const eloGap = Math.abs(wElo - bElo);
+                game.eloGap = eloGap;
+                // Max rated ELO gap is 150: duels/matches over 150 ELO apart are unrated (0 ELO gained or lost)
+                if (eloGap > MAX_RATED_ELO_DIFF) {
+                    game.rated = false;
+                    game.unratedReason = `Unrated — ELO diff ${eloGap} exceeds max ${MAX_RATED_ELO_DIFF} (+0 ELO)`;
+                    game.white.elo = wElo;
+                    game.black.elo = bElo;
+                    game.eloDelta = { w: 0, b: 0 };
+                    game.eloSettled = true;
+                    return;
+                }
                 const wScore = game.result === "white" ? 1 : (game.result === "draw" ? 0.5 : 0);
                 const bScore = 1 - wScore;
-                const dW = calcDelta(wp.elo, bp.elo, wScore);
-                const dB = calcDelta(bp.elo, wp.elo, bScore);
+                const dW = calcDelta(wElo, bElo, wScore);
+                const dB = calcDelta(bElo, wElo, bScore);
                 applyResult(wp, dW, wScore === 1 ? "win" : (wScore === 0.5 ? "draw" : "loss"));
                 applyResult(bp, dB, bScore === 1 ? "win" : (bScore === 0.5 ? "draw" : "loss"));
+                game.rated = true;
+                game.unratedReason = "";
                 game.white.elo = wp.elo;
                 game.black.elo = bp.elo;
                 game.eloDelta = { w: dW, b: dB };
@@ -593,6 +617,10 @@ export default {
                 else return json({ error: "Game already full" }, 409);
                 game.status = "playing";
                 game.turnSince = Date.now();
+                const joinGap = Math.abs((game.white.elo || START_ELO) - (game.black.elo || START_ELO));
+                game.eloGap = joinGap;
+                game.rated = joinGap <= MAX_RATED_ELO_DIFF;
+                game.unratedReason = game.rated ? "" : `Unrated — ELO diff ${joinGap} exceeds max ${MAX_RATED_ELO_DIFF} (+0 ELO)`;
                 game.updated = Date.now();
                 await env.RANKS.put("chess:g:" + code, JSON.stringify(game), {
                     expirationTtl: 86400,
