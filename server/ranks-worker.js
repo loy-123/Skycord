@@ -1210,11 +1210,44 @@ export default {
                         for (const uid of list) allIds.add(uid);
                     }
                 }
+                let manualLinks = {};
+                try {
+                    const mlRaw = await env.RANKS.get("acct:links");
+                    if (mlRaw) {
+                        const parsed = JSON.parse(mlRaw);
+                        if (parsed && typeof parsed === "object") manualLinks = parsed;
+                    }
+                } catch { }
+                for (const [a, m] of Object.entries(manualLinks)) {
+                    if (/^\d{15,22}$/.test(a)) allIds.add(a);
+                    if (/^\d{15,22}$/.test(String(m || ""))) allIds.add(String(m));
+                }
                 const profiles = {};
                 await Promise.all([...allIds].slice(0, 400).map(async uid => {
                     try { const s = await env.RANKS.get("u:" + uid); if (s) profiles[uid] = JSON.parse(s); } catch { }
                 }));
-                return json({ hwids, groups, profiles });
+                return json({ hwids, groups, manualLinks, profiles });
+            }
+            if (url.pathname === "/accounts/link") {
+                const altId = String(body.altId || "").trim();
+                const mainId = String(body.mainId || "").trim();
+                if (!/^\d{15,22}$/.test(altId) || !/^\d{15,22}$/.test(mainId) || altId === mainId) {
+                    return json({ error: "invalid altId or mainId" }, 400);
+                }
+                let links = {};
+                try { const raw = await env.RANKS.get("acct:links"); if (raw) links = JSON.parse(raw) || {}; } catch { }
+                links[altId] = mainId;
+                await env.RANKS.put("acct:links", JSON.stringify(links));
+                return json({ ok: true, manualLinks: links });
+            }
+            if (url.pathname === "/accounts/unlink") {
+                const altId = String(body.altId || "").trim();
+                if (!/^\d{15,22}$/.test(altId)) return json({ error: "invalid altId" }, 400);
+                let links = {};
+                try { const raw = await env.RANKS.get("acct:links"); if (raw) links = JSON.parse(raw) || {}; } catch { }
+                delete links[altId];
+                await env.RANKS.put("acct:links", JSON.stringify(links));
+                return json({ ok: true, manualLinks: links });
             }
 
             if (url.pathname === "/assign") {

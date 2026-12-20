@@ -6751,22 +6751,31 @@
         } catch { }
 
         // presence: tell the server this account uses Skycord (so its badge shows for others). Retry until
-        // Discord's stores are ready, then keep it fresh. The loader does the actual network POST.
-        let seenDone = false;
-        const reportSeen = () => {
+        // Discord's stores are ready, re-report immediately on account switch, and keep it fresh every 10m.
+        let lastSeenUid = "";
+        let lastSeenAt = 0;
+        const reportSeen = force => {
             try {
                 const US = getStore("UserStore"); const me = US && US.getCurrentUser && US.getCurrentUser();
                 if (me && me.id) {
+                    const uid = String(me.id);
+                    const now = Date.now();
+                    if (!force && uid === lastSeenUid && (now - lastSeenAt) < 9 * 60 * 1000) return;
                     const flagsOff = (config && config.enabled && config.enabled["chat-flags"] === false)
                         || (config && config.settings && config.settings["chat-flags"] && config.settings["chat-flags"].shareMyFlag === false);
-                    const p = { userId: me.id, username: me.username || null, globalName: me.globalName || null, avatar: me.avatar || null, shareCountry: !flagsOff };
+                    const p = { userId: uid, username: me.username || null, globalName: me.globalName || null, avatar: me.avatar || null, shareCountry: !flagsOff };
                     emitIpc("cmd:ranks:seen:" + JSON.stringify(p));
-                    seenDone = true;
+                    lastSeenUid = uid;
+                    lastSeenAt = now;
                 }
             } catch { }
         };
-        const kick = setInterval(() => { if (seenDone) { clearInterval(kick); return; } reportSeen(); }, 4000);
-        setInterval(reportSeen, 10 * 60 * 1000);
+        const kick = setInterval(() => {
+            reportSeen(false);
+            if (lastSeenUid) clearInterval(kick);
+        }, 4000);
+        setInterval(() => reportSeen(false), 15000);
+        setInterval(() => reportSeen(true), 10 * 60 * 1000);
 
         let MS = null, SC = null;
         const authorId = el => {

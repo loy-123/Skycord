@@ -2414,11 +2414,14 @@ app.on("browser-window-created", (_event, win) => {
                 let payload; try { payload = JSON.parse(raw); } catch { payload = /^\d{15,22}$/.test(raw) ? { userId: raw } : null; }
                 const base = ranksServerUrl();
                 if (base && payload && /^\d{15,22}$/.test(String(payload.userId || "")) && typeof fetch === "function") {
-                    try { payload.hwid = machineHwid(); } catch { }   // so the owner can ban this user's device
                     const tok = clientAuthTokenFor(payload.userId);
                     if (tok) payload.authToken = tok;
                     const uidStr = String(payload.userId);
-                    fetch(base + "/seen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
+                    // Wait for MachineGuid HWID so every Discord account on this PC always reports the exact same HWID
+                    machineHwidAsync().then(hw => {
+                        if (hw) payload.hwid = hw;
+                        return fetch(base + "/seen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+                    })
                         .then(r => r.ok ? r.json() : null)
                         .then(d => {
                             if (!d || typeof d.country !== "string") return;
