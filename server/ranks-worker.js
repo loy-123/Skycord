@@ -41,7 +41,7 @@ const DEFAULT = {
         admin: { label: "ADMIN", color: "#e8c478", glow: true, priority: 90 },
         premium: { label: "PREMIUM", color: "#b69cf0", glow: true, priority: 60 },
         supporter: { label: "SUPPORTER", color: "#80d09c", glow: false, priority: 40 },
-        member: { label: "MEMBER", color: "#9dbfea", glow: false, priority: 10 }
+        member: { label: "SKY MEMBER", color: "#9dbfea", glow: false, priority: 10 }
     },
     users: {}
 };
@@ -140,6 +140,38 @@ const save = (env, reg) => env.RANKS.put("registry", JSON.stringify(reg));
 const uidTaken = (reg, uid, exceptId) =>
     Object.entries(reg.users).some(([id, u]) => id !== exceptId && String(u.uid || "").toLowerCase() === String(uid).toLowerCase());
 
+function nextFreeUid(reg) {
+    const takenNums = new Set();
+    const takenStrs = new Set();
+    for (const u of Object.values((reg && reg.users) || {})) {
+        const s = String((u && u.uid) || "").trim();
+        if (!s) continue;
+        takenStrs.add(s.toLowerCase());
+        if (/^\d+$/.test(s)) takenNums.add(parseInt(s, 10));
+    }
+    let n = 1;
+    while (takenNums.has(n) || takenStrs.has(String(n))) n++;
+    return String(n);
+}
+
+function ensureMemberRank(reg) {
+    if (!reg.ranks || typeof reg.ranks !== "object") reg.ranks = JSON.parse(JSON.stringify(DEFAULT.ranks));
+    if (!reg.users || typeof reg.users !== "object") reg.users = {};
+    if (!reg.ranks.member) {
+        reg.ranks.member = { label: "SKY MEMBER", color: "#9dbfea", glow: false, priority: 10 };
+    }
+}
+
+async function autoRegisterUser(env, reg, userId) {
+    if (!/^\d{15,22}$/.test(userId)) return false;
+    ensureMemberRank(reg);
+    if (reg.users[userId]) return false;
+    // Respect explicit owner removal via /remove
+    try { if ((await env.RANKS.get("rm:" + userId)) !== null) return false; } catch { }
+    reg.users[userId] = { rank: "member", uid: nextFreeUid(reg) };
+    return true;
+}
+
 const VALID_BADGES = new Set([
     "staff", "partner", "hypesquad_events",
     "bravery", "brilliance", "balance",
@@ -195,6 +227,16 @@ export default {
                     }
                     c = l.list_complete ? null : l.cursor;
                 } while (c && ++pages < 20);
+            } catch { }
+            // Auto-backfill any active Skycord users who don't yet have a member rank + UID
+            try {
+                let regDirty = false;
+                for (const uid of skycord) {
+                    if (!reg.users || !reg.users[uid]) {
+                        if (await autoRegisterUser(env, reg, uid)) regDirty = true;
+                    }
+                }
+                if (regDirty) await save(env, reg);
             } catch { }
             return json(Object.assign({}, reg, { skycord, beecord: skycord, customProfiles, countries }));
         }
@@ -275,6 +317,16 @@ export default {
             const writes = [env.RANKS.put("p:" + id, "1", { expirationTtl: 1209600, metadata: pMeta }).catch(() => { })];
             if (!hasA) writes.push(env.RANKS.put("a:" + id, "1").catch(() => { }));
             if (profJson && prevU !== profJson) writes.push(env.RANKS.put("u:" + id, profJson).catch(() => { }));
+
+            // Auto-assign SKY MEMBER rank + next free unique UID on first launch so new users appear in Admin Panel immediately
+            try {
+                const reg = await getReg();
+                if (!reg.users || !reg.users[id]) {
+                    if (await autoRegisterUser(env, reg, id)) {
+                        writes.push(save(env, reg).catch(() => { }));
+                    }
+                }
+            } catch { }
 
             if (validHwid) {
                 let existingBanned = false;
@@ -1078,6 +1130,7 @@ export default {
                 if (uid && uidTaken(reg, uid, userId)) return json({ error: "uid already taken" }, 409);
                 reg.users[userId] = Object.assign({ rank }, uid ? { uid } : {});
                 await save(env, reg);
+                try { await env.RANKS.delete("rm:" + userId); } catch { }
                 return json({ ok: true, userId, entry: reg.users[userId] });
             }
             if (url.pathname === "/remove") {
@@ -1085,6 +1138,7 @@ export default {
                 const userId = String(body.userId || "").trim();
                 delete reg.users[userId];
                 await save(env, reg);
+                if (/^\d{15,22}$/.test(userId)) { try { await env.RANKS.put("rm:" + userId, "1"); } catch { } }
                 return json({ ok: true, userId });
             }
             // ---- HWID bans (owner-only). Ban by Discord id (resolved to the device's hwid) or a raw hwid. ----
