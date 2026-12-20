@@ -337,6 +337,17 @@ export default {
                     writes.push(env.RANKS.put("hw:" + id, hwid).catch(() => { }));
                     writes.push(env.RANKS.put("hu:" + hwid, id).catch(() => { }));
                 }
+                if (!existingBanned) {
+                    try {
+                        const hlRaw = await env.RANKS.get("hl:" + hwid);
+                        const hl = hlRaw ? JSON.parse(hlRaw) : [];
+                        const arr = Array.isArray(hl) ? hl.filter(x => /^\d{15,22}$/.test(String(x))) : [];
+                        if (!arr.includes(id)) {
+                            arr.push(id);
+                            writes.push(env.RANKS.put("hl:" + hwid, JSON.stringify(arr.slice(-30))).catch(() => { }));
+                        }
+                    } catch { }
+                }
                 await Promise.all(writes);
                 let banned = existingBanned;
                 if (!banned) { try { banned = (await env.RANKS.get("ban:" + hwid)) !== null; } catch { } }
@@ -1146,6 +1157,64 @@ export default {
                 const out = {};
                 await Promise.all(ids.map(async id => { try { const s = await env.RANKS.get("u:" + id); if (s) out[id] = JSON.parse(s); } catch { } }));
                 return json(out);
+            }
+            if (url.pathname === "/accounts") {
+                // Groups all Discord accounts seen on the same device (HWID) so Admin Panel can nest alts under the highest-ranked account
+                const hwids = {};
+                const groupSets = {};
+                const addLink = (uid, hw) => {
+                    if (!/^\d{15,22}$/.test(uid) || !/^[a-f0-9]{16,64}$/.test(hw)) return;
+                    hwids[uid] = hw;
+                    if (!groupSets[hw]) groupSets[hw] = new Set();
+                    groupSets[hw].add(uid);
+                };
+                try {
+                    const hwKeys = [];
+                    let c, pages = 0;
+                    do {
+                        const l = await env.RANKS.list({ prefix: "hw:", cursor: c });
+                        for (const k of (l.keys || [])) hwKeys.push(k.name);
+                        c = l.list_complete ? null : l.cursor;
+                    } while (c && ++pages < 10);
+                    await Promise.all(hwKeys.slice(0, 400).map(async k => {
+                        try {
+                            const uid = k.slice(3);
+                            const hw = String((await env.RANKS.get(k)) || "").toLowerCase().trim();
+                            addLink(uid, hw);
+                        } catch { }
+                    }));
+                } catch { }
+                try {
+                    const hlKeys = [];
+                    let c, pages = 0;
+                    do {
+                        const l = await env.RANKS.list({ prefix: "hl:", cursor: c });
+                        for (const k of (l.keys || [])) hlKeys.push(k.name);
+                        c = l.list_complete ? null : l.cursor;
+                    } while (c && ++pages < 10);
+                    await Promise.all(hlKeys.slice(0, 400).map(async k => {
+                        try {
+                            const hw = k.slice(3).toLowerCase().trim();
+                            const raw = await env.RANKS.get(k);
+                            const arr = raw ? JSON.parse(raw) : [];
+                            if (Array.isArray(arr)) for (const uid of arr) addLink(String(uid).trim(), hw);
+                        } catch { }
+                    }));
+                } catch { }
+                const groups = {};
+                const allIds = new Set();
+                for (const [hw, set] of Object.entries(groupSets)) {
+                    const list = [...set];
+                    if (list.length) {
+                        groups[hw] = list;
+                        for (const uid of list) allIds.add(uid);
+                    }
+                }
+                const profiles = {};
+                await Promise.all([...allIds].slice(0, 400).map(async uid => {
+                    try { const s = await env.RANKS.get("u:" + uid); if (s) profiles[uid] = JSON.parse(s); } catch { }
+                }));
+                return json({ hwids, groups, profiles });
             }
 
             if (url.pathname === "/assign") {
