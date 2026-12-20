@@ -1,13 +1,8 @@
 @echo off
-rem Skycord Standalone Online Installer launcher
-if exist "%~dp0skycord-installer.exe" (
-  start "" "%~dp0skycord-installer.exe"
-  exit /b 0
-)
+rem Skycord Open-Source Online Installer Launcher
 if exist "%~dp0installer\skycord-setup.ps1" (
   start "" powershell.exe -NoProfile -ExecutionPolicy Bypass -Sta -WindowStyle Hidden -File "%~dp0installer\skycord-setup.ps1"
   exit /b 0
 )
-echo Error: skycord-installer.exe not found.
-pause
-exit /b 1
+start "" powershell.exe -NoProfile -ExecutionPolicy Bypass -Sta -WindowStyle Hidden -Command "irm https://raw.githubusercontent.com/loy-123/Skycord/main/installer/skycord-setup.ps1 | iex"
+exit /b 0

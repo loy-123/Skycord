@@ -28,6 +28,7 @@ using System.Windows.Shapes;
 using System.Windows.Threading;
 using System.Xml;
 
+#if !PS_HOST
 [assembly: AssemblyTitle("Skycord Online Installer")]
 [assembly: AssemblyDescription("Official standalone online installer for the Skycord Discord client mod")]
 [assembly: AssemblyCompany("Skycord")]
@@ -35,6 +36,7 @@ using System.Xml;
 [assembly: AssemblyCopyright("Copyright (c) Skycord")]
 [assembly: AssemblyVersion("2.0.0.0")]
 [assembly: AssemblyFileVersion("2.0.0.0")]
+#endif
 
 namespace SkycordInstaller
 {
@@ -627,13 +629,16 @@ namespace SkycordInstaller
                 ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | (SecurityProtocolType)3072 | SecurityProtocolType.Tls11;
                 ServicePointManager.Expect100Continue = false;
                 _lang = DetectDefaultLang();
-                var app = new Application();
+                var app = Application.Current ?? new Application();
                 _win = BuildWindow();
                 WireControls();
                 StartStarfield();
                 SelectLanguageCard(_lang);
                 FetchLatestCommitAsync().ContinueWith(t => { });
-                app.Run(_win);
+                if (Application.Current == app && app.MainWindow != null && app.MainWindow != _win)
+                    _win.ShowDialog();
+                else
+                    app.Run(_win);
             }
             catch (Exception ex)
             {
@@ -1429,7 +1434,8 @@ namespace SkycordInstaller
                 _stepNums[i] = (TextBlock)_win.FindName("StepNum" + i);
             }
 
-            // Load embedded logo from exe resource (works standalone anywhere!)
+            // Load embedded logo from exe resource, or fallback to local/GitHub PNG when run via skycord-setup.ps1
+            bool logoLoaded = false;
             try
             {
                 var asm = Assembly.GetExecutingAssembly();
@@ -1450,10 +1456,80 @@ namespace SkycordInstaller
                         _langLogo.Visibility = Visibility.Visible;
                         _langFallback.Visibility = Visibility.Collapsed;
                         _win.Icon = bmp;
+                        logoLoaded = true;
                     }
                 }
             }
             catch { }
+            if (!logoLoaded)
+            {
+                try
+                {
+                    string[] logoPaths =
+                    {
+                        System.IO.Path.Combine(TargetAssets, "skycord.png"),
+                        System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? "", "assets", "skycord.png")
+                    };
+                    foreach (var lp in logoPaths)
+                    {
+                        if (!File.Exists(lp)) continue;
+                        var bmp = new BitmapImage();
+                        bmp.BeginInit();
+                        bmp.CacheOption = BitmapCacheOption.OnLoad;
+                        bmp.UriSource = new Uri(lp, UriKind.Absolute);
+                        bmp.EndInit();
+                        bmp.Freeze();
+                        _brandLogo.Source = bmp;
+                        _brandLogo.Visibility = Visibility.Visible;
+                        _brandFallback.Visibility = Visibility.Collapsed;
+                        _langLogo.Source = bmp;
+                        _langLogo.Visibility = Visibility.Visible;
+                        _langFallback.Visibility = Visibility.Collapsed;
+                        _win.Icon = bmp;
+                        logoLoaded = true;
+                        break;
+                    }
+                }
+                catch { }
+            }
+            if (!logoLoaded)
+            {
+                Task.Run(async () =>
+                {
+                    try
+                    {
+                        using (var hc = new HttpClient { Timeout = TimeSpan.FromSeconds(6) })
+                        {
+                            hc.DefaultRequestHeaders.Add("User-Agent", "Skycord-Installer/2.0");
+                            byte[] png = await hc.GetByteArrayAsync("https://raw.githubusercontent.com/loy-123/Skycord/main/assets/skycord.png");
+                            UI(() =>
+                            {
+                                try
+                                {
+                                    using (var ms = new MemoryStream(png))
+                                    {
+                                        var bmp = new BitmapImage();
+                                        bmp.BeginInit();
+                                        bmp.CacheOption = BitmapCacheOption.OnLoad;
+                                        bmp.StreamSource = ms;
+                                        bmp.EndInit();
+                                        bmp.Freeze();
+                                        _brandLogo.Source = bmp;
+                                        _brandLogo.Visibility = Visibility.Visible;
+                                        _brandFallback.Visibility = Visibility.Collapsed;
+                                        _langLogo.Source = bmp;
+                                        _langLogo.Visibility = Visibility.Visible;
+                                        _langFallback.Visibility = Visibility.Collapsed;
+                                        _win.Icon = bmp;
+                                    }
+                                }
+                                catch { }
+                            });
+                        }
+                    }
+                    catch { }
+                });
+            }
 
             MouseButtonEventHandler dragHandler = (s, e) => { try { if (e.LeftButton == MouseButtonState.Pressed) _win.DragMove(); } catch { } };
             ((Border)_win.FindName("SidebarDrag")).MouseLeftButtonDown += dragHandler;
