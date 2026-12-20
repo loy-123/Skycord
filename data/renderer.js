@@ -3590,7 +3590,8 @@
         "spotify-lyrics": "M9 18V5l12-2v13 M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
         "autotune": "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z M19 10v2a7 7 0 0 1-14 0v-2 M12 19v3 M8 22h8 M3 6h2 M19 6h2 M4 3l1 1 M20 3l-1 1",
         "chat-flags": "M4 22V4 M4 4h11l-1.5 4.5L15 13H4",
-        "chess": "M12 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M9 11h6l2 7H7l2-7z M5 21h14v-3H5v3z"
+        "chess": "M12 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M9 11h6l2 7H7l2-7z M5 21h14v-3H5v3z",
+        "no-dm-vc-timeout": "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z M9 12l2 2 4-4"
     };
     const PLUGIN_ICONS = {
         "Privacy & Safety": "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
@@ -3727,7 +3728,8 @@
         "spotify-lyrics": "Clean, compact live synced Spotify lyrics pill with 1-click chat drop & drag-anywhere (Alt+Shift+L).",
         "autotune": "15ms Antares-style rap autotune & vocal chain (Travis, T-Pain, Carti, Juice, Yeat) + custom presets (Alt+Shift+A).",
         "chat-flags": "Automatic opt-in Skycord region flags next to usernames in server & DM chats only (never on profiles).",
-        "chess": "Chess.com-style chess minigame: play friends via chat invites, 14 AI bots (200–3000 ELO, starts at 400) & Worldwide Leaderboard (Alt+Shift+C)."
+        "chess": "Chess.com-style chess minigame: play friends via chat invites, 14 AI bots (200–3000 ELO, starts at 400) & Worldwide Leaderboard (Alt+Shift+C).",
+        "no-dm-vc-timeout": "Prevents Discord from kicking you out of DM & Group DM voice calls after waiting alone for 3+ minutes."
     };
     const shortDescForPlugin = rec => {
         const id = String(rec.id || "").toLowerCase();
@@ -3743,7 +3745,7 @@
         "split-large-messages", "fake-nitro", "fix-embeds", "member-count", "voice-double-click",
         "draft-vault", "smart-bookmarks", "message-scheduler", "zen-mode", "show-usernames",
         "auto-translator", "dm-folders", "mute-ring", "spotify", "chat-polish", "clear-urls", "link-safety",
-        "quote-card", "soundboard", "rich-presence", "dm-wrapped", "friend-hud", "spotify-lyrics", "autotune", "chat-flags", "chess"
+        "quote-card", "soundboard", "rich-presence", "dm-wrapped", "friend-hud", "spotify-lyrics", "autotune", "chat-flags", "chess", "no-dm-vc-timeout"
     ]);
     // Simple 1-line "How to use" & shortcut hints + optional 1-click launcher for interactive plugins
     const PLUGIN_HOWTO = {
@@ -3761,6 +3763,7 @@
         "autotune": { key: "Alt+Shift+A", tip: "15ms Antares-style rap autotune & FX studio (Alt+Shift+P to Bypass mid-call)", launch: rec => rec.def.__openModal && rec.def.__openModal(), btn: "Open Autotune Studio" },
         "chat-flags": { key: "Automatic", tip: "Shows automatic opt-in Skycord region flags next to chat usernames only (toggle off anytime)" },
         "chess": { key: "Alt+Shift+C", tip: "Play friends (1-click chat invite) or 14 AI bots (200–3000 ELO) & climb the Worldwide Leaderboard", launch: rec => rec.def.__openModal && rec.def.__openModal(), btn: "Open Skycord Chess" },
+        "no-dm-vc-timeout": { key: "Automatic", tip: "Blocks the 3-minute alone-in-DM/Group call disconnect & silently rejoins if kicked by server" },
         "chat-polish": { key: "//macro", tip: "Type // in any chat box and press Tab or Enter" },
         "split-large-messages": { key: "Automatic", tip: "Just send messages over 2000 chars (@nosplit to bypass once)" },
         "fix-embeds": { key: "Automatic", tip: "Send any X, TikTok, Instagram or Reddit link (@raw to skip)" },
