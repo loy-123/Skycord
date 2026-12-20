@@ -1,9 +1,13 @@
 @echo off
-rem Skycord themed installer (opens the dark imgui-style window).
-rem Needs Node.js (nodejs.org) and Discord launched at least once.
-if not exist "%~dp0installer\skycord-setup.ps1" (
-  echo Error: installer\skycord-setup.ps1 not found. Extract the full Skycord folder first.
-  pause
-  exit /b 1
+rem Skycord Standalone Online Installer launcher
+if exist "%~dp0skycord-installer.exe" (
+  start "" "%~dp0skycord-installer.exe"
+  exit /b 0
 )
-start "" powershell.exe -NoProfile -ExecutionPolicy Bypass -Sta -WindowStyle Hidden -File "%~dp0installer\skycord-setup.ps1"
+if exist "%~dp0installer\skycord-setup.ps1" (
+  start "" powershell.exe -NoProfile -ExecutionPolicy Bypass -Sta -WindowStyle Hidden -File "%~dp0installer\skycord-setup.ps1"
+  exit /b 0
+)
+echo Error: skycord-installer.exe not found.
+pause
+exit /b 1
