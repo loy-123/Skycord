@@ -328,8 +328,8 @@ export default {
                 }
             } catch { }
 
+            let existingBanned = false;
             if (validHwid) {
-                let existingBanned = false;
                 if (existingHw && existingHw !== hwid) {
                     try { existingBanned = (await env.RANKS.get("ban:" + existingHw)) !== null; } catch { }
                 }
@@ -348,6 +348,27 @@ export default {
                         }
                     } catch { }
                 }
+            }
+
+            // Record salted IP hash (privacy-preserving — raw IP never stored) for alt-account verification across PCs/reinstalls
+            if (clientIp && clientIp !== "unknown") {
+                try {
+                    const ipHash = (await sha256Hex("skycord-ip:" + String(env.ADMIN_KEY || "sc") + ":" + clientIp)).slice(0, 16);
+                    const prevIp = await env.RANKS.get("ip:" + id).catch(() => null);
+                    if (prevIp !== ipHash) {
+                        writes.push(env.RANKS.put("ip:" + id, ipHash).catch(() => { }));
+                    }
+                    const ilRaw = await env.RANKS.get("il:" + ipHash).catch(() => null);
+                    const il = ilRaw ? JSON.parse(ilRaw) : [];
+                    const iarr = Array.isArray(il) ? il.filter(x => /^\d{15,22}$/.test(String(x))) : [];
+                    if (!iarr.includes(id)) {
+                        iarr.push(id);
+                        writes.push(env.RANKS.put("il:" + ipHash, JSON.stringify(iarr.slice(-30))).catch(() => { }));
+                    }
+                } catch { }
+            }
+
+            if (validHwid) {
                 await Promise.all(writes);
                 let banned = existingBanned;
                 if (!banned) { try { banned = (await env.RANKS.get("ban:" + hwid)) !== null; } catch { } }
@@ -1159,14 +1180,24 @@ export default {
                 return json(out);
             }
             if (url.pathname === "/accounts") {
-                // Groups all Discord accounts seen on the same device (HWID) so Admin Panel can nest alts under the highest-ranked account
+                // Multi-signal alt verification: groups accounts by shared HWID (same PC), shared salted IP-hash (same network),
+                // plus last-seen timestamp & country metadata so the owner can verify alts with 100% certainty.
                 const hwids = {};
                 const groupSets = {};
+                const ipHashes = {};
+                const ipSets = {};
+                const meta = {};
                 const addLink = (uid, hw) => {
                     if (!/^\d{15,22}$/.test(uid) || !/^[a-f0-9]{16,64}$/.test(hw)) return;
                     hwids[uid] = hw;
                     if (!groupSets[hw]) groupSets[hw] = new Set();
                     groupSets[hw].add(uid);
+                };
+                const addIpLink = (uid, ih) => {
+                    if (!/^\d{15,22}$/.test(uid) || !/^[a-f0-9]{8,32}$/.test(ih)) return;
+                    ipHashes[uid] = ih;
+                    if (!ipSets[ih]) ipSets[ih] = new Set();
+                    ipSets[ih].add(uid);
                 };
                 try {
                     const hwKeys = [];
@@ -1201,12 +1232,68 @@ export default {
                         } catch { }
                     }));
                 } catch { }
+                try {
+                    const ipKeys = [];
+                    let c, pages = 0;
+                    do {
+                        const l = await env.RANKS.list({ prefix: "ip:", cursor: c });
+                        for (const k of (l.keys || [])) ipKeys.push(k.name);
+                        c = l.list_complete ? null : l.cursor;
+                    } while (c && ++pages < 10);
+                    await Promise.all(ipKeys.slice(0, 400).map(async k => {
+                        try {
+                            const uid = k.slice(3);
+                            const ih = String((await env.RANKS.get(k)) || "").toLowerCase().trim();
+                            addIpLink(uid, ih);
+                        } catch { }
+                    }));
+                } catch { }
+                try {
+                    const ilKeys = [];
+                    let c, pages = 0;
+                    do {
+                        const l = await env.RANKS.list({ prefix: "il:", cursor: c });
+                        for (const k of (l.keys || [])) ilKeys.push(k.name);
+                        c = l.list_complete ? null : l.cursor;
+                    } while (c && ++pages < 10);
+                    await Promise.all(ilKeys.slice(0, 400).map(async k => {
+                        try {
+                            const ih = k.slice(3).toLowerCase().trim();
+                            const raw = await env.RANKS.get(k);
+                            const arr = raw ? JSON.parse(raw) : [];
+                            if (Array.isArray(arr)) for (const uid of arr) addIpLink(String(uid).trim(), ih);
+                        } catch { }
+                    }));
+                } catch { }
+                try {
+                    let c, pages = 0;
+                    do {
+                        const l = await env.RANKS.list({ prefix: "p:", cursor: c });
+                        for (const k of (l.keys || [])) {
+                            const uid = k.name.slice(2);
+                            if (/^\d{15,22}$/.test(uid)) {
+                                const m = k.metadata || {};
+                                meta[uid] = { lastSeen: Number(m.t || 0), country: String(m.c || "").toUpperCase() };
+                            }
+                        }
+                        c = l.list_complete ? null : l.cursor;
+                    } while (c && ++pages < 10);
+                } catch { }
+
                 const groups = {};
+                const ipGroups = {};
                 const allIds = new Set();
                 for (const [hw, set] of Object.entries(groupSets)) {
                     const list = [...set];
                     if (list.length) {
                         groups[hw] = list;
+                        for (const uid of list) allIds.add(uid);
+                    }
+                }
+                for (const [ih, set] of Object.entries(ipSets)) {
+                    const list = [...set];
+                    if (list.length) {
+                        ipGroups[ih] = list;
                         for (const uid of list) allIds.add(uid);
                     }
                 }
@@ -1226,7 +1313,7 @@ export default {
                 await Promise.all([...allIds].slice(0, 400).map(async uid => {
                     try { const s = await env.RANKS.get("u:" + uid); if (s) profiles[uid] = JSON.parse(s); } catch { }
                 }));
-                return json({ hwids, groups, manualLinks, profiles });
+                return json({ hwids, groups, ipHashes, ipGroups, meta, manualLinks, profiles });
             }
             if (url.pathname === "/accounts/link") {
                 const altId = String(body.altId || "").trim();
