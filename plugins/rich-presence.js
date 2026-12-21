@@ -55,9 +55,65 @@ window.Skycord.definePlugin({
         let stopped = false;
         let startedAt = Date.now();
         let clockIv = 0;
+        let ownsCustomStatus = false;
         const assetCache = new Map();
         const previewCache = new Map(); // url -> data: URI or Discord media proxy URL (always allowed by Discord CSP)
         const failedAssets = new Set();
+
+        // Syncs real Discord Custom Status (visible to EVERYONE on Discord) via PreloadedUserSettings protobuf + REST fallback
+        const setDiscordCustomStatus = async (text, emoji) => {
+            const cleanText = String(text || "").trim().slice(0, 128);
+            const cleanEmoji = String(emoji || "").trim().slice(0, 16);
+            try {
+                const protoMod = api.webpack.find(m => m && typeof m.updateAsync === "function" && (
+                    (m.ProtoClass && String(m.ProtoClass.typeName || "").includes("PreloadedUserSettings")) ||
+                    m.type === 1
+                )) || api.webpack.find(m => m && m.PreloadedUserSettingsActionCreators && typeof m.PreloadedUserSettingsActionCreators.updateAsync === "function");
+                const creator = protoMod && (protoMod.PreloadedUserSettingsActionCreators || protoMod);
+                if (creator && typeof creator.updateAsync === "function") {
+                    const res = creator.updateAsync("status", settings => {
+                        if (!cleanText && !cleanEmoji) {
+                            settings.customStatus = undefined;
+                        } else {
+                            settings.customStatus = {
+                                text: cleanText,
+                                expiresAtMs: "0",
+                                emojiId: "0",
+                                emojiName: cleanEmoji
+                            };
+                        }
+                    }, 0);
+                    if (res && typeof res.then === "function") await res;
+                    api.log(cleanText ? ("Synced real Discord Custom Status: " + cleanText) : "Cleared Discord Custom Status");
+                    return true;
+                }
+            } catch (e) {
+                api.log("PreloadedUserSettings customStatus error: " + (e && e.message || e));
+            }
+            // Fallback: Discord's RestAPI / fetch PATCH /users/@me/settings
+            const payload = (cleanText || cleanEmoji)
+                ? { custom_status: { text: cleanText || null, emoji_name: cleanEmoji || null } }
+                : { custom_status: null };
+            try {
+                const rest = getRestApi();
+                if (rest && typeof rest.patch === "function") {
+                    await rest.patch({ url: "/users/@me/settings", body: payload });
+                    return true;
+                }
+            } catch { }
+            try {
+                const tok = getAuthToken();
+                if (tok) {
+                    const r = await fetch("/api/v9/users/@me/settings", {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json", "Authorization": tok },
+                        body: JSON.stringify(payload)
+                    });
+                    if (r.ok) return true;
+                }
+            } catch { }
+            return false;
+        };
 
         // ---- Discord Auth Token / RestAPI helpers for real external-assets resolution ----
         const getRestApi = () => {
@@ -289,6 +345,10 @@ window.Skycord.definePlugin({
             try {
                 api.flux.dispatch({ type: "LOCAL_ACTIVITY_UPDATE", activity: null, socketId: "skycord-rpc" });
             } catch { }
+            if (ownsCustomStatus) {
+                ownsCustomStatus = false;
+                setDiscordCustomStatus("", "").catch(() => { });
+            }
         };
 
         const mpToPreviewUrl = mp => {
@@ -310,23 +370,25 @@ window.Skycord.definePlugin({
             const appId = /^\d{17,20}$/.test(String(cfg.appId || "").trim()) ? String(cfg.appId).trim() : DEFAULT_APP_ID;
 
             if (actType === 4) {
-                // Native Custom Activity (shows literally what you type without "Playing/Watching" prefix)
+                // Real Discord Custom Status synced via PreloadedUserSettings so EVERYONE on Discord sees it!
                 const customLine = (titleTxt || expandTokens(cfg.state).trim()).slice(0, 128);
-                const act = {
-                    type: 4,
-                    name: "Custom Status",
-                    state: customLine,
-                    created_at: Date.now()
-                };
                 const em = String(cfg.customEmoji || "").trim();
-                if (em) act.emoji = { name: em.slice(0, 8) };
                 try {
-                    api.flux.dispatch({ type: "LOCAL_ACTIVITY_UPDATE", activity: act, socketId: "skycord-rpc" });
-                } catch (e) {
-                    api.log("RPC dispatch error: " + (e && e.message || e));
+                    api.flux.dispatch({ type: "LOCAL_ACTIVITY_UPDATE", activity: null, socketId: "skycord-rpc" });
+                } catch { }
+                const ok = await setDiscordCustomStatus(customLine, em);
+                ownsCustomStatus = true;
+                if (!ok && showErrorToast) {
+                    api.toast("Nie udało się zsynchronizować Custom Statusu z Discordem", "#f23f42", 2600);
                 }
                 syncTopbarBtn();
                 return;
+            }
+
+            // Switching from Custom Status back to rich activity -> clear custom status we set
+            if (ownsCustomStatus) {
+                ownsCustomStatus = false;
+                setDiscordCustomStatus("", "").catch(() => { });
             }
 
             const act = {
@@ -706,8 +768,8 @@ window.Skycord.definePlugin({
             const field = (lbl, el, full) => api.ui.h("div", { class: "sc-rpc-field" + (full ? " full" : "") }, api.ui.h("label", null, lbl), el);
             const customEmojiField = field("Custom Emoji (optional)", customEmojiIn, true);
             const streamUrlField = field("Stream URL (Twitch / YouTube)", streamUrlIn, true);
-            const customNote = api.ui.h("div", { style: "grid-column:1/-1;font-size:11px;color:#a1a1aa;padding:6px 10px;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08)" },
-                "Tryb Custom pokazuje dokładnie to, co wpiszesz w polu Title (bez napisu Playing/Watching). Jeśli chcesz duży obrazek lub GIF na profilu, wybierz Playing / Streaming / Watching / Listening / Competing.");
+            const customNote = api.ui.h("div", { style: "grid-column:1/-1;font-size:11px;color:#86efac;padding:6px 10px;border-radius:8px;background:rgba(34,197,94,.08);border:1px solid rgba(74,222,128,.22)" },
+                "Tryb Custom zapisuje prawdziwy Custom Status Discorda (widoczny dla WSZYSTKICH — bez napisu Playing/Watching). Jeśli chcesz duży obrazek lub GIF na profilu, wybierz Playing / Streaming / Watching / Listening / Competing.");
             const richFields = [
                 field("Details (Line 1)", detIn),
                 field("State (Line 2)", stIn),
