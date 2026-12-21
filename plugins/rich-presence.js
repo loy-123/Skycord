@@ -13,7 +13,14 @@ window.Skycord.definePlugin({
 
     start(api) {
         const DEFAULT_APP_ID = "1211781489931452447";
-        const TYPE_LABELS = { 0: "Playing", 2: "Listening to", 3: "Watching", 5: "Competing in" };
+        const TYPE_LABELS = {
+            0: "Playing",
+            1: "Streaming (Live)",
+            2: "Listening to",
+            3: "Watching",
+            5: "Competing in",
+            4: "Custom (Własny opis)"
+        };
         const PRESETS = [
             { label: "Skycord", type: 0, name: "Skycord", details: "Customizing Discord", state: "Cloud Client", timer: true, clockMode: false },
             { label: "Late Night", type: 2, name: "Late Night Vibes", details: "Chilling in DMs", state: "Volume 100%", timer: true, clockMode: false },
@@ -28,6 +35,8 @@ window.Skycord.definePlugin({
             name: "Skycord",
             details: "Customizing Discord",
             state: "",
+            customEmoji: "",
+            streamUrl: "https://twitch.tv/discord",
             appId: DEFAULT_APP_ID,
             largeImg: "",
             largeText: "",
@@ -47,6 +56,7 @@ window.Skycord.definePlugin({
         let startedAt = Date.now();
         let clockIv = 0;
         const assetCache = new Map();
+        const previewCache = new Map(); // url -> data: URI or Discord media proxy URL (always allowed by Discord CSP)
         const failedAssets = new Set();
 
         // ---- Discord Auth Token / RestAPI helpers for real external-assets resolution ----
@@ -281,19 +291,55 @@ window.Skycord.definePlugin({
             } catch { }
         };
 
+        const mpToPreviewUrl = mp => {
+            if (!mp || typeof mp !== "string") return "";
+            if (mp.startsWith("mp:")) return "https://media.discordapp.net/" + mp.slice(3);
+            if (/^https?:\/\//i.test(mp)) return mp;
+            return "";
+        };
+
         const pushPresence = async (showErrorToast = false) => {
             const cfg = getCfg();
-            if (!cfg.active || !String(cfg.name || "").trim()) {
+            const actType = [0, 1, 2, 3, 4, 5].includes(Number(cfg.type)) ? Number(cfg.type) : 0;
+            const titleTxt = expandTokens(cfg.name).trim();
+            if (!cfg.active || (!titleTxt && actType !== 4) || (actType === 4 && !titleTxt && !expandTokens(cfg.state).trim())) {
                 clearPresence();
                 syncTopbarBtn();
                 return;
             }
             const appId = /^\d{17,20}$/.test(String(cfg.appId || "").trim()) ? String(cfg.appId).trim() : DEFAULT_APP_ID;
+
+            if (actType === 4) {
+                // Native Custom Activity (shows literally what you type without "Playing/Watching" prefix)
+                const customLine = (titleTxt || expandTokens(cfg.state).trim()).slice(0, 128);
+                const act = {
+                    type: 4,
+                    name: "Custom Status",
+                    state: customLine,
+                    created_at: Date.now()
+                };
+                const em = String(cfg.customEmoji || "").trim();
+                if (em) act.emoji = { name: em.slice(0, 8) };
+                try {
+                    api.flux.dispatch({ type: "LOCAL_ACTIVITY_UPDATE", activity: act, socketId: "skycord-rpc" });
+                } catch (e) {
+                    api.log("RPC dispatch error: " + (e && e.message || e));
+                }
+                syncTopbarBtn();
+                return;
+            }
+
             const act = {
                 application_id: appId,
-                name: expandTokens(cfg.name).slice(0, 128),
-                type: [0, 2, 3, 5].includes(Number(cfg.type)) ? Number(cfg.type) : 0
+                name: titleTxt.slice(0, 128),
+                type: actType,
+                created_at: Date.now(),
+                platform: "desktop"
             };
+            if (actType === 1) {
+                const su = String(cfg.streamUrl || "").trim();
+                act.url = /^https?:\/\/(?:www\.)?(?:twitch\.tv|youtube\.com)\//i.test(su) ? su : "https://twitch.tv/discord";
+            }
             const det = expandTokens(cfg.details).trim();
             const st = expandTokens(cfg.state).trim();
             if (det) act.details = det.slice(0, 128);
@@ -304,6 +350,8 @@ window.Skycord.definePlugin({
                 resolveAsset(appId, cfg.largeImg),
                 resolveAsset(appId, cfg.smallImg)
             ]);
+            if (lImg && cfg.largeImg) previewCache.set(normalizeImageUrl(cfg.largeImg), mpToPreviewUrl(lImg));
+            if (sImg && cfg.smallImg) previewCache.set(normalizeImageUrl(cfg.smallImg), mpToPreviewUrl(sImg));
             if (showErrorToast && cfg.largeImg && /^https?:\/\//i.test(cfg.largeImg.trim()) && !lImg) {
                 api.toast("Discord rejected that image link — try uploading the file directly!", "#f0b232", 3800);
             }
@@ -527,38 +575,71 @@ window.Skycord.definePlugin({
             const stEl = api.ui.h("div", { class: "sc-rpc-line" });
             const tmEl = api.ui.h("div", { class: "sc-rpc-line", style: "color:#86efac;font-family:ui-monospace,Consolas,monospace;font-size:11px" });
 
+            let syncTypeVisibility = null;
+            let previewReqSeq = 0;
+            const renderArtSlot = (slotEl, rawUrl, isSmall) => {
+                const norm = normalizeImageUrl(rawUrl);
+                if (!norm || !/^https?:\/\//i.test(norm)) {
+                    slotEl.textContent = isSmall ? "" : "✦";
+                    if (isSmall) slotEl.style.display = "none";
+                    return;
+                }
+                const mySeq = ++previewReqSeq;
+                const setImg = srcUrl => {
+                    if (!slotEl.isConnected) return;
+                    slotEl.textContent = "";
+                    const img = document.createElement("img");
+                    img.src = srcUrl;
+                    img.onerror = () => {
+                        if (isSmall) { slotEl.style.display = "none"; }
+                        else { slotEl.textContent = "✦"; }
+                    };
+                    slotEl.append(img);
+                    if (isSmall) slotEl.style.display = "block";
+                };
+                // 1. Use instant local data: URI or already-resolved Discord media proxy URL (always passes CSP!)
+                if (previewCache.has(norm)) {
+                    setImg(previewCache.get(norm));
+                    return;
+                }
+                // 2. If already on Discord CDN, render directly
+                if (/^https?:\/\/(?:cdn|media)\.discord(?:app)?\.(?:com|net)\//i.test(norm)) {
+                    setImg(norm);
+                    return;
+                }
+                // 3. Resolve through Discord's external-assets API so preview uses Discord's CSP-allowed media.discordapp.net proxy!
+                const appId = /^\d{17,20}$/.test(String(draft.appId || "").trim()) ? String(draft.appId).trim() : DEFAULT_APP_ID;
+                resolveAsset(appId, norm).then(mp => {
+                    if (!slotEl.isConnected || mySeq !== previewReqSeq) return;
+                    const proxied = mpToPreviewUrl(mp);
+                    if (proxied) {
+                        previewCache.set(norm, proxied);
+                        setImg(proxied);
+                    } else {
+                        setImg(norm);
+                    }
+                });
+            };
+
             const updatePreview = () => {
-                kickerEl.textContent = (TYPE_LABELS[draft.type] || "Playing") + (draft.active ? " · LIVE" : " · PAUSED");
-                nameEl.textContent = expandTokens(draft.name) || "Activity Title";
-                detEl.textContent = expandTokens(draft.details) || "";
+                const isCustom = Number(draft.type) === 4;
+                const isStream = Number(draft.type) === 1;
+                kickerEl.textContent = (isCustom ? "CUSTOM" : (TYPE_LABELS[draft.type] || "Playing")) + (draft.active ? " · LIVE" : " · PAUSED");
+                kickerEl.style.color = isStream ? "#c084fc" : "#a1a1aa";
+                const em = isCustom && draft.customEmoji ? (draft.customEmoji.trim() + " ") : "";
+                nameEl.textContent = em + (expandTokens(draft.name) || (isCustom ? "Wpisz co robisz…" : "Activity Title"));
+                detEl.textContent = isCustom ? "" : (expandTokens(draft.details) || "");
                 detEl.style.display = detEl.textContent ? "" : "none";
-                stEl.textContent = expandTokens(draft.state) || "";
+                stEl.textContent = isCustom ? "" : (expandTokens(draft.state) || "");
                 stEl.style.display = stEl.textContent ? "" : "none";
-                tmEl.textContent = draft.timer ? "00:01 elapsed" : "";
-                tmEl.style.display = draft.timer ? "" : "none";
-
-                const lUrl = normalizeImageUrl(draft.largeImg);
-                artEl.textContent = "";
-                if (lUrl && /^https?:\/\//i.test(lUrl)) {
-                    const img = document.createElement("img");
-                    img.src = lUrl;
-                    img.onerror = () => { artEl.textContent = "✦"; };
-                    artEl.append(img);
-                } else {
-                    artEl.textContent = "✦";
+                tmEl.textContent = (!isCustom && draft.timer) ? "00:01 elapsed" : "";
+                tmEl.style.display = (!isCustom && draft.timer) ? "" : "none";
+                artWrap.style.display = isCustom ? "none" : "";
+                if (!isCustom) {
+                    renderArtSlot(artEl, draft.largeImg, false);
+                    renderArtSlot(smallArtEl, draft.smallImg, true);
                 }
-
-                const sUrl = normalizeImageUrl(draft.smallImg);
-                smallArtEl.textContent = "";
-                if (sUrl && /^https?:\/\//i.test(sUrl)) {
-                    const img = document.createElement("img");
-                    img.src = sUrl;
-                    img.onerror = () => { smallArtEl.style.display = "none"; };
-                    smallArtEl.append(img);
-                    smallArtEl.style.display = "block";
-                } else {
-                    smallArtEl.style.display = "none";
-                }
+                if (typeof syncTypeVisibility === "function") syncTypeVisibility();
             };
 
             const mkIn = (key, placeholder) => {
@@ -579,6 +660,7 @@ window.Skycord.definePlugin({
                     b.disabled = false;
                     b.textContent = orig;
                     if (res && res.ok && res.url) {
+                        if (res.previewDataUrl) previewCache.set(normalizeImageUrl(res.url), res.previewDataUrl);
                         draft[targetKey] = res.url;
                         targetInput.value = res.url;
                         updatePreview();
@@ -602,7 +684,9 @@ window.Skycord.definePlugin({
                 }));
             typeSel.addEventListener("change", () => { draft.type = Number(typeSel.value) || 0; updatePreview(); });
 
-            const nameIn = mkIn("name", "e.g. Skycord / Valorant / Spotify");
+            const nameIn = mkIn("name", "e.g. Skycord / co robisz…");
+            const customEmojiIn = mkIn("customEmoji", "Emoji (optional, e.g. 🔥)");
+            const streamUrlIn = mkIn("streamUrl", "https://twitch.tv/...");
             const detIn = mkIn("details", "Line 1 (supports {time} & {date})");
             const stIn = mkIn("state", "Line 2 (optional)");
             const lImgIn = mkIn("largeImg", "https://... image/GIF link or click Upload");
@@ -620,6 +704,33 @@ window.Skycord.definePlugin({
             const timerToggle = api.ui.toggle(!!draft.timer, v => { draft.timer = v; updatePreview(); });
 
             const field = (lbl, el, full) => api.ui.h("div", { class: "sc-rpc-field" + (full ? " full" : "") }, api.ui.h("label", null, lbl), el);
+            const customEmojiField = field("Custom Emoji (optional)", customEmojiIn, true);
+            const streamUrlField = field("Stream URL (Twitch / YouTube)", streamUrlIn, true);
+            const customNote = api.ui.h("div", { style: "grid-column:1/-1;font-size:11px;color:#a1a1aa;padding:6px 10px;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08)" },
+                "Tryb Custom pokazuje dokładnie to, co wpiszesz w polu Title (bez napisu Playing/Watching). Jeśli chcesz duży obrazek lub GIF na profilu, wybierz Playing / Streaming / Watching / Listening / Competing.");
+            const richFields = [
+                field("Details (Line 1)", detIn),
+                field("State (Line 2)", stIn),
+                field("Large Image / GIF", api.ui.h("div", { class: "sc-rpc-in-row" }, lImgIn, lUpBtn), true),
+                field("Large Image Tooltip", lTxtIn, true),
+                field("Small Corner Icon / GIF (optional)", api.ui.h("div", { class: "sc-rpc-in-row" }, sImgIn, sUpBtn), true),
+                field("Small Icon Tooltip", sTxtIn, true),
+                field("Button 1 Label", b1LblIn),
+                field("Button 1 URL", b1UrlIn),
+                field("Button 2 Label", b2LblIn),
+                field("Button 2 URL", b2UrlIn),
+                field("Application ID (optional)", appIdIn, true)
+            ];
+            const timerRowEl = api.ui.row("Show live elapsed timer (00:00 elapsed)", timerToggle);
+            syncTypeVisibility = () => {
+                const isCustom = Number(draft.type) === 4;
+                const isStream = Number(draft.type) === 1;
+                customEmojiField.style.display = isCustom ? "" : "none";
+                customNote.style.display = isCustom ? "" : "none";
+                streamUrlField.style.display = isStream ? "" : "none";
+                for (const rf of richFields) rf.style.display = isCustom ? "none" : "";
+                timerRowEl.style.display = isCustom ? "none" : "";
+            };
 
             const presetRow = api.ui.h("div", { class: "sc-rpc-presets" },
                 ...PRESETS.map(p => {
@@ -676,19 +787,12 @@ window.Skycord.definePlugin({
                     presetRow,
                     api.ui.h("div", { class: "sc-rpc-grid" },
                         field("Activity Type", typeSel),
-                        field("Title / Name", nameIn),
-                        field("Details (Line 1)", detIn),
-                        field("State (Line 2)", stIn),
-                        field("Large Image / GIF", api.ui.h("div", { class: "sc-rpc-in-row" }, lImgIn, lUpBtn), true),
-                        field("Large Image Tooltip", lTxtIn, true),
-                        field("Small Corner Icon / GIF (optional)", api.ui.h("div", { class: "sc-rpc-in-row" }, sImgIn, sUpBtn), true),
-                        field("Small Icon Tooltip", sTxtIn, true),
-                        field("Button 1 Label", b1LblIn),
-                        field("Button 1 URL", b1UrlIn),
-                        field("Button 2 Label", b2LblIn),
-                        field("Button 2 URL", b2UrlIn),
-                        field("Application ID (optional)", appIdIn, true)),
-                    api.ui.row("Show live elapsed timer (00:00 elapsed)", timerToggle)),
+                        field("Title / Co robisz", nameIn),
+                        customEmojiField,
+                        customNote,
+                        streamUrlField,
+                        ...richFields),
+                    timerRowEl),
                 api.ui.h("div", { class: "sc-rpc-foot" },
                     api.ui.h("span", { style: "font-size:11px;color:#71717a" }, "Tip: Click RPC in the top bar anytime to toggle ON/OFF (right-click for Studio)"),
                     saveBtn));

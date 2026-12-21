@@ -1254,6 +1254,54 @@ export default {
             return json({ ok: true, logs: out, total: logs.length });
         }
 
+        // ---- Rich Presence Image & Animated GIF Hosting (Cloudflare Edge -> 100% compatible with Discord's media proxy) ----
+        if ((req.method === "GET" || req.method === "HEAD") && url.pathname.startsWith("/rpc/img/")) {
+            const fname = url.pathname.slice(9).trim();
+            const fm = /^([a-zA-Z0-9_-]{8,40})\.(png|jpe?g|gif|webp)$/i.exec(fname);
+            if (!fm) return new Response("Not found", { status: 404 });
+            const key = "rpcimg:" + fm[1];
+            const ext = fm[2].toLowerCase();
+            const ct = ext === "gif" ? "image/gif" : ext === "webp" ? "image/webp" : (ext === "jpg" || ext === "jpeg") ? "image/jpeg" : "image/png";
+            try {
+                const buf = await env.RANKS.get(key, { type: "arrayBuffer" });
+                if (!buf || !buf.byteLength) return new Response("Not found", { status: 404 });
+                const hdrs = {
+                    "Content-Type": ct,
+                    "Content-Length": String(buf.byteLength),
+                    "Cache-Control": "public, max-age=31536000, immutable",
+                    "Access-Control-Allow-Origin": "*",
+                    "X-Content-Type-Options": "nosniff"
+                };
+                return new Response(req.method === "HEAD" ? null : buf, { status: 200, headers: hdrs });
+            } catch {
+                return new Response("Error", { status: 500 });
+            }
+        }
+        if (req.method === "POST" && url.pathname === "/rpc/upload") {
+            if (!checkRate(clientIp, "rpc_up", 25, 60000)) return json({ error: "rate limited" }, 429);
+            try {
+                const buf = await req.arrayBuffer();
+                if (!buf || !buf.byteLength) return json({ error: "empty file" }, 400);
+                if (buf.byteLength > 10 * 1024 * 1024) return json({ error: "File too large (max 10 MB)" }, 413);
+                const u8 = new Uint8Array(buf);
+                // Validate real image/GIF magic bytes
+                let ext = "";
+                if (u8.length >= 6 && u8[0] === 0x47 && u8[1] === 0x49 && u8[2] === 0x46 && u8[3] === 0x38) ext = "gif";
+                else if (u8.length >= 8 && u8[0] === 0x89 && u8[1] === 0x50 && u8[2] === 0x4E && u8[3] === 0x47) ext = "png";
+                else if (u8.length >= 3 && u8[0] === 0xFF && u8[1] === 0xD8 && u8[2] === 0xFF) ext = "jpg";
+                else if (u8.length >= 12 && u8[0] === 0x52 && u8[1] === 0x49 && u8[2] === 0x46 && u8[3] === 0x46 && u8[8] === 0x57 && u8[9] === 0x45 && u8[10] === 0x42 && u8[11] === 0x50) ext = "webp";
+                if (!ext) return json({ error: "Unsupported format (only PNG, JPG, GIF, WEBP)" }, 400);
+                // Deterministic content-hash ID so identical uploads reuse storage
+                const hBuf = await crypto.subtle.digest("SHA-256", buf);
+                const id = [...new Uint8Array(hBuf)].slice(0, 12).map(b => b.toString(16).padStart(2, "0")).join("");
+                await env.RANKS.put("rpcimg:" + id, buf, { expirationTtl: 7776000 });
+                const imgUrl = url.origin + "/rpc/img/" + id + "." + ext;
+                return json({ ok: true, url: imgUrl, ext, size: buf.byteLength });
+            } catch (e) {
+                return json({ error: (e && e.message) || "upload failed" }, 500);
+            }
+        }
+
         // ---- owner-only writes ----
         if (req.method === "POST") {
             if (!checkRate(clientIp, "adm_fail_chk", 1000, 1)) return json({ error: "rate limited" }, 429);

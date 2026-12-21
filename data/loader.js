@@ -1358,51 +1358,55 @@ function skycordRpcUpload(payload, targetWc) {
             const fileName = path.basename(filePath);
             const ext = path.extname(fileName).toLowerCase();
             const mime = ext === ".gif" ? "image/gif" : ext === ".webp" ? "image/webp" : (ext === ".jpg" || ext === ".jpeg") ? "image/jpeg" : "image/png";
-
-            const tryCatbox = async (endpoint, extraFields) => {
-                const fd = new FormData();
-                for (const [k, v] of Object.entries(extraFields)) fd.append(k, v);
-                fd.append("fileToUpload", new Blob([buf], { type: mime }), fileName);
-                const r = await fetch(endpoint, {
-                    method: "POST",
-                    body: fd,
-                    headers: { "User-Agent": "Skycord/1.0" },
-                    signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined
-                });
-                const txt = (await r.text()).trim();
-                if (r.ok && /^https:\/\/[^\s]+$/i.test(txt)) return txt;
-                throw new Error(txt || ("HTTP " + r.status));
-            };
+            const previewDataUrl = buf.length <= 8 * 1024 * 1024 ? ("data:" + mime + ";base64," + buf.toString("base64")) : "";
 
             let hostedUrl = "";
             let lastErr = "";
-            try {
-                hostedUrl = await tryCatbox("https://catbox.moe/user/api.php", { reqtype: "fileupload" });
-            } catch (e1) {
-                lastErr = String(e1 && e1.message || e1);
+
+            // Primary: upload directly to Skycord's own Cloudflare Worker (/rpc/upload -> /rpc/img/<id>.<ext>)
+            // Discord's media proxy ALWAYS accepts Cloudflare Workers with HTTP 200 (unlike Catbox which returns 502).
+            const base = ranksServerUrl();
+            if (base && buf.length <= 10 * 1024 * 1024) {
                 try {
-                    hostedUrl = await tryCatbox("https://litterbox.catbox.moe/resources/internals/api.php", { reqtype: "fileupload", time: "72h" });
-                } catch (e2) {
-                    lastErr = String(e2 && e2.message || e2);
-                    try {
-                        const fd = new FormData();
-                        fd.append("file", new Blob([buf], { type: mime }), fileName);
-                        const r = await fetch("https://tmpfiles.org/api/v1/upload", {
-                            method: "POST",
-                            body: fd,
-                            signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined
-                        });
-                        const j = await r.json().catch(() => null);
-                        const rawUrl = j && j.data && j.data.url ? String(j.data.url) : "";
-                        if (rawUrl) hostedUrl = rawUrl.replace(/^http:\/\//i, "https://").replace("tmpfiles.org/", "tmpfiles.org/dl/");
-                    } catch (e3) {
-                        lastErr = String(e3 && e3.message || e3);
+                    const r = await fetch(base + "/rpc/upload", {
+                        method: "POST",
+                        headers: { "Content-Type": mime },
+                        body: buf,
+                        signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(25000) : undefined
+                    });
+                    const j = await r.json().catch(() => null);
+                    if (r.ok && j && j.ok && j.url) {
+                        hostedUrl = String(j.url);
+                    } else if (r.status === 404) {
+                        lastErr = "Zredeployuj server/ranks-worker.js na Cloudflare (brak /rpc/upload)";
+                    } else {
+                        lastErr = (j && j.error) || ("Worker HTTP " + r.status);
                     }
+                } catch (e0) {
+                    lastErr = String(e0 && e0.message || e0);
+                }
+            }
+
+            // Fallback: tmpfiles.org direct link (if Worker doesn't have /rpc/upload yet)
+            if (!hostedUrl) {
+                try {
+                    const fd = new FormData();
+                    fd.append("file", new Blob([buf], { type: mime }), fileName);
+                    const r = await fetch("https://tmpfiles.org/api/v1/upload", {
+                        method: "POST",
+                        body: fd,
+                        signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined
+                    });
+                    const j = await r.json().catch(() => null);
+                    const rawUrl = j && j.data && j.data.url ? String(j.data.url) : "";
+                    if (rawUrl) hostedUrl = rawUrl.replace(/^http:\/\//i, "https://").replace("tmpfiles.org/", "tmpfiles.org/dl/");
+                } catch (e3) {
+                    lastErr = lastErr || String(e3 && e3.message || e3);
                 }
             }
 
             if (hostedUrl) {
-                emit({ reqId, ok: true, url: hostedUrl, fileName });
+                emit({ reqId, ok: true, url: hostedUrl, fileName, previewDataUrl });
             } else {
                 emit({ reqId, ok: false, error: "Upload failed: " + (lastErr || "network error") });
             }
