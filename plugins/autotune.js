@@ -953,14 +953,40 @@ registerProcessor("skycord-autotune-proc", SkycordAutotuneProcessor);
 .sc-at-tip b{color:#fff}
 .sc-at-tip.ok{border-color:rgba(30,215,96,.35);background:rgba(30,215,96,.08)}
 .sc-at-mini-btn{
-    display:inline-flex;align-items:center;justify-content:center;gap:4px;
-    height:24px;padding:0 7px;border-radius:6px;border:1px solid rgba(255,255,255,.1);
-    background:rgba(255,255,255,.05);color:rgba(220,226,236,.78);font-size:10.5px;font-weight:700;
-    cursor:pointer;margin-right:4px;transition:all .14s;
+    display:inline-flex;align-items:center;justify-content:center;gap:3px;
+    height:24px;min-width:24px;padding:0 5px;border-radius:6px;border:1px solid rgba(255,255,255,.12);
+    background:rgba(255,255,255,.05);color:rgba(220,226,236,.82);font-size:10px;font-weight:700;
+    cursor:pointer;margin-right:1px;flex:none;transition:all .14s;
 }
 .sc-at-mini-btn:hover{background:rgba(255,255,255,.13);color:#fff}
 .sc-at-mini-btn.live{background:rgba(30,215,96,.18);border-color:rgba(30,215,96,.55);color:#7bffa8}
 .sc-at-mini-btn.bypass{background:rgba(240,178,50,.18);border-color:rgba(240,178,50,.55);color:#ffd479}
+section[class*="panels_"] [class*="container_"]:has(.sc-at-mini-btn){
+    gap:2px !important;padding-left:6px !important;padding-right:6px !important;overflow:hidden !important;
+}
+section[class*="panels_"] [class*="container_"]:has(.sc-at-mini-btn) [class*="avatarWrapper_"]{
+    min-width:0 !important;flex:1 1 0px !important;margin-right:2px !important;padding:2px 3px 2px 2px !important;overflow:hidden !important;
+}
+section[class*="panels_"] [class*="container_"]:has(.sc-at-mini-btn) [class*="nameTag_"]{
+    min-width:0 !important;overflow:hidden !important;
+}
+section[class*="panels_"] [class*="container_"]:has(.sc-at-mini-btn) [class*="buttons_"]{
+    display:flex !important;align-items:center !important;flex:0 0 auto !important;gap:1px !important;margin-left:auto !important;
+}
+section[class*="panels_"] [class*="container_"]:has(.sc-at-mini-btn) [class*="buttons_"] button[class*="button_"],
+section[class*="panels_"] [class*="container_"]:has(.sc-at-mini-btn) [class*="buttons_"] [class*="button_"][role="button"]{
+    width:26px !important;min-width:26px !important;height:28px !important;padding:0 !important;
+}
+section[class*="panels_"] [class*="container_"]:has(.sc-at-mini-btn) [class*="buttons_"] button[class*="chevronButton_"],
+section[class*="panels_"] [class*="container_"]:has(.sc-at-mini-btn) [class*="buttons_"] [class*="popoutOpen_"]{
+    width:13px !important;min-width:13px !important;padding:0 !important;
+}
+section[class*="panels_"] [class*="container_"]:has(.sc-at-mini-btn) [class*="buttons_"] svg{
+    width:18px !important;height:18px !important;
+}
+section[class*="panels_"] [class*="container_"]:has(.sc-at-mini-btn) [class*="buttons_"] button[class*="chevronButton_"] svg{
+    width:11px !important;height:11px !important;
+}
 `);
 
         // ---------- User Panel Quick Button ----------

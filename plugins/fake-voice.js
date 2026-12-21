@@ -286,11 +286,37 @@ window.Skycord.definePlugin({
 
         // ---------- the buttons ----------
         api.addStyle(`
-            .bc-fakebtn{all:unset;box-sizing:border-box;width:32px;height:32px;border-radius:6px;display:inline-flex;align-items:center;
-                justify-content:center;cursor:pointer;flex:none;margin-right:2px;color:var(--interactive-normal,#b5bac1);position:relative}
+            .bc-fakebtn{all:unset;box-sizing:border-box;width:26px;height:28px;border-radius:6px;display:inline-flex;align-items:center;
+                justify-content:center;cursor:pointer;flex:none;margin-right:0;color:var(--interactive-normal,#b5bac1);position:relative}
             .bc-fakebtn:hover{background:var(--background-modifier-hover,rgba(255,255,255,.08));color:var(--interactive-hover,#dbdee1)}
             .bc-fakebtn.on{color:#f23f42}
-            .bc-fakebtn svg{width:22px;height:22px;display:block}`);
+            .bc-fakebtn svg{width:18px;height:18px;display:block}
+            section[class*="panels_"] [class*="container_"]:has(.bc-fakebtn){
+                gap:2px !important;padding-left:6px !important;padding-right:6px !important;overflow:hidden !important;
+            }
+            section[class*="panels_"] [class*="container_"]:has(.bc-fakebtn) [class*="avatarWrapper_"]{
+                min-width:0 !important;flex:1 1 0px !important;margin-right:2px !important;padding:2px 3px 2px 2px !important;overflow:hidden !important;
+            }
+            section[class*="panels_"] [class*="container_"]:has(.bc-fakebtn) [class*="nameTag_"]{
+                min-width:0 !important;overflow:hidden !important;
+            }
+            section[class*="panels_"] [class*="container_"]:has(.bc-fakebtn) [class*="buttons_"]{
+                display:flex !important;align-items:center !important;flex:0 0 auto !important;gap:1px !important;margin-left:auto !important;
+            }
+            section[class*="panels_"] [class*="container_"]:has(.bc-fakebtn) [class*="buttons_"] button[class*="button_"],
+            section[class*="panels_"] [class*="container_"]:has(.bc-fakebtn) [class*="buttons_"] [class*="button_"][role="button"]{
+                width:26px !important;min-width:26px !important;height:28px !important;padding:0 !important;
+            }
+            section[class*="panels_"] [class*="container_"]:has(.bc-fakebtn) [class*="buttons_"] button[class*="chevronButton_"],
+            section[class*="panels_"] [class*="container_"]:has(.bc-fakebtn) [class*="buttons_"] [class*="popoutOpen_"]{
+                width:13px !important;min-width:13px !important;padding:0 !important;
+            }
+            section[class*="panels_"] [class*="container_"]:has(.bc-fakebtn) [class*="buttons_"] svg{
+                width:18px !important;height:18px !important;
+            }
+            section[class*="panels_"] [class*="container_"]:has(.bc-fakebtn) [class*="buttons_"] button[class*="chevronButton_"] svg{
+                width:11px !important;height:11px !important;
+            }`);
 
         const NS = "http://www.w3.org/2000/svg";
 
