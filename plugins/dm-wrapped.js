@@ -67,11 +67,23 @@ window.Skycord.definePlugin({
             return { cid: String(cid), ch, me, peer, isDm, title };
         };
 
-        const analyzeMessages = (ctx) => {
+        const getRestApi = () => {
+            try {
+                return api.webpack.findByProps(['.set("X-Audit-Log-Reason",'], "get", "post")
+                    || api.webpack.find(o => o && typeof o.get === "function" && typeof o.post === "function" && typeof o.patch === "function" && typeof o.del === "function");
+            } catch { return null; }
+        };
+
+        const analyzeMessages = (ctx, overrideMsgs) => {
             const MS = getStore("MessageStore");
             const US = getStore("UserStore");
-            const col = MS && MS.getMessages && MS.getMessages(ctx.cid);
-            const raw = col ? (Array.isArray(col._array) ? col._array : (typeof col.toArray === "function" ? col.toArray() : [])) : [];
+            let raw;
+            if (Array.isArray(overrideMsgs) && overrideMsgs.length) {
+                raw = overrideMsgs;
+            } else {
+                const col = MS && MS.getMessages && MS.getMessages(ctx.cid);
+                raw = col ? (Array.isArray(col._array) ? col._array : (typeof col.toArray === "function" ? col.toArray() : [])) : [];
+            }
             const msgs = raw.filter(m => m && (m.type === 0 || m.type === 19) && m.author);
             msgs.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
 
@@ -393,6 +405,8 @@ window.Skycord.definePlugin({
             .sc-wr-btn:hover { background: rgba(255,255,255,.15); color: #fff; }
             .sc-wr-btn.pri { background: #ffffff; color: #09090b; border-color: #ffffff; }
             .sc-wr-btn.pri:hover { background: #e4e4e7; }
+            .sc-wr-btn.stop { background: rgba(242,63,67,.18); color: #ff8e92; border-color: rgba(242,63,67,.42); }
+            .sc-wr-btn.stop:hover { background: rgba(242,63,67,.3); color: #fff; }
             .sc-wr-btn:disabled { opacity: .5; cursor: default; }
             .sc-wr-hdrbtn {
                 all: unset; box-sizing: border-box; height: 24px; padding: 0 9px; margin-right: 6px; border-radius: 7px; cursor: pointer;
@@ -404,7 +418,9 @@ window.Skycord.definePlugin({
         `);
 
         let modal = null, bmps = { me: null, peer: null };
+        let cancelAllLoad = null;
         const closeModal = () => {
+            if (cancelAllLoad) { try { cancelAllLoad(); } catch { } cancelAllLoad = null; }
             if (modal) { modal.remove(); modal = null; }
             if (bmps.me) { try { bmps.me.close(); } catch { } bmps.me = null; }
             if (bmps.peer) { try { bmps.peer.close(); } catch { } bmps.peer = null; }
@@ -417,36 +433,177 @@ window.Skycord.definePlugin({
             const ctxInfo = getChannelContext();
             if (!ctxInfo) { api.toast("Open a DM or channel first", "#e8c478", 2000); return; }
 
-            let stats = analyzeMessages(ctxInfo);
+            // Accumulated message map so loading thousands of DMs never gets evicted by Discord's MessageStore
+            const allMap = new Map();
+            const seedFromStore = () => {
+                const MS = getStore("MessageStore");
+                const col = MS && MS.getMessages && MS.getMessages(ctxInfo.cid);
+                const arr = col ? (Array.isArray(col._array) ? col._array : (typeof col.toArray === "function" ? col.toArray() : [])) : [];
+                for (const m of arr) if (m && m.id) allMap.set(String(m.id), m);
+            };
+            const oldestLoadedId = () => {
+                let oldest = null;
+                for (const id of allMap.keys()) {
+                    try {
+                        if (oldest === null || BigInt(id) < BigInt(oldest)) oldest = id;
+                    } catch {
+                        if (oldest === null || id < oldest) oldest = id;
+                    }
+                }
+                return oldest || undefined;
+            };
+            seedFromStore();
+
+            let stats = analyzeMessages(ctxInfo, [...allMap.values()]);
             const canvas = document.createElement("canvas");
             const closeBtn = api.ui.h("button", { type: "button", class: "sc-wr-btn", style: "height:28px" }, "Close");
             closeBtn.addEventListener("click", closeModal);
 
-            const deeperBtn = api.ui.h("button", { type: "button", class: "sc-wr-btn" }, "Load More History (+200)");
+            let loadingAll = false;
+            let stopFlag = false;
+
+            const deeperBtn = api.ui.h("button", { type: "button", class: "sc-wr-btn" }, "Load More (+200)");
+            const loadAllBtn = api.ui.h("button", { type: "button", class: "sc-wr-btn", title: "Fetch the entire DM history from the very first message (click again to stop anytime)" }, "Load All DMs");
+
+            const fetchOnePage = async (RestAPI, MA, beforeId) => {
+                if (RestAPI && typeof RestAPI.get === "function") {
+                    const res = await RestAPI.get({
+                        url: `/channels/${ctxInfo.cid}/messages`,
+                        query: beforeId ? { limit: 100, before: beforeId } : { limit: 100 }
+                    });
+                    return Array.isArray(res && res.body) ? res.body : [];
+                }
+                if (MA && typeof MA.fetchMessages === "function") {
+                    const prevCount = allMap.size;
+                    await MA.fetchMessages({ channelId: ctxInfo.cid, limit: 100, before: beforeId });
+                    seedFromStore();
+                    return allMap.size > prevCount ? new Array(Math.min(100, allMap.size - prevCount)) : [];
+                }
+                return null;
+            };
+
             deeperBtn.addEventListener("click", async () => {
+                if (loadingAll) return;
+                const RestAPI = getRestApi();
                 const MA = api.webpack.findByProps(["fetchMessages"], "fetchMessages");
-                const MS = getStore("MessageStore");
-                if (!MA || typeof MA.fetchMessages !== "function") {
+                if (!RestAPI && (!MA || typeof MA.fetchMessages !== "function")) {
                     api.toast("Scroll up in chat to load older messages first", "#e8c478", 2200);
                     return;
                 }
                 deeperBtn.disabled = true;
+                loadAllBtn.disabled = true;
                 deeperBtn.textContent = "Loading…";
                 try {
                     for (let page = 0; page < 2; page++) {
-                        const col = MS && MS.getMessages && MS.getMessages(ctxInfo.cid);
-                        const arr = col ? (Array.isArray(col._array) ? col._array : (typeof col.toArray === "function" ? col.toArray() : [])) : [];
-                        const oldest = arr.length ? arr[0].id : undefined;
-                        await MA.fetchMessages({ channelId: ctxInfo.cid, limit: 100, before: oldest });
-                        await new Promise(r => setTimeout(r, 450));
+                        const before = oldestLoadedId();
+                        const batch = await fetchOnePage(RestAPI, MA, before);
+                        if (!batch || !batch.length) break;
+                        for (const m of batch) if (m && m.id) allMap.set(String(m.id), m);
+                        if (batch.length < 100) break;
+                        await new Promise(r => setTimeout(r, 380));
                     }
-                    stats = analyzeMessages(ctxInfo);
+                    stats = analyzeMessages(ctxInfo, [...allMap.values()]);
                     if (modal) drawPoster(canvas, ctxInfo, stats, bmps);
                     api.toast("Analyzed " + stats.total + " messages!", "#4ade80", 1800);
                 } catch {
                     api.toast("Reached start of loaded history", "#a1a1aa", 1800);
                 } finally {
-                    if (deeperBtn.isConnected) { deeperBtn.disabled = false; deeperBtn.textContent = "Load More History (+200)"; }
+                    if (deeperBtn.isConnected) { deeperBtn.disabled = false; deeperBtn.textContent = "Load More (+200)"; }
+                    if (loadAllBtn.isConnected) loadAllBtn.disabled = false;
+                }
+            });
+
+            loadAllBtn.addEventListener("click", async () => {
+                if (loadingAll) {
+                    stopFlag = true;
+                    loadAllBtn.textContent = "Stopping…";
+                    return;
+                }
+                const RestAPI = getRestApi();
+                const MA = api.webpack.findByProps(["fetchMessages"], "fetchMessages");
+                if (!RestAPI && (!MA || typeof MA.fetchMessages !== "function")) {
+                    api.toast("Could not access Discord message API", "#e8c478", 2200);
+                    return;
+                }
+                loadingAll = true;
+                stopFlag = false;
+                cancelAllLoad = () => { stopFlag = true; };
+                deeperBtn.disabled = true;
+                loadAllBtn.classList.add("stop");
+                loadAllBtn.textContent = `Stop (${allMap.size.toLocaleString()}…)`;
+
+                let reachedStart = false;
+                let pagesFetched = 0;
+                let lastOldest = oldestLoadedId();
+                let staleRounds = 0;
+                try {
+                    // Fetch backwards page by page (100 msgs/req) with rate-limit safety & live redraws
+                    while (!stopFlag && modal) {
+                        const before = oldestLoadedId();
+                        let batch = null;
+                        try {
+                            batch = await fetchOnePage(RestAPI, MA, before);
+                        } catch (e) {
+                            const status = (e && (e.status || (e.body && e.body.code))) || 0;
+                            const retryAfter = Number(e && e.body && e.body.retry_after);
+                            if (status === 429 || (isFinite(retryAfter) && retryAfter > 0)) {
+                                const waitMs = Math.min(12000, Math.max(1200, Math.ceil((retryAfter || 1.5) * 1000) + 250));
+                                if (loadAllBtn.isConnected) loadAllBtn.textContent = `Rate limit… (${allMap.size.toLocaleString()})`;
+                                await new Promise(r => setTimeout(r, waitMs));
+                                continue;
+                            }
+                            throw e;
+                        }
+                        if (!batch || !batch.length) { reachedStart = true; break; }
+                        let added = 0;
+                        for (const m of batch) {
+                            if (m && m.id && !allMap.has(String(m.id))) {
+                                allMap.set(String(m.id), m);
+                                added++;
+                            }
+                        }
+                        pagesFetched++;
+                        const nextOldest = oldestLoadedId();
+                        if (nextOldest === lastOldest || added === 0) {
+                            if (++staleRounds >= 2) { reachedStart = true; break; }
+                        } else {
+                            staleRounds = 0;
+                            lastOldest = nextOldest;
+                        }
+                        if (loadAllBtn.isConnected) loadAllBtn.textContent = `Stop (${allMap.size.toLocaleString()}…)`;
+                        if (pagesFetched % 4 === 0 && modal) {
+                            stats = analyzeMessages(ctxInfo, [...allMap.values()]);
+                            drawPoster(canvas, ctxInfo, stats, bmps);
+                        }
+                        if (batch.length < 100) { reachedStart = true; break; }
+                        await new Promise(r => setTimeout(r, 420));
+                    }
+                    if (modal) {
+                        stats = analyzeMessages(ctxInfo, [...allMap.values()]);
+                        drawPoster(canvas, ctxInfo, stats, bmps);
+                        api.toast(
+                            reachedStart
+                                ? `Loaded ALL ${stats.total.toLocaleString()} messages in this chat!`
+                                : `Stopped — analyzed ${stats.total.toLocaleString()} messages!`,
+                            "#4ade80", 2600
+                        );
+                    }
+                } catch (e) {
+                    if (modal) {
+                        stats = analyzeMessages(ctxInfo, [...allMap.values()]);
+                        drawPoster(canvas, ctxInfo, stats, bmps);
+                        api.toast("Stopped at " + stats.total.toLocaleString() + " messages", "#e8c478", 2200);
+                    }
+                } finally {
+                    loadingAll = false;
+                    stopFlag = false;
+                    cancelAllLoad = null;
+                    if (deeperBtn.isConnected) deeperBtn.disabled = false;
+                    if (loadAllBtn.isConnected) {
+                        loadAllBtn.classList.remove("stop");
+                        loadAllBtn.textContent = reachedStart ? "All DMs Loaded ✓" : "Load All DMs";
+                        loadAllBtn.disabled = reachedStart;
+                    }
                 }
             });
 
@@ -491,7 +648,7 @@ window.Skycord.definePlugin({
                 api.ui.h("div", { class: "sc-wr-head" }, api.ui.h("h3", null, "DM & Friend Wrapped · " + ctxInfo.title), closeBtn),
                 api.ui.h("div", { class: "sc-wr-stage" }, canvas),
                 api.ui.h("div", { class: "sc-wr-foot" },
-                    deeperBtn,
+                    api.ui.h("div", { style: "display:flex;gap:6px;flex-wrap:wrap" }, deeperBtn, loadAllBtn),
                     api.ui.h("div", { style: "display:flex;gap:6px;flex-wrap:wrap" }, dlBtn, sendBtn, copyBtn)));
 
             modal = api.ui.h("div", { class: "sc-wr-bg" }, box);
