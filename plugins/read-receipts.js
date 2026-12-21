@@ -54,65 +54,41 @@ window.Skycord.definePlugin({
 
         // ---- Styles ----
         api.addStyle(`
-            .sc-rr-wrap {
-                display: flex;
-                justify-content: flex-end;
+            .sc-rr-inline {
+                display: inline-flex;
                 align-items: center;
-                gap: 5px;
-                margin: 2px 16px 2px 72px;
-                padding: 0;
+                gap: 3px;
+                margin-left: 6px;
+                vertical-align: baseline;
+                font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+                font-size: 11px;
+                font-weight: 600;
+                line-height: 1;
+                color: #8ab4f8;
+                opacity: 0.88;
+                user-select: none;
+                cursor: default;
+                transition: opacity 0.15s ease, color 0.15s ease;
+            }
+            .sc-rr-inline:hover {
+                opacity: 1;
+                color: #b4d0ff;
+            }
+            .sc-rr-block {
+                display: flex;
+                align-items: center;
+                margin: 2px 0 2px 72px;
                 pointer-events: auto;
                 user-select: none;
             }
-            .sc-rr-pill {
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                padding: 1px 7px;
-                border-radius: 999px;
-                font-size: 11px;
-                font-weight: 600;
-                line-height: 16px;
-                letter-spacing: 0.01em;
-                color: #8ab4f8;
-                background: rgba(138, 180, 248, 0.1);
-                border: 1px solid rgba(138, 180, 248, 0.22);
-                cursor: default;
-                transition: background 0.15s ease, border-color 0.15s ease;
-            }
-            .sc-rr-pill:hover {
-                background: rgba(138, 180, 248, 0.18);
-                border-color: rgba(138, 180, 248, 0.38);
-            }
-            .sc-rr-pill svg {
-                width: 13px;
-                height: 13px;
-                flex: none;
-                stroke: currentColor;
-                fill: none;
-                stroke-width: 2.2;
-                stroke-linecap: round;
-                stroke-linejoin: round;
+            .sc-rr-block .sc-rr-inline {
+                margin-left: 0;
             }
             .sc-rr-time {
-                opacity: 0.72;
+                opacity: 0.7;
                 font-weight: 500;
                 font-size: 10.5px;
             }
-            .sc-rr-avatars {
-                display: inline-flex;
-                align-items: center;
-                margin-right: 1px;
-            }
-            .sc-rr-av {
-                width: 13px;
-                height: 13px;
-                border-radius: 50%;
-                object-fit: cover;
-                margin-left: -3px;
-                border: 1px solid rgba(15, 18, 26, 0.85);
-            }
-            .sc-rr-av:first-child { margin-left: 0; }
         `);
 
         // ---- Helpers ----
@@ -194,7 +170,7 @@ window.Skycord.definePlugin({
         // ---- Report my read position ----
         const reportCurrentRead = async () => {
             if (stopped || !cfg.send()) return;
-            if (document.hidden || !document.hasFocus()) return;
+            if (document.hidden) return;
             const me = getMe();
             if (!me || !me.id) return;
             const cid = SCS.getChannelId ? SCS.getChannelId() : null;
@@ -252,11 +228,9 @@ window.Skycord.definePlugin({
             }
         };
 
-        // ---- Render Seen pills on your latest seen message(s) ----
-        const DOUBLE_CHECK_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1.5 12.5L6 17L15 7"/><path d="M8.5 13.5L12 17L22 6"/></svg>`;
-
+        // ---- Render [read] tag inline right next to your latest read message ----
         const clearReceiptsDom = () => {
-            for (const el of document.querySelectorAll(".sc-rr-wrap")) el.remove();
+            for (const el of document.querySelectorAll(".sc-rr-tag, .sc-rr-block")) el.remove();
         };
 
         const renderReceipts = () => {
@@ -314,7 +288,7 @@ window.Skycord.definePlugin({
             // Sync DOM cleanly without flicker
             for (const r of myRows) {
                 const readersHere = targetMap.get(r.mid);
-                const existing = r.li.querySelector(":scope > .sc-rr-wrap");
+                const existing = r.li.querySelector(".sc-rr-tag, .sc-rr-block");
                 if (!readersHere || !readersHere.length) {
                     if (existing) existing.remove();
                     continue;
@@ -323,26 +297,37 @@ window.Skycord.definePlugin({
                 const latestAt = readersHere[0].at;
                 const sig = readersHere.map(x => x.uid + ":" + x.at).join("|") + "|" + (cfg.showTime() ? "1" : "0");
                 if (existing && existing.dataset.sig === sig) continue;
+                if (existing) existing.remove();
 
-                const wrap = existing || document.createElement("div");
-                wrap.className = "sc-rr-wrap";
-                wrap.dataset.sig = sig;
+                const tipLines = readersHere.map(x => `Read by ${x.username}${x.at ? " at " + fmtClock(x.at) : ""}`);
+                const baseLabel = is1on1
+                    ? "read"
+                    : (readersHere.length === 1 ? `read · ${readersHere[0].username}` : `read by ${readersHere.length}`);
+                const timePart = (cfg.showTime() && latestAt) ? ` ${fmtClock(latestAt)}` : "";
+                const displayTxt = `[${baseLabel}${timePart}]`;
 
-                const tipLines = readersHere.map(x => `Seen by ${x.username}${x.at ? " at " + fmtClock(x.at) : ""}`);
-                const label = is1on1
-                    ? "Seen"
-                    : (readersHere.length === 1 ? `Seen by ${readersHere[0].username}` : `Seen by ${readersHere.length}`);
-                const timeHtml = (cfg.showTime() && latestAt) ? `<span class="sc-rr-time">· ${fmtClock(latestAt)}</span>` : "";
-                const avHtml = !is1on1
-                    ? `<span class="sc-rr-avatars">${readersHere.slice(0, 3).filter(x => x.avatar).map(x => `<img class="sc-rr-av" src="${x.avatar}" alt="">`).join("")}</span>`
-                    : "";
+                const tag = document.createElement("span");
+                tag.className = "sc-rr-inline sc-rr-tag";
+                tag.dataset.sig = sig;
+                tag.title = tipLines.join("\n");
+                tag.textContent = displayTxt;
 
-                wrap.innerHTML = `<span class="sc-rr-pill" title="${tipLines.join("\n").replace(/"/g, "&quot;")}">${avHtml}${DOUBLE_CHECK_SVG}<span>${label.replace(/</g, "&lt;")}</span>${timeHtml}</span>`;
-                if (!existing) r.li.appendChild(wrap);
+                // Place inline right after message text so it's immediately visible next to the message
+                const contentEl = r.li.querySelector('[id^="message-content-"]');
+                if (contentEl && (contentEl.textContent || "").trim().length > 0 || (contentEl && contentEl.querySelector("img.emoji"))) {
+                    contentEl.appendChild(tag);
+                } else {
+                    // Pure attachment / image / sticker message with no text: place left-aligned right below it
+                    const block = document.createElement("div");
+                    block.className = "sc-rr-block";
+                    block.dataset.sig = sig;
+                    block.appendChild(tag);
+                    r.li.appendChild(block);
+                }
             }
 
             // Remove any stale badges on non-matching rows
-            for (const el of document.querySelectorAll(".sc-rr-wrap")) {
+            for (const el of document.querySelectorAll(".sc-rr-tag, .sc-rr-block")) {
                 const li = el.closest('li[id^="chat-messages-"]');
                 if (!li) { el.remove(); continue; }
                 const m = /chat-messages-(\d+)-(\d+)/.exec(li.id);
