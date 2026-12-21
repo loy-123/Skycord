@@ -166,11 +166,39 @@ window.Skycord.definePlugin({
         let reportTimer = null;
         let lastPolledCid = "";
         let lastPollAt = 0;
+        let lastActiveAt = Date.now();
 
-        // ---- Report my read position ----
+        const bumpActivity = () => { lastActiveAt = Date.now(); };
+        api.on(window, "pointerdown", bumpActivity, { passive: true, capture: true });
+        api.on(window, "keydown", bumpActivity, { passive: true, capture: true });
+        api.on(window, "wheel", bumpActivity, { passive: true, capture: true });
+        let lastMoveBump = 0;
+        api.on(window, "mousemove", () => {
+            const n = Date.now();
+            if (n - lastMoveBump > 2000) {
+                lastMoveBump = n;
+                const wasIdle = (n - lastActiveAt) > 45000;
+                lastActiveAt = n;
+                if (wasIdle && document.hasFocus() && !document.hidden) scheduleReport(350);
+            }
+        }, { passive: true, capture: true });
+
+        const isScrolledNearBottom = () => {
+            try {
+                const scroller = document.querySelector('ol[data-list-id="chat-messages"]')?.closest('[class*="scroller_"]')
+                    || document.querySelector('[class*="messagesWrapper_"] [class*="scroller_"]');
+                if (!scroller) return true;
+                const gap = scroller.scrollHeight - (scroller.scrollTop + scroller.clientHeight);
+                return gap <= 220;
+            } catch { return true; }
+        };
+
+        // ---- Report my read position (only when window is focused, user is active, and scrolled to bottom) ----
         const reportCurrentRead = async () => {
             if (stopped || !cfg.send()) return;
-            if (document.hidden) return;
+            if (document.hidden || !document.hasFocus()) return;
+            if ((Date.now() - lastActiveAt) > 45000) return; // User walked away / AFK with Discord open
+            if (!isScrolledNearBottom()) return; // Scrolled up reading old messages, hasn't seen bottom yet
             const me = getMe();
             if (!me || !me.id) return;
             const cid = SCS.getChannelId ? SCS.getChannelId() : null;
@@ -338,7 +366,8 @@ window.Skycord.definePlugin({
         // ---- Listeners ----
         api.flux.subscribe("CHANNEL_SELECT", () => {
             if (stopped) return;
-            scheduleReport(700);
+            bumpActivity();
+            scheduleReport(500);
             pollCurrentChannel(true);
             setTimeout(renderReceipts, 250);
         });
@@ -346,21 +375,25 @@ window.Skycord.definePlugin({
             if (stopped || !ev) return;
             const cid = SCS.getChannelId ? SCS.getChannelId() : null;
             if (cid && String(ev.channelId) === String(cid)) {
-                scheduleReport(700);
+                scheduleReport(600);
                 setTimeout(renderReceipts, 200);
             }
         });
         api.flux.subscribe("WINDOW_FOCUS", ev => {
             if (stopped) return;
             if (!ev || ev.focused !== false) {
-                scheduleReport(500);
+                bumpActivity();
+                scheduleReport(400);
                 pollCurrentChannel(true);
             }
         });
-        api.on(window, "focus", () => { scheduleReport(500); pollCurrentChannel(true); });
+        api.on(window, "focus", () => { bumpActivity(); scheduleReport(400); pollCurrentChannel(true); });
         api.on(document, "visibilitychange", () => {
-            if (!document.hidden) { scheduleReport(500); pollCurrentChannel(true); }
+            if (!document.hidden && document.hasFocus()) { bumpActivity(); scheduleReport(400); pollCurrentChannel(true); }
         });
+        api.on(document, "scroll", () => {
+            if (document.hasFocus() && !document.hidden && isScrolledNearBottom()) scheduleReport(450);
+        }, { passive: true, capture: true });
 
         api.dom.observe(renderReceipts, { throttle: 450 });
         const pollIv = setInterval(() => {
