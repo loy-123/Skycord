@@ -566,7 +566,14 @@ window.Skycord.definePlugin({
                 padding: 14px 18px; border-bottom: 1px solid rgba(255,255,255,.08); background: rgba(255,255,255,.02);
             }
             .sc-rpc-head h3 { margin: 0; font: 700 15.5px "gg sans", "Inter", system-ui, sans-serif; color: #fff; }
-            .sc-rpc-body { flex: 1; overflow-y: auto; padding: 14px 18px 18px; display: flex; flex-direction: column; gap: 11px; }
+            .sc-rpc-body {
+                flex: 1; overflow-y: auto; padding: 14px 18px 18px; display: flex; flex-direction: column; gap: 11px;
+                scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.18) transparent;
+            }
+            .sc-rpc-body::-webkit-scrollbar { width: 6px; }
+            .sc-rpc-body::-webkit-scrollbar-track { background: transparent; }
+            .sc-rpc-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,.18); border-radius: 999px; }
+            .sc-rpc-body::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.3); }
             .sc-rpc-card {
                 display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px;
                 background: linear-gradient(135deg, rgba(255,255,255,.06), rgba(255,255,255,.02));
@@ -767,7 +774,7 @@ window.Skycord.definePlugin({
 
             const field = (lbl, el, full) => api.ui.h("div", { class: "sc-rpc-field" + (full ? " full" : "") }, api.ui.h("label", null, lbl), el);
             const customEmojiField = field("Custom Emoji (optional)", customEmojiIn, true);
-            const streamUrlField = field("Stream URL (Twitch / YouTube)", streamUrlIn, true);
+            const streamUrlField = field("Stream URL (Twitch / YouTube — uwaga: tryb Streaming w Discordzie ukrywa tytuł, timer i przyciski)", streamUrlIn, true);
             const customNote = api.ui.h("div", { style: "grid-column:1/-1;font-size:11px;color:#86efac;padding:6px 10px;border-radius:8px;background:rgba(34,197,94,.08);border:1px solid rgba(74,222,128,.22)" },
                 "Tryb Custom zapisuje prawdziwy Custom Status Discorda (widoczny dla WSZYSTKICH — bez napisu Playing/Watching). Jeśli chcesz duży obrazek lub GIF na profilu, wybierz Playing / Streaming / Watching / Listening / Competing.");
             const richFields = [
