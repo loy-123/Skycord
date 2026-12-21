@@ -1,32 +1,90 @@
-// Image Tools: hover an image in chat to get Copy / Save / Open buttons, and scroll to zoom the full-size view.
+// Image Tools: adds Copy / Save / Open Full Size options to the right-click context menu on images,
+// avatars, banners & server icons, plus scroll-to-zoom on opened full-size lightbox images.
 window.Skycord.definePlugin({
     id: "image-tools",
     name: "Image Tools",
-    description: "Hover a chat image for Copy / Save / Open buttons, and scroll on the full-size image to zoom.",
+    description: "Right-click any image, avatar, or banner for Copy / Save / Open Full Size in the context menu, and scroll to zoom.",
     author: "Skycord",
-    version: "1.0.0",
+    version: "2.0.0",
     category: "Tools",
     enabledByDefault: false,
     webpack: false,
 
     start(api) {
         const { h } = api.ui;
-        // ----- hover toolbar on message images -----
-        const bar = h("div", { id: "skycord-imgtools" });
-        bar.style.cssText = "position:fixed;z-index:9999;display:none;gap:3px;padding:3px;border-radius:8px;background:rgba(10,10,10,.85);border:1px solid var(--ig-border,#202020)";
-        const mk = (label, fn) => { const b = h("button", { type: "button", style: "all:unset;cursor:pointer;padding:3px 8px;border-radius:5px;color:#dbdee1;font:600 11px var(--ig-font,ui-monospace,monospace)" }, label); b.addEventListener("mouseenter", () => b.style.background = "rgba(255,255,255,.1)"); b.addEventListener("mouseleave", () => b.style.background = ""); b.addEventListener("click", e => { e.stopPropagation(); e.preventDefault(); fn(); }); return b; };
-        let curSrc = "";
+
+        api.addStyle(`
+            .sc-it-sep {
+                height: 1px;
+                margin: 4px 8px;
+                background: var(--background-modifier-accent, rgba(255,255,255,0.08));
+            }
+            .sc-it-item {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 10px;
+                min-height: 30px;
+                padding: 6px 8px;
+                margin: 2px 0;
+                border-radius: 4px;
+                cursor: pointer;
+                font-family: var(--font-primary, "gg sans", system-ui, sans-serif);
+                font-size: 14px;
+                font-weight: 500;
+                line-height: 18px;
+                color: var(--interactive-normal, #dbdee1);
+                user-select: none;
+                box-sizing: border-box;
+            }
+            .sc-it-item:hover {
+                background: var(--brand-experiment, #5865f2);
+                color: #ffffff;
+            }
+            .sc-it-item svg {
+                width: 16px;
+                height: 16px;
+                flex: none;
+                stroke: currentColor;
+                fill: none;
+                stroke-width: 2;
+                stroke-linecap: round;
+                stroke-linejoin: round;
+                opacity: 0.9;
+            }
+            #sc-it-fallback {
+                position: fixed;
+                z-index: 100005;
+                min-width: 188px;
+                padding: 6px 8px;
+                border-radius: 6px;
+                background: var(--background-floating, #111214);
+                border: 1px solid rgba(255,255,255,0.08);
+                box-shadow: 0 8px 24px rgba(0,0,0,0.55);
+                box-sizing: border-box;
+            }
+        `);
+
         const fullSrc = s => {
             try {
                 const u = new URL(s);
+                const isProfileAsset = /\/(avatars|banners|icons|splashes)\//.test(u.pathname);
                 u.searchParams.delete("width");
                 u.searchParams.delete("height");
-                u.searchParams.delete("size");
+                if (isProfileAsset) {
+                    u.searchParams.set("size", "4096");
+                    const isAnim = /\/a_/.test(u.pathname) || /\.gif$/i.test(u.pathname) || u.searchParams.get("animated") === "true";
+                    if (!isAnim) u.pathname = u.pathname.replace(/\.(webp|jpe?g)$/i, ".png");
+                    else if (/\/a_/.test(u.pathname) && !/\.gif$/i.test(u.pathname)) u.pathname = u.pathname.replace(/\.(webp|png|jpe?g)$/i, ".gif");
+                } else {
+                    u.searchParams.delete("size");
+                }
                 return u.toString();
             } catch {
                 return s;
             }
         };
+
         const toPngBlob = async blob => {
             if (blob.type === "image/png") return blob;
             const bmp = await createImageBitmap(blob);
@@ -40,24 +98,26 @@ window.Skycord.definePlugin({
                 try { bmp.close(); } catch { }
             }
         };
-        const copyBtn = mk("Copy", async () => {
-            if (!curSrc) return;
+
+        const doCopy = async src => {
+            if (!src) return;
             try {
-                const r = await fetch(curSrc);
+                const r = await fetch(src);
                 if (!r.ok) throw new Error("HTTP " + r.status);
                 const png = await toPngBlob(await r.blob());
                 await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
                 api.toast("Image copied", "#80d09c", 1800);
             } catch {
-                try { await navigator.clipboard.writeText(curSrc); api.toast("Copied image link", "#80d09c", 1800); }
+                try { await navigator.clipboard.writeText(src); api.toast("Copied image link", "#80d09c", 1800); }
                 catch { api.toast("Couldn't copy", "#e88080", 2000); }
             }
-        });
-        const saveBtn = mk("Save", async () => {
-            if (!curSrc) return;
-            const fname = (curSrc.split("/").pop() || "image.png").split("?")[0] || "image.png";
+        };
+
+        const doSave = async src => {
+            if (!src) return;
+            const fname = (src.split("/").pop() || "image.png").split("?")[0] || "image.png";
             try {
-                const r = await fetch(curSrc);
+                const r = await fetch(src);
                 if (!r.ok) throw new Error("HTTP " + r.status);
                 const blob = await r.blob();
                 const url = URL.createObjectURL(blob);
@@ -65,30 +125,179 @@ window.Skycord.definePlugin({
                 a.href = url; a.download = fname;
                 document.body.append(a); a.click(); a.remove();
                 setTimeout(() => URL.revokeObjectURL(url), 5000);
+                api.toast("Saved " + fname, "#80d09c", 1800);
             } catch {
-                try { window.open(curSrc, "_blank", "noopener,noreferrer"); } catch { }
+                try { window.open(src, "_blank", "noopener,noreferrer"); } catch { }
             }
-        });
-        const openBtn = mk("Open", () => { if (!curSrc) return; try { window.open(curSrc, "_blank", "noopener,noreferrer"); } catch { } });
-        bar.append(copyBtn, saveBtn, openBtn);
-        document.body.append(bar);
-        let hideT = null;
-        api.cleanup(() => { clearTimeout(hideT); hideT = null; bar.remove(); });
-        const hide = () => { bar.style.display = "none"; };
-        api.on(document, "mouseover", e => {
-            const t = e.target;
-            if (t === bar || (t.closest && t.closest("#skycord-imgtools"))) { clearTimeout(hideT); return; }
-            const img = t.closest && t.closest('li[id^="chat-messages-"] img[src*="cdn.discordapp"], li[id^="chat-messages-"] img[src*="media.discordapp"], [class*="imageWrapper"] img, [class*="imageContainer"] img');
-            if (img && img.closest && !img.closest("#skycord-panel") && img.naturalWidth > 40) {
-                curSrc = fullSrc(img.currentSrc || img.src);
-                const r = img.getBoundingClientRect();
-                bar.style.display = "flex";
-                bar.style.left = Math.max(8, r.right - (bar.offsetWidth || 150) - 6) + "px";
-                bar.style.top = Math.max(8, r.top + 6) + "px";
-                clearTimeout(hideT);
-            } else if (bar.style.display !== "none") { clearTimeout(hideT); hideT = setTimeout(hide, 200); }
+        };
+
+        const doOpen = src => {
+            if (!src) return;
+            try { window.open(src, "_blank", "noopener,noreferrer"); } catch { }
+        };
+
+        const closeDiscordMenu = () => {
+            try {
+                document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }));
+            } catch { }
+        };
+
+        let fallbackMenu = null;
+        const closeFallback = () => {
+            if (fallbackMenu) { fallbackMenu.remove(); fallbackMenu = null; }
+        };
+
+        const ICO = {
+            copy: `<svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+            save: `<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>`,
+            open: `<svg viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/></svg>`
+        };
+
+        const buildItems = (src, closeFn) => {
+            const mkItem = (label, iconSvg, action) => {
+                const el = h("div", { class: "sc-it-item", role: "menuitem", tabindex: "-1" });
+                el.innerHTML = `<span>${label}</span>${iconSvg}`;
+                el.addEventListener("click", ev => {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    closeFn();
+                    action();
+                });
+                return el;
+            };
+            return [
+                mkItem("Copy Image (Full Size)", ICO.copy, () => doCopy(src)),
+                mkItem("Save Image (Full Size)", ICO.save, () => doSave(src)),
+                mkItem("Open Full Size", ICO.open, () => doOpen(src))
+            ];
+        };
+
+        const extractImageSrc = target => {
+            if (!target || !target.closest) return "";
+            if (target.closest("#skycord-panel, #sc-it-fallback")) return "";
+            // 1. Direct IMG element (skip tiny emojis / reaction icons)
+            const img = target.tagName === "IMG"
+                ? target
+                : (target.closest('[class*="imageWrapper"], [class*="imageContainer"], [class*="avatar"], [class*="clickable_"]')?.querySelector("img") || null);
+            if (img) {
+                const s = img.currentSrc || img.src || "";
+                const isEmoji = /\/emojis\//i.test(s) || img.classList.contains("emoji") || !!img.closest('[class*="reaction"]');
+                if (!isEmoji && /^https?:\/\//i.test(s) && (img.naturalWidth > 28 || /\/(avatars|banners|icons|attachments)\//i.test(s))) {
+                    return fullSrc(s);
+                }
+            }
+            // 2. CSS background-image (profile banners)
+            const bgEl = target.closest('[class*="banner_"], [class*="bannerImage"], [class*="profileBanner"], [style*="background-image"]');
+            if (bgEl) {
+                const m = /url\(["']?(https?:\/\/[^"')]+)["']?\)/i.exec(getComputedStyle(bgEl).backgroundImage || "");
+                if (m && m[1]) return fullSrc(m[1]);
+            }
+            return "";
+        };
+
+        const findOpenDiscordMenu = () => {
+            const menus = document.querySelectorAll('[role="menu"]');
+            for (let i = menus.length - 1; i >= 0; i--) {
+                const m = menus[i];
+                if (!m.closest("#skycord-panel") && !m.closest("#sc-it-fallback") && m.offsetHeight > 0) {
+                    return m;
+                }
+            }
+            return null;
+        };
+
+        const injectIntoMenu = (menu, src) => {
+            if (!menu || !menu.isConnected) return false;
+            const scroller = menu.querySelector('[class*="scroller_"]') || menu;
+            // Remove any previous injection in this menu
+            scroller.querySelectorAll("[data-sc-it]").forEach(n => n.remove());
+
+            const sep = h("div", { class: "sc-it-sep", "data-sc-it": "1" });
+            const group = h("div", { role: "group", "data-sc-it": "1" });
+            for (const item of buildItems(src, closeDiscordMenu)) group.append(item);
+            scroller.append(sep, group);
+
+            // Keep menu inside viewport vertically after adding items
+            requestAnimationFrame(() => {
+                if (!menu.isConnected) return;
+                const layer = menu.closest('[class*="layer_"]');
+                const rect = menu.getBoundingClientRect();
+                if (rect.bottom > window.innerHeight - 10 && layer) {
+                    const shift = rect.bottom - (window.innerHeight - 10);
+                    const curTop = parseFloat(layer.style.top || "0");
+                    if (!Number.isNaN(curTop) && curTop > 0) {
+                        layer.style.top = Math.max(8, curTop - shift) + "px";
+                    }
+                }
+            });
+            return true;
+        };
+
+        const openFallbackMenu = (x, y, src) => {
+            closeFallback();
+            const el = h("div", { id: "sc-it-fallback", role: "menu" });
+            for (const item of buildItems(src, closeFallback)) el.append(item);
+            el.style.left = "-9999px";
+            el.style.top = "-9999px";
+            document.body.append(el);
+            const r = el.getBoundingClientRect();
+            el.style.left = Math.max(8, Math.min(x, window.innerWidth - r.width - 8)) + "px";
+            el.style.top = Math.max(8, Math.min(y, window.innerHeight - r.height - 8)) + "px";
+            fallbackMenu = el;
+        };
+
+        let pendingInjectTimer = null;
+        let menuObserver = null;
+        const stopPendingInject = () => {
+            if (pendingInjectTimer) { clearTimeout(pendingInjectTimer); pendingInjectTimer = null; }
+            if (menuObserver) { menuObserver.disconnect(); menuObserver = null; }
+        };
+
+        api.on(document, "contextmenu", e => {
+            closeFallback();
+            stopPendingInject();
+            const src = extractImageSrc(e.target);
+            if (!src) return;
+
+            const cx = e.clientX, cy = e.clientY;
+            let injected = false;
+
+            const tryAttach = () => {
+                if (injected) return true;
+                const menu = findOpenDiscordMenu();
+                if (menu) {
+                    injected = injectIntoMenu(menu, src);
+                    if (injected) stopPendingInject();
+                    return injected;
+                }
+                return false;
+            };
+
+            // Watch briefly for Discord's native context menu to mount, then inject right into it
+            menuObserver = new MutationObserver(() => { tryAttach(); });
+            menuObserver.observe(document.body, { childList: true, subtree: true });
+
+            setTimeout(() => { tryAttach(); }, 25);
+            pendingInjectTimer = setTimeout(() => {
+                stopPendingInject();
+                if (!injected && !tryAttach()) {
+                    openFallbackMenu(cx, cy, src);
+                }
+            }, 140);
         }, true);
-        api.on(document, "scroll", hide, true);
+
+        api.on(document, "mousedown", e => {
+            if (fallbackMenu && e.target && !fallbackMenu.contains(e.target)) closeFallback();
+        }, true);
+        api.on(document, "keydown", e => {
+            if (e.key === "Escape" && fallbackMenu) closeFallback();
+        }, true);
+        api.on(document, "scroll", closeFallback, true);
+
+        api.cleanup(() => {
+            stopPendingInject();
+            closeFallback();
+        });
 
         // ----- scroll-to-zoom on the opened (lightbox) image only -----
         api.on(document, "wheel", e => {
@@ -109,7 +318,7 @@ window.Skycord.definePlugin({
     options(api) {
         return [
             api.ui.row("Scroll to zoom the full-size image", api.ui.toggle(api.settings.get("zoom", true), v => api.settings.set("zoom", v))),
-            api.ui.note("Hover an image in chat for Copy / Save / Open. Open an image, then scroll to zoom in and out.")
+            api.ui.note("Right-click any image, avatar, or profile banner for Copy / Save / Open Full Size inside the context menu. Open an image, then scroll to zoom.")
         ];
     }
 });

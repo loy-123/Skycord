@@ -3675,7 +3675,7 @@
         "hide-blocked": "Completely hides messages and dividers from blocked or ignored users.",
         "highlight-mentions": "Adds a clearer accent bar and glow to messages that mention you.",
         "hotkeys": "Assign custom keyboard shortcuts to mute, deafen, invisible, or Skycord.",
-        "image-tools": "Hover chat images for Copy/Save/Open buttons and scroll to zoom.",
+        "image-tools": "Right-click any image, avatar, or banner for Copy/Save/Open Full Size, and scroll to zoom.",
         "invisible-text-guard": "Strips hidden zero-width and invisible watermark characters from text.",
         "kaomoji": "Drop kaomojis like ;;shrug or ;;flip right into chat.",
         "keyword-censor": "Blurs or hides messages with sensitive keywords (hover to reveal).",
