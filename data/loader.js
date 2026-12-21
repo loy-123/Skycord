@@ -1242,107 +1242,6 @@ function skycordTranslate(payload, targetWc) {
     })();
 }
 
-function skycordLyrics(payload, targetWc) {
-    const wc = (targetWc && !targetWc.isDestroyed()) ? targetWc : (eventPollWC || ranksSyncWC);
-    const reqId = payload && payload.reqId ? String(payload.reqId) : "";
-    const emit = detail => {
-        if (wc && !wc.isDestroyed()) {
-            wc.executeJavaScript(`window.dispatchEvent(new CustomEvent("skycord-lyrics-res",{detail:${JSON.stringify(detail)}}));`).catch(() => { });
-        }
-    };
-    if (payload && payload.ping) { emit({ reqId, ok: true, pong: true }); return; }
-    const rawTitle = String((payload && payload.title) || "").trim();
-    const rawArtist = String((payload && payload.artist) || "").trim();
-    const durSec = Math.round(Number(payload && payload.durSec) || 0);
-    if (!rawTitle || typeof fetch !== "function") { emit({ reqId, ok: false, error: "Invalid track" }); return; }
-
-    const cleanTitle = rawTitle
-        .replace(/\s*[\(\[](?:feat\.?|ft\.?|with|remaster(?:ed)?|deluxe|bonus|radio edit|explicit|clean|version|mix|live|official)[^\)\]]*[\)\]]/gi, "")
-        .replace(/\s*-\s*(?:remaster(?:ed)?|single|radio edit|bonus track|live|deluxe|explicit|clean|acoustic|sped up|slowed).*$/i, "")
-        .trim() || rawTitle;
-    const primaryArtist = rawArtist.split(/\s*(?:,|;|•|&|\bfeat\.?\b|\bft\.?\b|\bx\b)\s*/i)[0].trim() || rawArtist;
-    const headers = { "User-Agent": "Skycord/1.0 (https://github.com/loy-123/Skycord)", "Accept": "application/json" };
-    const fetchJson = async (url, timeoutMs = 4500) => {
-        const res = await fetch(url, {
-            cache: "no-store",
-            headers,
-            signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined
-        });
-        if (!res.ok) return null;
-        return await res.json();
-    };
-    const pickBest = list => {
-        if (!Array.isArray(list) || !list.length) return null;
-        const score = item => {
-            if (!item) return -999;
-            let s = 0;
-            if (item.syncedLyrics) s += 100;
-            else if (item.plainLyrics) s += 30;
-            else if (item.instrumental) s += 20;
-            if (durSec > 0 && typeof item.duration === "number") {
-                const diff = Math.abs(item.duration - durSec);
-                if (diff <= 3) s += 35;
-                else if (diff <= 8) s += 18;
-                else if (diff > 25) s -= 25;
-            }
-            const a = String(item.artistName || "").toLowerCase();
-            if (primaryArtist && a.includes(primaryArtist.toLowerCase())) s += 20;
-            return s;
-        };
-        let best = null, bestScore = -999;
-        for (const it of list) {
-            const sc = score(it);
-            if (sc > bestScore) { bestScore = sc; best = it; }
-        }
-        return bestScore > 0 ? best : null;
-    };
-    const sendHit = hit => {
-        emit({
-            reqId,
-            ok: true,
-            syncedLyrics: typeof hit.syncedLyrics === "string" ? hit.syncedLyrics : "",
-            plainLyrics: typeof hit.plainLyrics === "string" ? hit.plainLyrics : "",
-            instrumental: !!hit.instrumental,
-            trackName: String(hit.trackName || rawTitle),
-            artistName: String(hit.artistName || rawArtist)
-        });
-    };
-
-    (async () => {
-        try {
-            if (rawArtist) {
-                const p = new URLSearchParams({ artist_name: rawArtist, track_name: rawTitle });
-                if (durSec > 0) p.set("duration", String(durSec));
-                const exact = await fetchJson("https://lrclib.net/api/get?" + p.toString(), 4000);
-                if (exact && (exact.syncedLyrics || exact.instrumental || exact.plainLyrics)) {
-                    if (exact.syncedLyrics || exact.instrumental) { sendHit(exact); return; }
-                    // Has only plainLyrics on exact match: check search quickly in case a synced version exists
-                    const sp = new URLSearchParams({ track_name: cleanTitle, artist_name: primaryArtist });
-                    const list = await fetchJson("https://lrclib.net/api/search?" + sp.toString(), 3500).catch(() => null);
-                    const better = pickBest(list);
-                    if (better && better.syncedLyrics) { sendHit(better); return; }
-                    sendHit(exact);
-                    return;
-                }
-            }
-        } catch { }
-        try {
-            const sp = new URLSearchParams({ track_name: cleanTitle });
-            if (primaryArtist) sp.set("artist_name", primaryArtist);
-            const list = await fetchJson("https://lrclib.net/api/search?" + sp.toString(), 4500);
-            const best = pickBest(list);
-            if (best) { sendHit(best); return; }
-        } catch { }
-        try {
-            const q = (primaryArtist ? (primaryArtist + " " + cleanTitle) : cleanTitle).trim();
-            const list = await fetchJson("https://lrclib.net/api/search?q=" + encodeURIComponent(q), 4500);
-            const best = pickBest(list);
-            if (best) { sendHit(best); return; }
-        } catch { }
-        emit({ reqId, ok: false, notFound: true });
-    })();
-}
-
 function skycordChess(payload, targetWc) {
     const wc = (targetWc && !targetWc.isDestroyed()) ? targetWc : (eventPollWC || ranksSyncWC);
     const reqId = payload && payload.reqId ? String(payload.reqId) : "";
@@ -2498,10 +2397,6 @@ app.on("browser-window-created", (_event, win) => {
         }
         if (cmd.startsWith("cmd:bc:translate:")) {
             try { const p = JSON.parse(cmd.slice(17).trim()); if (p) skycordTranslate(p, wc); } catch { }
-            return;
-        }
-        if (cmd.startsWith("cmd:bc:lyrics:")) {
-            try { const p = JSON.parse(cmd.slice(14).trim()); if (p) skycordLyrics(p, wc); } catch { }
             return;
         }
         if (cmd.startsWith("cmd:bc:chess:")) {
