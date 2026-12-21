@@ -390,8 +390,48 @@ window.Skycord.definePlugin({
                 padding: 13px 18px; border-bottom: 1px solid rgba(255,255,255,.08); background: rgba(255,255,255,.02);
             }
             .sc-wr-head h3 { margin: 0; font: 700 15.5px "gg sans", "Inter", system-ui, sans-serif; color: #fff; }
-            .sc-wr-stage { padding: 14px 18px 10px; display: flex; justify-content: center; align-items: center; }
+            .sc-wr-stage { position: relative; padding: 14px 18px 10px; display: flex; justify-content: center; align-items: center; }
             .sc-wr-stage canvas { width: 100%; max-width: 760px; height: auto; border-radius: 12px; border: 1px solid rgba(255,255,255,.12); box-shadow: 0 18px 50px rgba(0,0,0,.65); display: block; }
+            .sc-wr-load {
+                position: absolute; inset: 14px 18px 10px; border-radius: 12px;
+                background: rgba(8, 10, 16, .88); backdrop-filter: blur(8px);
+                border: 1px solid rgba(157,191,234,.22);
+                display: none; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+                padding: 24px; text-align: center; z-index: 4;
+                animation: sc-wr-in .16s ease both;
+            }
+            .sc-wr-load.on { display: flex; }
+            .sc-wr-spin {
+                width: 38px; height: 38px; border-radius: 50%;
+                border: 3px solid rgba(157,191,234,.18); border-top-color: #9dbfea; border-right-color: #67d691;
+                animation: sc-wr-rot .85s linear infinite;
+                box-shadow: 0 0 20px rgba(157,191,234,.25);
+            }
+            @keyframes sc-wr-rot { to { transform: rotate(360deg); } }
+            .sc-wr-load-title { font: 800 16px "gg sans", "Inter", system-ui, sans-serif; color: #f4f7fc; letter-spacing: -.01em; }
+            .sc-wr-load-count { font: 800 28px/1 "JetBrains Mono", ui-monospace, Consolas, monospace; color: #9dbfea; font-variant-numeric: tabular-nums; }
+            .sc-wr-load-sub { font: 500 12px ui-monospace, Consolas, monospace; color: #94a3b8; min-height: 16px; }
+            .sc-wr-bar-wrap { width: min(440px, 86%); display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+            .sc-wr-bar-meta { display: flex; justify-content: space-between; font: 700 11px ui-monospace, Consolas, monospace; color: #94a3b8; }
+            .sc-wr-bar-pct { color: #9dbfea; }
+            .sc-wr-bar-track {
+                width: 100%; height: 9px; border-radius: 999px; overflow: hidden;
+                background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.08);
+                position: relative;
+            }
+            .sc-wr-bar-fill {
+                height: 100%; width: 0%; border-radius: 999px; position: relative; overflow: hidden;
+                background: linear-gradient(90deg, #6d9ce3 0%, #9dbfea 55%, #67d691 100%);
+                box-shadow: 0 0 14px rgba(157,191,234,.55);
+                transition: width .28s cubic-bezier(.22,1,.36,1);
+            }
+            .sc-wr-bar-fill::after {
+                content: ""; position: absolute; inset: 0;
+                background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,.45) 50%, transparent 100%);
+                transform: translateX(-100%);
+                animation: sc-wr-shimmer 1.3s ease-in-out infinite;
+            }
+            @keyframes sc-wr-shimmer { 100% { transform: translateX(100%); } }
             .sc-wr-foot {
                 display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
                 padding: 10px 18px 14px; border-top: 1px solid rgba(255,255,255,.07);
@@ -462,6 +502,66 @@ window.Skycord.definePlugin({
             let loadingAll = false;
             let stopFlag = false;
 
+            // Loading screen overlay with glowing progress bar
+            const snowflakeMs = id => {
+                try { return Number((BigInt(String(id)) >> 22n) + 1420070400000n); }
+                catch { return 0; }
+            };
+            const chCreatedMs = snowflakeMs(ctxInfo.cid);
+            const newestMs = Date.now();
+
+            const loadTitleEl = api.ui.h("div", { class: "sc-wr-load-title" }, "Loading DM History…");
+            const loadCountEl = api.ui.h("div", { class: "sc-wr-load-count" }, "0");
+            const loadSubEl = api.ui.h("div", { class: "sc-wr-load-sub" }, "Fetching messages…");
+            const loadLabelEl = api.ui.h("span", null, "Progress");
+            const loadPctEl = api.ui.h("span", { class: "sc-wr-bar-pct" }, "0%");
+            const loadFillEl = api.ui.h("div", { class: "sc-wr-bar-fill" });
+            const loadStopBtn = api.ui.h("button", { type: "button", class: "sc-wr-btn stop", style: "margin-top:4px;display:none" }, "Stop & Show Wrapped");
+            loadStopBtn.addEventListener("click", () => {
+                if (loadingAll) {
+                    stopFlag = true;
+                    loadStopBtn.disabled = true;
+                    loadStopBtn.textContent = "Finishing…";
+                }
+            });
+            const loadOverlay = api.ui.h("div", { class: "sc-wr-load" },
+                api.ui.h("div", { class: "sc-wr-spin" }),
+                loadTitleEl,
+                loadCountEl,
+                api.ui.h("div", { class: "sc-wr-bar-wrap" },
+                    api.ui.h("div", { class: "sc-wr-bar-meta" }, loadLabelEl, loadPctEl),
+                    api.ui.h("div", { class: "sc-wr-bar-track" }, loadFillEl)
+                ),
+                loadSubEl,
+                loadStopBtn
+            );
+
+            const showLoading = (title, allowStop) => {
+                loadTitleEl.textContent = title;
+                loadStopBtn.style.display = allowStop ? "inline-flex" : "none";
+                loadStopBtn.disabled = false;
+                loadStopBtn.textContent = "Stop & Show Wrapped";
+                loadOverlay.classList.add("on");
+            };
+            const updateLoading = (pct, count, label, sub) => {
+                const p = Math.max(0, Math.min(100, Math.round(pct)));
+                loadCountEl.textContent = Number(count || 0).toLocaleString() + " msgs";
+                loadFillEl.style.width = p + "%";
+                loadPctEl.textContent = p + "%";
+                if (label !== undefined) loadLabelEl.textContent = label;
+                if (sub !== undefined) loadSubEl.textContent = sub;
+            };
+            const hideLoading = () => { loadOverlay.classList.remove("on"); };
+
+            const estimateAllPct = (oldestId, pagesFetched) => {
+                const oldMs = oldestId ? snowflakeMs(oldestId) : 0;
+                if (chCreatedMs > 0 && oldMs > 0 && newestMs > chCreatedMs + 60000) {
+                    const frac = (newestMs - oldMs) / (newestMs - chCreatedMs);
+                    return Math.max(4, Math.min(97, Math.round(frac * 100)));
+                }
+                return Math.min(95, Math.round(8 + 87 * (1 - Math.exp(-pagesFetched / 18))));
+            };
+
             const deeperBtn = api.ui.h("button", { type: "button", class: "sc-wr-btn" }, "Load More (+200)");
             const loadAllBtn = api.ui.h("button", { type: "button", class: "sc-wr-btn", title: "Fetch the entire DM history from the very first message (click again to stop anytime)" }, "Load All DMs");
 
@@ -493,21 +593,28 @@ window.Skycord.definePlugin({
                 deeperBtn.disabled = true;
                 loadAllBtn.disabled = true;
                 deeperBtn.textContent = "Loading…";
+                showLoading("Loading More History…", false);
+                updateLoading(12, allMap.size, "Batch 1 / 2", "Fetching older messages…");
                 try {
                     for (let page = 0; page < 2; page++) {
                         const before = oldestLoadedId();
                         const batch = await fetchOnePage(RestAPI, MA, before);
                         if (!batch || !batch.length) break;
                         for (const m of batch) if (m && m.id) allMap.set(String(m.id), m);
+                        const oldMs = snowflakeMs(oldestLoadedId());
+                        const dtStr = oldMs ? new Date(oldMs).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }) : "";
+                        updateLoading(page === 0 ? 55 : 95, allMap.size, `Batch ${page + 1} / 2`, dtStr ? ("Reached " + dtStr) : "Processing…");
                         if (batch.length < 100) break;
                         await new Promise(r => setTimeout(r, 380));
                     }
+                    updateLoading(100, allMap.size, "Building Wrapped poster…", "Done!");
                     stats = analyzeMessages(ctxInfo, [...allMap.values()]);
                     if (modal) drawPoster(canvas, ctxInfo, stats, bmps);
                     api.toast("Analyzed " + stats.total + " messages!", "#4ade80", 1800);
                 } catch {
                     api.toast("Reached start of loaded history", "#a1a1aa", 1800);
                 } finally {
+                    hideLoading();
                     if (deeperBtn.isConnected) { deeperBtn.disabled = false; deeperBtn.textContent = "Load More (+200)"; }
                     if (loadAllBtn.isConnected) loadAllBtn.disabled = false;
                 }
@@ -517,6 +624,8 @@ window.Skycord.definePlugin({
                 if (loadingAll) {
                     stopFlag = true;
                     loadAllBtn.textContent = "Stopping…";
+                    loadStopBtn.disabled = true;
+                    loadStopBtn.textContent = "Finishing…";
                     return;
                 }
                 const RestAPI = getRestApi();
@@ -531,13 +640,15 @@ window.Skycord.definePlugin({
                 deeperBtn.disabled = true;
                 loadAllBtn.classList.add("stop");
                 loadAllBtn.textContent = `Stop (${allMap.size.toLocaleString()}…)`;
+                showLoading("Loading Full DM History…", true);
+                updateLoading(estimateAllPct(oldestLoadedId(), 0), allMap.size, "Starting…", "Scanning chat timeline from newest to oldest");
 
                 let reachedStart = false;
                 let pagesFetched = 0;
                 let lastOldest = oldestLoadedId();
                 let staleRounds = 0;
                 try {
-                    // Fetch backwards page by page (100 msgs/req) with rate-limit safety & live redraws
+                    // Fetch backwards page by page (100 msgs/req) with rate-limit safety & live progress bar
                     while (!stopFlag && modal) {
                         const before = oldestLoadedId();
                         let batch = null;
@@ -549,6 +660,7 @@ window.Skycord.definePlugin({
                             if (status === 429 || (isFinite(retryAfter) && retryAfter > 0)) {
                                 const waitMs = Math.min(12000, Math.max(1200, Math.ceil((retryAfter || 1.5) * 1000) + 250));
                                 if (loadAllBtn.isConnected) loadAllBtn.textContent = `Rate limit… (${allMap.size.toLocaleString()})`;
+                                updateLoading(estimateAllPct(lastOldest, pagesFetched), allMap.size, `Page ${pagesFetched}`, `Discord rate limit — resuming in ${(waitMs / 1000).toFixed(1)}s…`);
                                 await new Promise(r => setTimeout(r, waitMs));
                                 continue;
                             }
@@ -570,8 +682,12 @@ window.Skycord.definePlugin({
                             staleRounds = 0;
                             lastOldest = nextOldest;
                         }
+                        const oldMs = snowflakeMs(nextOldest);
+                        const dtStr = oldMs ? new Date(oldMs).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }) : "";
+                        const pct = estimateAllPct(nextOldest, pagesFetched);
+                        updateLoading(pct, allMap.size, `Page ${pagesFetched}`, dtStr ? (`Reached ${dtStr} · ${added} new`) : `Loaded ${pagesFetched} pages…`);
                         if (loadAllBtn.isConnected) loadAllBtn.textContent = `Stop (${allMap.size.toLocaleString()}…)`;
-                        if (pagesFetched % 4 === 0 && modal) {
+                        if (pagesFetched % 6 === 0 && modal) {
                             stats = analyzeMessages(ctxInfo, [...allMap.values()]);
                             drawPoster(canvas, ctxInfo, stats, bmps);
                         }
@@ -579,6 +695,7 @@ window.Skycord.definePlugin({
                         await new Promise(r => setTimeout(r, 420));
                     }
                     if (modal) {
+                        updateLoading(100, allMap.size, "Analyzing stats…", "Rendering Wrapped poster");
                         stats = analyzeMessages(ctxInfo, [...allMap.values()]);
                         drawPoster(canvas, ctxInfo, stats, bmps);
                         api.toast(
@@ -598,6 +715,7 @@ window.Skycord.definePlugin({
                     loadingAll = false;
                     stopFlag = false;
                     cancelAllLoad = null;
+                    hideLoading();
                     if (deeperBtn.isConnected) deeperBtn.disabled = false;
                     if (loadAllBtn.isConnected) {
                         loadAllBtn.classList.remove("stop");
@@ -646,7 +764,7 @@ window.Skycord.definePlugin({
 
             const box = api.ui.h("div", { class: "sc-wr-box", role: "dialog", "aria-label": "DM & Friend Wrapped" },
                 api.ui.h("div", { class: "sc-wr-head" }, api.ui.h("h3", null, "DM & Friend Wrapped · " + ctxInfo.title), closeBtn),
-                api.ui.h("div", { class: "sc-wr-stage" }, canvas),
+                api.ui.h("div", { class: "sc-wr-stage" }, canvas, loadOverlay),
                 api.ui.h("div", { class: "sc-wr-foot" },
                     api.ui.h("div", { style: "display:flex;gap:6px;flex-wrap:wrap" }, deeperBtn, loadAllBtn),
                     api.ui.h("div", { style: "display:flex;gap:6px;flex-wrap:wrap" }, dlBtn, sendBtn, copyBtn)));
