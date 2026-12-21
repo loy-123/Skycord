@@ -1756,17 +1756,55 @@ window.Skycord.definePlugin({
             return el;
         })();
 
+        let scrollLockTop = -1;
+        let scrollLockUntil = 0;
+        let scrollLockRaf = 0;
+
+        function releaseScrollLock() {
+            scrollLockUntil = 0;
+            scrollLockTop = -1;
+            if (scrollLockRaf) { cancelAnimationFrame(scrollLockRaf); scrollLockRaf = 0; }
+        }
+
+        function lockSidebarScroll(scroller) {
+            if (!scroller) return;
+            scrollLockTop = scroller.scrollTop;
+            scrollLockUntil = Date.now() + 480;
+            if (scrollLockRaf) cancelAnimationFrame(scrollLockRaf);
+            const hold = () => {
+                if (!running || Date.now() > scrollLockUntil || scrollLockTop < 0) {
+                    scrollLockRaf = 0;
+                    return;
+                }
+                if (Math.abs(scroller.scrollTop - scrollLockTop) > 1) {
+                    scroller.scrollTop = scrollLockTop;
+                }
+                scrollLockRaf = requestAnimationFrame(hold);
+            };
+            scrollLockRaf = requestAnimationFrame(hold);
+        }
+
         function navigateToDM(chId) {
             syncSelectionOnly(chId);
             const ul = getDMListUl();
-            const nativeA = ul && ul.querySelector(`a[href*="/channels/@me/${chId}"]`);
-            if (nativeA) {
-                nativeA.click();
-            } else if (navUtils && typeof navUtils.transitionTo === "function") {
+            const scroller = activeScroller || (ul && (ul.closest('[class*="scroller_"]') || ul.parentElement));
+            lockSidebarScroll(scroller);
+
+            // Prefer Discord's router transitionTo() so clicking doesn't focus/scroll to the hidden native <a> row
+            resolveStores();
+            if (navUtils && typeof navUtils.transitionTo === "function") {
                 navUtils.transitionTo(`/channels/@me/${chId}`);
             } else {
-                history.pushState(null, "", `/channels/@me/${chId}`);
-                window.dispatchEvent(new PopStateEvent("popstate"));
+                const nativeA = ul && ul.querySelector(`a[href*="/channels/@me/${chId}"]`);
+                if (nativeA) {
+                    nativeA.click();
+                } else {
+                    history.pushState(null, "", `/channels/@me/${chId}`);
+                    window.dispatchEvent(new PopStateEvent("popstate"));
+                }
+            }
+            if (scroller && scrollLockTop >= 0 && Math.abs(scroller.scrollTop - scrollLockTop) > 1) {
+                scroller.scrollTop = scrollLockTop;
             }
         }
 
@@ -2113,17 +2151,35 @@ window.Skycord.definePlugin({
         }
 
         let activeScroller = null;
+        const onScrollerWheel = () => releaseScrollLock();
+        const onScrollerPointerDown = (e) => {
+            // Release lock if user grabs the scrollbar directly
+            if (e && activeScroller && e.target === activeScroller) releaseScrollLock();
+        };
         const onScrollerScroll = () => {
-            if (!running || !activeScroller || unfiledLimit >= lastUnfiledIds.length) return;
+            if (!running || !activeScroller) return;
+            if (scrollLockTop >= 0 && Date.now() <= scrollLockUntil) {
+                if (Math.abs(activeScroller.scrollTop - scrollLockTop) > 1) {
+                    activeScroller.scrollTop = scrollLockTop;
+                }
+                return;
+            }
+            if (unfiledLimit >= lastUnfiledIds.length) return;
             if (activeScroller.scrollTop + activeScroller.clientHeight >= activeScroller.scrollHeight - 450) {
                 appendMoreUnfiled(40);
             }
         };
         function ensureScrollPaging(scroller) {
             if (!scroller || scroller === activeScroller) return;
-            if (activeScroller) activeScroller.removeEventListener("scroll", onScrollerScroll);
+            if (activeScroller) {
+                activeScroller.removeEventListener("scroll", onScrollerScroll);
+                activeScroller.removeEventListener("wheel", onScrollerWheel);
+                activeScroller.removeEventListener("pointerdown", onScrollerPointerDown);
+            }
             activeScroller = scroller;
             activeScroller.addEventListener("scroll", onScrollerScroll, { passive: true });
+            activeScroller.addEventListener("wheel", onScrollerWheel, { passive: true });
+            activeScroller.addEventListener("pointerdown", onScrollerPointerDown, { passive: true });
         }
 
         // ==================== Main Incremental Render (0-Lag Keyed Reuse) ====================
@@ -3176,7 +3232,13 @@ window.Skycord.definePlugin({
             clearTimeout(reconcileTimer);
             clearTimeout(slowReconcileTimer);
             if (mutationObserver) mutationObserver.disconnect();
-            if (activeScroller) { activeScroller.removeEventListener("scroll", onScrollerScroll); activeScroller = null; }
+            releaseScrollLock();
+            if (activeScroller) {
+                activeScroller.removeEventListener("scroll", onScrollerScroll);
+                activeScroller.removeEventListener("wheel", onScrollerWheel);
+                activeScroller.removeEventListener("pointerdown", onScrollerPointerDown);
+                activeScroller = null;
+            }
 
             document.removeEventListener("dragstart", onDragStart, true);
             document.removeEventListener("mousedown", onDragMouseDown, true);
