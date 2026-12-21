@@ -42,6 +42,18 @@ window.Skycord.definePlugin({
         // Matches Discord's Clyde 3-minute idle call disconnect message (English + Polish + generic)
         const CLYDE_IDLE_RE = /bandwidth\s+patrol|by\s+yourself\s+in\s+this\s+call|alone\s+in\s+this\s+call|save\s+bandwidth|doesn['’]t\s+grow\s+on\s+trees|sam(?:a)?\s+w\s+tej\s+rozmowie|wi[eę]cej\s+ni[zż]\s+3\s+minut|oszcz[eę]dz\w*\s+przepustowo/i;
 
+        // Armed whenever Clyde's 3-min bandwidth patrol fires (100% proof Discord is about to auto-disconnect!)
+        let idleKickDetectedUntil = 0;
+        let lastUserKeyAt = 0;
+        const armIdleKickGuard = (channelId) => {
+            idleKickDetectedUntil = Date.now() + 10000;
+            if (channelId && isProtectedDmChannel(channelId)) {
+                trackedDmId = String(channelId);
+                if (!sessionStartedAt) sessionStartedAt = Date.now();
+                if (!aloneSince) aloneSince = Date.now() - 180000;
+            }
+        };
+
         const isClydeIdleText = txt => typeof txt === "string" && txt.length > 0 && CLYDE_IDLE_RE.test(txt);
 
         const isClydeIdleMsgObj = msg => {
@@ -53,23 +65,30 @@ window.Skycord.definePlugin({
             return String(a.id || "") === "1" || String(a.username || "").toLowerCase() === "clyde" || !!a.bot || ((msg.flags || 0) & 64) !== 0;
         };
 
-        // 0. Block Clyde's 3-min "bandwidth patrol" message BEFORE it ever reaches chat or Message Logger
+        // 0. Block Clyde's 3-min "bandwidth patrol" message BEFORE it ever reaches chat or Message Logger,
+        //    AND immediately arm the idle-kick guard for the selectVoiceChannel(null) call that follows right after!
         const msgActions = api.webpack.findByProps(["sendBotMessage"]) || api.webpack.findByProps(["receiveMessage"]);
         if (msgActions) {
             if (typeof msgActions.sendBotMessage === "function") {
                 api.patch(msgActions, "sendBotMessage", orig => function (channelId, content, ...rest) {
-                    if (cfg.hideClyde() && isClydeIdleText(content)) {
-                        api.log("Suppressed Clyde 3-min bandwidth patrol bot message.");
-                        return;
+                    if (isClydeIdleText(content)) {
+                        armIdleKickGuard(channelId);
+                        if (cfg.hideClyde()) {
+                            api.log("Suppressed Clyde 3-min bandwidth patrol bot message & armed kick guard.");
+                            return;
+                        }
                     }
                     return orig.apply(this, [channelId, content, ...rest]);
                 });
             }
             if (typeof msgActions.receiveMessage === "function") {
                 api.patch(msgActions, "receiveMessage", orig => function (channelId, msg, ...rest) {
-                    if (cfg.hideClyde() && isClydeIdleMsgObj(msg)) {
-                        api.log("Suppressed Clyde 3-min bandwidth patrol receiveMessage.");
-                        return;
+                    if (isClydeIdleMsgObj(msg)) {
+                        armIdleKickGuard(channelId || (msg && msg.channel_id));
+                        if (cfg.hideClyde()) {
+                            api.log("Suppressed Clyde 3-min bandwidth patrol receiveMessage & armed kick guard.");
+                            return;
+                        }
                     }
                     return orig.apply(this, [channelId, msg, ...rest]);
                 });
@@ -79,9 +98,12 @@ window.Skycord.definePlugin({
         const fluxDisp = api.flux.get && api.flux.get();
         if (fluxDisp && typeof fluxDisp.dispatch === "function") {
             api.patch(fluxDisp, "dispatch", orig => function (action, ...rest) {
-                if (cfg.hideClyde() && action && action.type === "MESSAGE_CREATE" && isClydeIdleMsgObj(action.message)) {
-                    api.log("Blocked Clyde 3-min bandwidth patrol Flux MESSAGE_CREATE.");
-                    return;
+                if (action && action.type === "MESSAGE_CREATE" && isClydeIdleMsgObj(action.message)) {
+                    armIdleKickGuard(action.channelId || (action.message && action.message.channel_id));
+                    if (cfg.hideClyde()) {
+                        api.log("Blocked Clyde 3-min bandwidth patrol Flux MESSAGE_CREATE & armed kick guard.");
+                        return;
+                    }
                 }
                 return orig.apply(this, [action, ...rest]);
             });
@@ -141,7 +163,8 @@ window.Skycord.definePlugin({
             return 0;
         };
 
-        // ---- State ----
+        // ---- State (persisted across plugin hot-reloads via sessionStorage so timers never reset mid-call) ----
+        const SESS_KEY = "skycord_nodm_vc_state_v1";
         let trackedDmId = null;       // Currently active protected DM / Group DM voice channel ID
         let sessionStartedAt = 0;     // When we first entered this DM/Group DM call
         let aloneSince = 0;           // Timestamp since participantCount <= 1
@@ -150,6 +173,26 @@ window.Skycord.definePlugin({
         let isAutoRejoining = false;
         let rejoinHistory = [];       // Anti-loop burst protection timestamps
         let preventedCount = 0;
+
+        try {
+            const saved = JSON.parse(sessionStorage.getItem(SESS_KEY) || "null");
+            const curInit = getVoiceChannelId();
+            if (saved && curInit && String(saved.cid) === String(curInit) && isProtectedDmChannel(curInit)) {
+                trackedDmId = String(curInit);
+                sessionStartedAt = Number(saved.sessionStartedAt) || Date.now();
+                aloneSince = Number(saved.aloneSince) || 0;
+            }
+        } catch { }
+
+        const persistSessionState = () => {
+            try {
+                if (trackedDmId) {
+                    sessionStorage.setItem(SESS_KEY, JSON.stringify({ cid: trackedDmId, sessionStartedAt, aloneSince }));
+                } else {
+                    sessionStorage.removeItem(SESS_KEY);
+                }
+            } catch { }
+        };
 
         const clearRejoinTimer = () => {
             if (rejoinTimer) {
@@ -160,10 +203,12 @@ window.Skycord.definePlugin({
 
         const markManualLeave = (ms = 5500) => {
             manualLeaveUntil = Math.max(manualLeaveUntil, Date.now() + ms);
+            idleKickDetectedUntil = 0;
             trackedDmId = null;
             aloneSince = 0;
             sessionStartedAt = 0;
             clearRejoinTimer();
+            persistSessionState();
         };
 
         const isManualLeaveActive = () => Date.now() <= manualLeaveUntil;
@@ -229,12 +274,14 @@ window.Skycord.definePlugin({
                     // Someone joined — reset wait clock for max-wait cap
                     sessionStartedAt = Date.now();
                 }
+                persistSessionState();
             } else if (cur) {
                 // Connected to a server VC or unprotected channel
                 trackedDmId = null;
                 aloneSince = 0;
                 sessionStartedAt = 0;
                 clearRejoinTimer();
+                persistSessionState();
             }
         };
 
@@ -319,19 +366,26 @@ window.Skycord.definePlugin({
 
         api.on(document, "pointerdown", onUserPointer, true);
         api.on(document, "click", onUserPointer, true);
+        api.on(window, "keydown", e => { if (e && e.isTrusted) lastUserKeyAt = Date.now(); }, true);
 
         // ---- 2. Layer 1: Patch Discord's selectVoiceChannel (+ disconnect if present) ----
+        const isIdleKickArmed = () => Date.now() <= idleKickDetectedUntil;
+        const isRecentUserKeybind = () => (Date.now() - lastUserKeyAt) <= 450;
+
         const shouldBlockAutomatedDisconnect = () => {
             if (isManualLeaveActive()) return false;
             const cur = getVoiceChannelId() || trackedDmId;
             if (!cur || !isProtectedDmChannel(cur)) return false;
             if (!isWithinMaxWait()) return false;
+            // 100% certain: Clyde's 3-min bandwidth patrol message JUST fired right before this disconnect!
+            if (isIdleKickArmed()) return true;
             const count = getParticipantCount(cur);
             if (count > 1) return false; // Never interfere if other people are in the call
+            // Never block if the user just pressed a keyboard shortcut (e.g. Discord Disconnect keybind)
+            if (isRecentUserKeybind()) return false;
             const aloneMs = aloneSince ? (Date.now() - aloneSince) : 0;
-            // Block when waiting alone >= 2m 15s (Discord's idle timer fires at 3:00),
-            // or if the stack indicates Discord's idle/timeout call handler
-            if (aloneMs >= 135000) return true;
+            // Any automated non-click, non-keybind disconnect while alone in a DM/Group DM for 15s+ is Discord's idle kick
+            if (aloneMs >= 15000) return true;
             try {
                 const stack = String(new Error().stack || "").toLowerCase();
                 if (stack.includes("idle") || stack.includes("timeout") || stack.includes("callstore") || stack.includes("ringing")) {
@@ -355,6 +409,7 @@ window.Skycord.definePlugin({
                         sessionStartedAt = 0;
                         aloneSince = 0;
                     }
+                    persistSessionState();
                 }
                 return orig.apply(this, [channelId, ...rest]);
             }
@@ -362,6 +417,7 @@ window.Skycord.definePlugin({
             // channelId === null -> disconnect request
             if (shouldBlockAutomatedDisconnect()) {
                 aloneSince = Date.now(); // Reset 3-minute window
+                persistSessionState();
                 notifyPrevented("Blocked client 3-min idle selectVoiceChannel(null)");
                 dismissIdleModalSoon();
                 return;
@@ -372,6 +428,7 @@ window.Skycord.definePlugin({
             aloneSince = 0;
             sessionStartedAt = 0;
             clearRejoinTimer();
+            persistSessionState();
             return orig.apply(this, [channelId, ...rest]);
         });
 
@@ -379,6 +436,7 @@ window.Skycord.definePlugin({
             api.patch(voiceActions, "disconnect", orig => function (...args) {
                 if (shouldBlockAutomatedDisconnect()) {
                     aloneSince = Date.now();
+                    persistSessionState();
                     notifyPrevented("Blocked client 3-min idle disconnect()");
                     dismissIdleModalSoon();
                     return;
@@ -387,6 +445,7 @@ window.Skycord.definePlugin({
                 aloneSince = 0;
                 sessionStartedAt = 0;
                 clearRejoinTimer();
+                persistSessionState();
                 return orig.apply(this, args);
             });
         }
@@ -411,12 +470,13 @@ window.Skycord.definePlugin({
                 }
             } else if (trackedDmId && !isManualLeaveActive()) {
                 const aloneMs = aloneSince ? (Date.now() - aloneSince) : 0;
-                if (aloneMs >= 120000) {
+                if (isIdleKickArmed() || (!isRecentUserKeybind() && aloneMs >= 30000)) {
                     scheduleSilentRejoin(trackedDmId, "VOICE_CHANNEL_SELECT(null)");
                 } else {
                     trackedDmId = null;
                     aloneSince = 0;
                     sessionStartedAt = 0;
+                    persistSessionState();
                 }
             }
         });
@@ -440,12 +500,13 @@ window.Skycord.definePlugin({
                     } else if (!cid && trackedDmId && !isManualLeaveActive()) {
                         const aloneMs = aloneSince ? (Date.now() - aloneSince) : 0;
                         // Server disconnected us while waiting alone in DM / Group DM
-                        if (aloneMs >= 110000) {
+                        if (isIdleKickArmed() || (!isRecentUserKeybind() && aloneMs >= 30000)) {
                             scheduleSilentRejoin(trackedDmId, "server VOICE_STATE_UPDATE");
                         } else {
                             trackedDmId = null;
                             aloneSince = 0;
                             sessionStartedAt = 0;
+                            persistSessionState();
                         }
                     } else if (cid && !isProtectedDmChannel(cid)) {
                         trackedDmId = null;
@@ -471,7 +532,7 @@ window.Skycord.definePlugin({
             const cid = String(ev.channelId);
             if (trackedDmId && cid === trackedDmId && !isManualLeaveActive()) {
                 const aloneMs = aloneSince ? (Date.now() - aloneSince) : 0;
-                if (aloneMs >= 110000) {
+                if (isIdleKickArmed() || (!isRecentUserKeybind() && aloneMs >= 20000)) {
                     scheduleSilentRejoin(trackedDmId, "server CALL_DELETE");
                 }
             }
