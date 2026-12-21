@@ -41,7 +41,7 @@ window.Skycord.definePlugin({
                 resolve({ ok: false, error: "timeout" });
             }, 8000);
             pendingReqs.set(reqId, { resolve, t });
-            sendCmd("cmd:bc:social:" + JSON.stringify({ reqId, method, path, body: body || null }));
+            sendCmd("bc:social:" + JSON.stringify({ reqId, method, path, body: body || null }));
         });
 
         // ---- Settings ----

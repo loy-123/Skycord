@@ -1243,6 +1243,12 @@ export default {
             let logs = [];
             try { const s = await env.RANKS.get("ml:" + uid); if (s) logs = JSON.parse(s) || []; } catch { }
             if (!Array.isArray(logs)) logs = [];
+            if (b.removeId) {
+                const rid = String(b.removeId);
+                logs = logs.filter(x => x && String(x.id) !== rid);
+                try { await env.RANKS.put("ml:" + uid, JSON.stringify(logs), { expirationTtl: 2592000 }); } catch { }
+                return json({ ok: true, logs, total: logs.length });
+            }
             const since = Number(b.since || 0);
             const out = since > 0 ? logs.filter(x => Number(x && x.at || 0) > since) : logs;
             return json({ ok: true, logs: out, total: logs.length });

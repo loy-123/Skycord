@@ -41,7 +41,7 @@ window.Skycord.definePlugin({
                 resolve({ ok: false, error: "timeout" });
             }, 8000);
             pendingReqs.set(reqId, { resolve, t });
-            sendCmd("cmd:bc:social:" + JSON.stringify({ reqId, method, path, body: body || null }));
+            sendCmd("bc:social:" + JSON.stringify({ reqId, method, path, body: body || null }));
         });
 
         // ---- Settings ----
@@ -346,8 +346,13 @@ window.Skycord.definePlugin({
             if (stopped || !res || !res.ok || !res.data || !Array.isArray(res.data.logs)) return;
 
             const logs = res.data.logs;
+            const prevSig = cachedLogs.length + ":" + (cachedLogs[0] ? cachedLogs[0].id : "");
+            const nextSig = logs.length + ":" + (logs[0] ? logs[0].id : "");
             cachedLogs = logs;
             updateModalListIfOpen();
+            if (prevSig !== nextSig && api.logs && typeof api.logs.refresh === "function") {
+                api.logs.refresh();
+            }
 
             const prevSeen = getLastSeenAt(uid);
             const newestAt = logs.length ? Number(logs[0].at || 0) : 0;
@@ -576,6 +581,54 @@ window.Skycord.definePlugin({
         };
 
         this.__openLogs = openLogsModal;
+
+        // Register in Skycord's main Logs tab under "Media Downloads" (and "All Logs")
+        if (api.logs && typeof api.logs.register === "function") {
+            api.logs.register({
+                title: "Media Downloads",
+                list: () => cachedLogs.map(x => {
+                    const isProfile = x.kind === "avatar" || x.kind === "banner";
+                    const fname = !isProfile && x.fileName ? x.fileName : "";
+                    const tagColor = x.action === "copied" ? "#5865f2"
+                        : (x.action === "opened" ? "#3ba55d" : "#d99b26");
+                    return {
+                        id: x.id,
+                        category: "downloads",
+                        name: x.actorName || x.actorId || "Unknown",
+                        avatar: x.actorAvatar || "",
+                        where: x.channelName || (x.kind === "avatar" ? "Profile Avatar" : x.kind === "banner" ? "Profile Banner" : "Chat Media"),
+                        tag: String(x.action || "saved").toUpperCase(),
+                        color: tagColor,
+                        note: fname,
+                        content: `${x.actorName || "Someone"} ${actionVerb(x.action)} ${kindLabel(x.kind)}${fname ? ` (${fname})` : ""}`,
+                        attachments: x.url ? [{ url: x.url, name: fname || kindLabel(x.kind), type: x.kind === "video" ? "video/mp4" : "image/png" }] : [],
+                        ts: Number(x.at || 0)
+                    };
+                }),
+                remove: (id, cat) => {
+                    if (cat && cat !== "downloads" && cat !== "all") return false;
+                    const idx = cachedLogs.findIndex(x => x && x.id === id);
+                    if (idx < 0) return false;
+                    cachedLogs.splice(idx, 1);
+                    updateModalListIfOpen();
+                    const me = getMe();
+                    if (me && me.id) {
+                        socialApi("POST", "/social/media-logs", { userId: String(me.id), removeId: String(id) });
+                    }
+                    return true;
+                },
+                clear: cat => {
+                    if (cat && cat !== "all" && cat !== "downloads") return false;
+                    cachedLogs = [];
+                    updateModalListIfOpen();
+                    const me = getMe();
+                    if (me && me.id) {
+                        socialApi("POST", "/social/media-logs", { userId: String(me.id), clear: true });
+                    }
+                    return true;
+                }
+            });
+        }
 
         // Hotkey Alt+Shift+M to open Media Save Logs anytime
         api.on(window, "keydown", e => {

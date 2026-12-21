@@ -3285,6 +3285,7 @@
         server: "M4 4h16v4H4zm0 6h16v4H4zm0 6h16v4H4z",
         chat: "M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 12H6v-2h12v2zm0-3H6V9h12v2zm0-3H6V6h12v2z",
         friends: "M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z",
+        download: "M5 20h14v-2H5v2zm7-18v10.17l3.59-3.58L17 10l-5 5-5-5 1.41-1.41L11 12.17V2h2z",
         sparkles: "M12 2L9.5 8.5 3 11l6.5 2.5L12 20l2.5-6.5L21 11l-6.5-2.5L12 2z"
     };
     function svgIcon(d) {
@@ -4284,6 +4285,7 @@
         let serversCount = allItems.filter(x => x.e.category === "servers").length;
         let dmsCount = allItems.filter(x => x.e.category === "dms").length;
         let friendsCount = allItems.filter(x => x.e.category === "friends").length;
+        let downloadsCount = allItems.filter(x => x.e.category === "downloads").length;
 
         const sub = h("p", { class: "fc-sub" }, "");
         const updateSub = () => {
@@ -4298,12 +4300,14 @@
             }
             const curCount = activeLogsCategory === "servers" ? serversCount
                 : activeLogsCategory === "dms" ? dmsCount
-                : activeLogsCategory === "friends" ? friendsCount : totalCount;
+                : activeLogsCategory === "friends" ? friendsCount
+                : activeLogsCategory === "downloads" ? downloadsCount : totalCount;
             const catName = activeLogsCategory === "servers" ? "server"
                 : activeLogsCategory === "dms" ? "DM"
-                : activeLogsCategory === "friends" ? "friend activity" : "total";
+                : activeLogsCategory === "friends" ? "friend activity"
+                : activeLogsCategory === "downloads" ? "media download" : "total";
             sub.textContent = curCount
-                ? `${curCount} ${catName} log${curCount === 1 ? "" : "s"} saved on PC`
+                ? `${curCount} ${catName} log${curCount === 1 ? "" : "s"} saved`
                 : "No logs recorded yet";
         };
 
@@ -4325,7 +4329,8 @@
             { id: "all", label: "All Logs", icon: ICO.sparkles, getCount: () => totalCount },
             { id: "servers", label: "Servers", icon: ICO.server, getCount: () => serversCount },
             { id: "dms", label: "Direct Messages", icon: ICO.chat, getCount: () => dmsCount },
-            { id: "friends", label: "Friend Activity", icon: ICO.friends, getCount: () => friendsCount }
+            { id: "friends", label: "Friend Activity", icon: ICO.friends, getCount: () => friendsCount },
+            { id: "downloads", label: "Media Downloads", icon: ICO.download, getCount: () => downloadsCount }
         ];
 
         // Server filter dropdown menu (compact single control inside category bar)
@@ -4470,6 +4475,7 @@
             if (activeLogsCategory === "servers") return activeLogsServer !== "all" ? "Clear all server logs" : "Clear server logs";
             if (activeLogsCategory === "dms") return "Clear DM logs";
             if (activeLogsCategory === "friends") return "Clear friend activity";
+            if (activeLogsCategory === "downloads") return "Clear download logs";
             return "Clear all logs";
         }
 
@@ -4511,8 +4517,9 @@
             const { e, src } = item;
             const cat = e.category || "servers";
             const isFriend = cat === "friends";
+            const isDownload = cat === "downloads";
 
-            const catLabel = cat === "servers" ? "Server" : cat === "dms" ? "DM" : "Friend";
+            const catLabel = cat === "servers" ? "Server" : cat === "dms" ? "DM" : isDownload ? "Download" : "Friend";
 
             let whereBadge = null;
             if (e.where) {
@@ -4528,14 +4535,14 @@
                 h("span", { class: "bl-cat-tag" }, catLabel),
                 h("span", { class: "bl-name" }, e.name || "Unknown"),
                 whereBadge,
-                h("span", { class: "bl-tag", style: isFriend && e.color ? "background:" + e.color : "" }, e.tag || (isFriend ? "FRIEND" : "DELETED"))
+                h("span", { class: "bl-tag", style: (isFriend || isDownload) && e.color ? "background:" + e.color : "" }, e.tag || (isDownload ? "SAVED" : isFriend ? "FRIEND" : "DELETED"))
             );
             if (e.note) head.append(h("span", { class: "bl-note" }, "(" + e.note + ")"));
 
             const body = h("div", { class: "bl-body" }, head);
 
             if (e.content) body.append(h("div", { class: "bl-text" }, e.content));
-            else if (!isFriend && !(e.attachments || []).length && !(e.links || []).length) {
+            else if (!isFriend && !isDownload && !(e.attachments || []).length && !(e.links || []).length) {
                 body.append(h("div", { class: "bl-text none" }, e.stickers ? "[sticker]" : "[no text]"));
             }
 
@@ -4553,7 +4560,7 @@
                 body.append(box);
             }
 
-            const timeTxt = isFriend
+            const timeTxt = (isFriend || isDownload)
                 ? "Recorded " + fmt(e.ts)
                 : "Sent " + fmt(e.ts) + "  \u00b7  deleted " + fmt(e.deleted || e.ts);
             body.append(h("div", { class: "bl-time" }, timeTxt));
@@ -4591,6 +4598,7 @@
                     }
                     else if (cat === "dms") dmsCount = Math.max(0, dmsCount - 1);
                     else if (cat === "friends") friendsCount = Math.max(0, friendsCount - 1);
+                    else if (cat === "downloads") downloadsCount = Math.max(0, downloadsCount - 1);
                     updatePillCounts();
                     updateSub();
                     checkEmpty();
@@ -4661,6 +4669,9 @@
                 } else if (activeLogsCategory === "friends") {
                     emptyTitle.textContent = "No friend activity";
                     emptyDesc.textContent = "When someone sends you a friend request, removes you, blocks you, or withdraws a request, it will be recorded here.";
+                } else if (activeLogsCategory === "downloads") {
+                    emptyTitle.textContent = "No media downloads logged";
+                    emptyDesc.textContent = "When another Skycord user saves, downloads, copies, or opens the original of your picture, video, avatar, or banner, it will be recorded here.";
                 } else {
                     emptyTitle.textContent = "No logs recorded yet";
                     emptyDesc.textContent = "All deleted messages from servers, DMs, and friend activity will be automatically saved here and safely stored on your PC.";
