@@ -193,6 +193,20 @@ window.Skycord.definePlugin({
             } catch { return true; }
         };
 
+        // Monotonic merge so a slightly older edge-cached KV response can NEVER move [read] backwards
+        const mergeChannelReaders = (cid, incoming) => {
+            if (!incoming || typeof incoming !== "object") return;
+            const cur = Object.assign({}, readersByChannel.get(String(cid)) || {});
+            for (const [uid, rec] of Object.entries(incoming)) {
+                if (!rec || !/^\d{15,22}$/.test(String(rec.messageId || ""))) continue;
+                const prev = cur[uid];
+                if (!prev || cmpSnowflake(rec.messageId, prev.messageId) > 0 || (cmpSnowflake(rec.messageId, prev.messageId) === 0 && Number(rec.at || 0) > Number(prev.at || 0))) {
+                    cur[uid] = rec;
+                }
+            }
+            readersByChannel.set(String(cid), cur);
+        };
+
         // ---- Report my read position (only when window is focused, user is active, and scrolled to bottom) ----
         const reportCurrentRead = async () => {
             if (stopped || !cfg.send()) return;
@@ -219,7 +233,7 @@ window.Skycord.definePlugin({
                 avatar: getAvatarUrl(me)
             });
             if (res && res.ok && res.data && res.data.readers) {
-                readersByChannel.set(String(cid), res.data.readers);
+                mergeChannelReaders(cid, res.data.readers);
                 renderReceipts();
             } else if (!res || !res.ok) {
                 // Allow retry on transient error
@@ -230,29 +244,35 @@ window.Skycord.definePlugin({
             }
         };
 
-        const scheduleReport = (delay = 650) => {
+        const scheduleReport = (delay = 100) => {
             if (stopped) return;
             clearTimeout(reportTimer);
             reportTimer = setTimeout(() => { reportCurrentRead(); }, delay);
         };
 
-        // ---- Poll readers for active channel ----
+        // ---- Poll readers for active channel (fast 1.5s while focused so [read] jumps live) ----
+        let pollBusy = false;
         const pollCurrentChannel = async (force = false) => {
-            if (stopped || document.hidden) return;
+            if (stopped || pollBusy || document.hidden) return;
             if (document.getElementById("skycord-panel")) return;
             const cid = SCS.getChannelId ? SCS.getChannelId() : null;
             if (!cid || !/^\d{15,22}$/.test(String(cid))) return;
             if (!isChannelAllowed(cid)) return;
             const now = Date.now();
-            if (!force && cid === lastPolledCid && (now - lastPollAt) < 4200) return;
+            const minGap = document.hasFocus() ? 1300 : 6000;
+            if (!force && String(cid) === lastPolledCid && (now - lastPollAt) < minGap) return;
             lastPolledCid = String(cid);
             lastPollAt = now;
-
-            const res = await socialApi("GET", `/social/read?channelId=${encodeURIComponent(String(cid))}`);
-            if (stopped) return;
-            if (res && res.ok && res.data && res.data.readers) {
-                readersByChannel.set(String(cid), res.data.readers);
-                renderReceipts();
+            pollBusy = true;
+            try {
+                const res = await socialApi("GET", `/social/read?channelId=${encodeURIComponent(String(cid))}`);
+                if (stopped) return;
+                if (res && res.ok && res.data && res.data.readers) {
+                    mergeChannelReaders(cid, res.data.readers);
+                    renderReceipts();
+                }
+            } finally {
+                pollBusy = false;
             }
         };
 
@@ -367,41 +387,47 @@ window.Skycord.definePlugin({
         api.flux.subscribe("CHANNEL_SELECT", () => {
             if (stopped) return;
             bumpActivity();
-            scheduleReport(500);
+            scheduleReport(120);
             pollCurrentChannel(true);
-            setTimeout(renderReceipts, 250);
+            requestAnimationFrame(renderReceipts);
         });
         api.flux.subscribe("MESSAGE_CREATE", ev => {
             if (stopped || !ev) return;
             const cid = SCS.getChannelId ? SCS.getChannelId() : null;
             if (cid && String(ev.channelId) === String(cid)) {
-                scheduleReport(600);
-                setTimeout(renderReceipts, 200);
+                scheduleReport(80);
+                requestAnimationFrame(renderReceipts);
+                // Fast follow-up poll right after sending a message so [read] jumps immediately
+                const me = getMe();
+                const authorId = ev.message && ev.message.author ? String(ev.message.author.id) : "";
+                if (me && authorId === String(me.id)) {
+                    setTimeout(() => pollCurrentChannel(true), 650);
+                }
             }
         });
         api.flux.subscribe("WINDOW_FOCUS", ev => {
             if (stopped) return;
             if (!ev || ev.focused !== false) {
                 bumpActivity();
-                scheduleReport(400);
+                scheduleReport(100);
                 pollCurrentChannel(true);
             }
         });
-        api.on(window, "focus", () => { bumpActivity(); scheduleReport(400); pollCurrentChannel(true); });
+        api.on(window, "focus", () => { bumpActivity(); scheduleReport(100); pollCurrentChannel(true); });
         api.on(document, "visibilitychange", () => {
-            if (!document.hidden && document.hasFocus()) { bumpActivity(); scheduleReport(400); pollCurrentChannel(true); }
+            if (!document.hidden && document.hasFocus()) { bumpActivity(); scheduleReport(100); pollCurrentChannel(true); }
         });
         api.on(document, "scroll", () => {
-            if (document.hasFocus() && !document.hidden && isScrolledNearBottom()) scheduleReport(450);
+            if (document.hasFocus() && !document.hidden && isScrolledNearBottom()) scheduleReport(150);
         }, { passive: true, capture: true });
 
-        api.dom.observe(renderReceipts, { throttle: 450 });
+        api.dom.observe(renderReceipts, { throttle: 160 });
         const pollIv = setInterval(() => {
             pollCurrentChannel(false);
             reportCurrentRead();
-        }, 5000);
+        }, 1500);
 
-        scheduleReport(900);
+        scheduleReport(300);
         pollCurrentChannel(true);
 
         api.cleanup(() => {

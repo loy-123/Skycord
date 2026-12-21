@@ -86,6 +86,27 @@ async function readJsonBody(req, maxBytes = 16384) {
     return JSON.parse(raw);
 }
 const ipHits = new Map();
+const rrHot = new Map(); // In-isolate hot cache for instant Read Receipts (eliminates Cloudflare KV edge read lag)
+function mergeReadersMaps(a, b) {
+    const out = {};
+    const apply = src => {
+        if (!src || typeof src !== "object") return;
+        for (const [uid, rec] of Object.entries(src)) {
+            if (!rec || !/^\d{15,22}$/.test(String(rec.messageId || ""))) continue;
+            const prev = out[uid];
+            if (!prev) { out[uid] = rec; continue; }
+            try {
+                const bn = BigInt(rec.messageId), bp = BigInt(prev.messageId);
+                if (bn > bp || (bn === bp && Number(rec.at || 0) > Number(prev.at || 0))) out[uid] = rec;
+            } catch {
+                if (Number(rec.at || 0) > Number(prev.at || 0)) out[uid] = rec;
+            }
+        }
+    };
+    apply(a);
+    apply(b);
+    return out;
+}
 function checkRate(ip, bucket, limit, windowMs) {
     const now = Date.now();
     const key = bucket + ":" + (ip || "unknown");
@@ -1147,15 +1168,17 @@ export default {
 
         // ---- Skycord Social: Read Receipts & Media Save Alerts (Skycord-to-Skycord) ----
         if (req.method === "GET" && url.pathname === "/social/read") {
-            if (!checkRate(clientIp, "pub", 180, 60000)) return json({ error: "rate limited" }, 429);
+            if (!checkRate(clientIp, "pub_rr", 360, 60000)) return json({ error: "rate limited" }, 429);
             const cid = String(url.searchParams.get("channelId") || "").trim();
             if (!/^\d{15,22}$/.test(cid)) return json({ error: "bad channelId" }, 400);
-            let readers = {};
-            try { const s = await env.RANKS.get("rr:" + cid); if (s) readers = JSON.parse(s) || {}; } catch { }
+            let kvReaders = {};
+            try { const s = await env.RANKS.get("rr:" + cid); if (s) kvReaders = JSON.parse(s) || {}; } catch { }
+            const readers = mergeReadersMaps(kvReaders, rrHot.get(cid));
+            if (Object.keys(readers).length) rrHot.set(cid, readers);
             return json({ ok: true, channelId: cid, readers });
         }
         if (req.method === "POST" && url.pathname === "/social/read") {
-            if (!checkRate(clientIp, "pub", 120, 60000)) return json({ error: "rate limited" }, 429);
+            if (!checkRate(clientIp, "pub_rrw", 240, 60000)) return json({ error: "rate limited" }, 429);
             let b; try { b = await readJsonBody(req, 4096); } catch (e) { return json({ error: e && e.message === "too_large" ? "payload too large" : "bad json" }, e && e.message === "too_large" ? 413 : 400); }
             const uid = String(b.userId || "").trim();
             const cid = String(b.channelId || "").trim();
@@ -1165,8 +1188,9 @@ export default {
             }
             const auth = await verifyOrClaimUser(env, uid, b.authToken);
             if (!auth.ok) return json({ error: auth.error }, auth.status);
-            let readers = {};
-            try { const s = await env.RANKS.get("rr:" + cid); if (s) readers = JSON.parse(s) || {}; } catch { }
+            let kvReaders = {};
+            try { const s = await env.RANKS.get("rr:" + cid); if (s) kvReaders = JSON.parse(s) || {}; } catch { }
+            let readers = mergeReadersMaps(kvReaders, rrHot.get(cid));
             const prev = readers[uid];
             let shouldUpdate = true;
             if (prev && /^\d{15,22}$/.test(String(prev.messageId || ""))) {
@@ -1181,6 +1205,11 @@ export default {
                 // Keep most recent 30 readers per channel
                 const entries = Object.entries(readers).sort((a, b2) => (b2[1].at || 0) - (a[1].at || 0)).slice(0, 30);
                 readers = Object.fromEntries(entries);
+                rrHot.set(cid, readers);
+                if (rrHot.size > 1000) {
+                    const firstKey = rrHot.keys().next().value;
+                    if (firstKey) rrHot.delete(firstKey);
+                }
                 try { await env.RANKS.put("rr:" + cid, JSON.stringify(readers), { expirationTtl: 1209600 }); } catch { }
             }
             return json({ ok: true, channelId: cid, readers });
