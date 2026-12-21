@@ -52,7 +52,7 @@ window.Skycord.definePlugin({
             ["gd", "Scots Gaelic"], ["nso", "Sepedi"], ["sr", "Serbian"], ["st", "Sesotho"],
             ["sn", "Shona"], ["sd", "Sindhi"], ["si", "Sinhala"], ["sk", "Slovak"],
             ["sl", "Slovenian"], ["so", "Somali"], ["es", "Spanish"], ["su", "Sundanese"],
-            ["sw", "Swahili"], ["sv", "Swedish"], ["tl", "Tagalog (Filipino)"], ["tg", "Tajik"], ["ta", "Tamil"],
+            ["sw", "Swahili"], ["sv", "Swedish"], ["tl", "Tagalog (Philippines)"], ["tg", "Tajik"], ["ta", "Tamil"],
             ["tt", "Tatar"], ["te", "Telugu"], ["th", "Thai"], ["ti", "Tigrinya"],
             ["ts", "Tsonga"], ["tr", "Turkish"], ["tk", "Turkmen"], ["ak", "Twi"],
             ["uk", "Ukrainian"], ["ur", "Urdu"], ["ug", "Uyghur"], ["uz", "Uzbek"],
@@ -63,11 +63,13 @@ window.Skycord.definePlugin({
         const TARGET_LANGUAGES = LANGUAGES.filter(([c]) => c !== "auto");
 
         const ORDERED_SOURCE = [
+            ["-", "\u2500\u2500 Popular \u2500\u2500"],
             ...POPULAR_CODES.map(c => [c, LANG_MAP.get(c)]),
             ["-", "\u2500\u2500 All Languages \u2500\u2500"],
             ...LANGUAGES.filter(([c]) => !POPULAR_CODES.includes(c))
         ];
         const ORDERED_TARGET = [
+            ["-", "\u2500\u2500 Popular \u2500\u2500"],
             ...POPULAR_CODES.filter(c => c !== "auto").map(c => [c, LANG_MAP.get(c)]),
             ["-", "\u2500\u2500 All Languages \u2500\u2500"],
             ...TARGET_LANGUAGES.filter(([c]) => !POPULAR_CODES.includes(c))
@@ -117,7 +119,7 @@ window.Skycord.definePlugin({
                 tbh: "to be honest", tbf: "to be fair", ngl: "not gonna lie",
                 fr: "for real", frfr: "for real", lowk: "slightly", lowkey: "slightly",
                 highk: "very much", highkey: "very much", ong: "honestly",
-                wdym: "what do you mean", wyd: "what are you doing", wya: "where are you",
+                wdym: "what do you mean", wym: "what do you mean", wyd: "what are you doing", wya: "where are you",
                 wru: "where are you", hbu: "how about you", wbu: "what about you",
                 omw: "on my way", brb: "be right back", bbl: "be back later",
                 gtg: "got to go", g2g: "got to go", ttyl: "talk to you later",
@@ -250,7 +252,13 @@ window.Skycord.definePlugin({
             wasnt: "wasn't", werent: "weren't", havent: "haven't", hasnt: "hasn't",
             hadnt: "hadn't", youre: "you're", theyre: "they're", thats: "that's",
             whats: "what's", hows: "how's", wheres: "where's", whos: "who's",
-            theres: "there's", heres: "here's", lets: "let's", i: "I"
+            theres: "there's", heres: "here's", lets: "let's", i: "I",
+            u: "you", ur: "your", r: "are", pls: "please", plz: "please",
+            thx: "thanks", sry: "sorry", srry: "sorry", bc: "because", bcz: "because",
+            cuz: "because", smth: "something", sth: "something", abt: "about",
+            tho: "though", tmr: "tomorrow", tmrw: "tomorrow", gonna: "going to",
+            wanna: "want to", gotta: "have to", lemme: "let me", gimme: "give me",
+            yall: "you all"
         };
 
         const SETTINGS = {
@@ -555,8 +563,8 @@ window.Skycord.definePlugin({
             return "en";
         }
 
-        const RE_CONS_5 = /[bcdfghjklmnpqrstvwxz]{5,}/i;
-        const RE_CONS_6 = /[bcdfghjklmnpqrstvwxz]{6,}/i;
+        const RE_CONS_5 = /[bcdfghjklmnpqrstvwxz]{6,}/i;
+        const RE_CONS_6 = /[bcdfghjklmnpqrstvwxz]{7,}/i;
         function looksUnrecognizedOrTypo(word, langHint) {
             if (!word || word.length <= 1) return false;
             if (/\p{L}/u.test(word) && /\d/.test(word)) return true;
@@ -807,8 +815,10 @@ window.Skycord.definePlugin({
                 return r;
             };
 
-            let res = await attemptTranslate(skipUnrecognized);
-            // Retry outgoing once quickly without spell-masking if a transient network/rate-limit glitch happened
+            // Never pass skipMisspelled=true to the bridge: Google's spell-tag masking turns common typos & shorthand
+            // (e.g. "ur" -> "your") into untranslated placeholders ("ur na wika"). Real non-words/handles are already
+            // protected locally in expandSlangAndMask() above.
+            let res = await attemptTranslate(false);
             if ((!res || !res.ok) && isOutgoing) {
                 res = await attemptTranslate(false);
             }
