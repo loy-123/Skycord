@@ -1145,6 +1145,109 @@ export default {
             return json({ ok: true, profile: cp[uid] || null, customProfiles: cp });
         }
 
+        // ---- Skycord Social: Read Receipts & Media Save Alerts (Skycord-to-Skycord) ----
+        if (req.method === "GET" && url.pathname === "/social/read") {
+            if (!checkRate(clientIp, "pub", 180, 60000)) return json({ error: "rate limited" }, 429);
+            const cid = String(url.searchParams.get("channelId") || "").trim();
+            if (!/^\d{15,22}$/.test(cid)) return json({ error: "bad channelId" }, 400);
+            let readers = {};
+            try { const s = await env.RANKS.get("rr:" + cid); if (s) readers = JSON.parse(s) || {}; } catch { }
+            return json({ ok: true, channelId: cid, readers });
+        }
+        if (req.method === "POST" && url.pathname === "/social/read") {
+            if (!checkRate(clientIp, "pub", 120, 60000)) return json({ error: "rate limited" }, 429);
+            let b; try { b = await readJsonBody(req, 4096); } catch (e) { return json({ error: e && e.message === "too_large" ? "payload too large" : "bad json" }, e && e.message === "too_large" ? 413 : 400); }
+            const uid = String(b.userId || "").trim();
+            const cid = String(b.channelId || "").trim();
+            const mid = String(b.messageId || "").trim();
+            if (!/^\d{15,22}$/.test(uid) || !/^\d{15,22}$/.test(cid) || !/^\d{15,22}$/.test(mid)) {
+                return json({ error: "invalid ids" }, 400);
+            }
+            const auth = await verifyOrClaimUser(env, uid, b.authToken);
+            if (!auth.ok) return json({ error: auth.error }, auth.status);
+            let readers = {};
+            try { const s = await env.RANKS.get("rr:" + cid); if (s) readers = JSON.parse(s) || {}; } catch { }
+            const prev = readers[uid];
+            let shouldUpdate = true;
+            if (prev && /^\d{15,22}$/.test(String(prev.messageId || ""))) {
+                try {
+                    if (BigInt(mid) < BigInt(prev.messageId)) shouldUpdate = false;
+                } catch { }
+            }
+            if (shouldUpdate) {
+                const uname = String(b.username || "").trim().slice(0, 40);
+                const av = typeof b.avatar === "string" && /^https:\/\/cdn\.discordapp\.com\//i.test(b.avatar) ? b.avatar.slice(0, 260) : "";
+                readers[uid] = { messageId: mid, username: uname || uid, avatar: av, at: Date.now() };
+                // Keep most recent 30 readers per channel
+                const entries = Object.entries(readers).sort((a, b2) => (b2[1].at || 0) - (a[1].at || 0)).slice(0, 30);
+                readers = Object.fromEntries(entries);
+                try { await env.RANKS.put("rr:" + cid, JSON.stringify(readers), { expirationTtl: 1209600 }); } catch { }
+            }
+            return json({ ok: true, channelId: cid, readers });
+        }
+        if (req.method === "POST" && url.pathname === "/social/media-log") {
+            if (!checkRate(clientIp, "pub", 90, 60000)) return json({ error: "rate limited" }, 429);
+            let b; try { b = await readJsonBody(req, 6144); } catch (e) { return json({ error: e && e.message === "too_large" ? "payload too large" : "bad json" }, e && e.message === "too_large" ? 413 : 400); }
+            const actorId = String(b.userId || "").trim();
+            const targetId = String(b.targetUserId || "").trim();
+            if (!/^\d{15,22}$/.test(actorId) || !/^\d{15,22}$/.test(targetId)) return json({ error: "invalid user ids" }, 400);
+            if (actorId === targetId) return json({ ok: true, ignored: true });
+            const auth = await verifyOrClaimUser(env, actorId, b.authToken);
+            if (!auth.ok) return json({ error: auth.error }, auth.status);
+            const ALLOWED_KINDS = new Set(["image", "video", "avatar", "banner", "file"]);
+            const ALLOWED_ACTIONS = new Set(["saved", "copied", "opened", "downloaded"]);
+            const kind = ALLOWED_KINDS.has(String(b.kind || "")) ? String(b.kind) : "image";
+            const action = ALLOWED_ACTIONS.has(String(b.action || "")) ? String(b.action) : "saved";
+            const actorName = String(b.actorName || "").trim().slice(0, 48) || actorId;
+            const actorAvatar = typeof b.actorAvatar === "string" && /^https:\/\/cdn\.discordapp\.com\//i.test(b.actorAvatar) ? b.actorAvatar.slice(0, 260) : "";
+            const fileName = String(b.fileName || "").trim().slice(0, 120);
+            const channelId = /^\d{15,22}$/.test(String(b.channelId || "")) ? String(b.channelId) : "";
+            const channelName = String(b.channelName || "").trim().slice(0, 64);
+            const mediaUrl = typeof b.url === "string" && /^https:\/\/(?:cdn|media)\.discord(?:app)?\.(?:com|net)\//i.test(b.url) ? b.url.slice(0, 500) : "";
+            let logs = [];
+            try { const s = await env.RANKS.get("ml:" + targetId); if (s) logs = JSON.parse(s) || []; } catch { }
+            if (!Array.isArray(logs)) logs = [];
+            const now = Date.now();
+            // Deduplicate rapid duplicate clicks for the same media within 15s
+            const dup = logs.find(x => x && x.actorId === actorId && x.kind === kind && (x.url === mediaUrl || (fileName && x.fileName === fileName)) && (now - Number(x.at || 0)) < 15000);
+            if (!dup) {
+                logs.unshift({
+                    id: now.toString(36) + "-" + Math.random().toString(36).slice(2, 7),
+                    actorId,
+                    actorName,
+                    actorAvatar,
+                    kind,
+                    action,
+                    fileName,
+                    channelId,
+                    channelName,
+                    url: mediaUrl,
+                    at: now
+                });
+                logs = logs.slice(0, 80);
+                try { await env.RANKS.put("ml:" + targetId, JSON.stringify(logs), { expirationTtl: 2592000 }); } catch { }
+            }
+            return json({ ok: true });
+        }
+        if (req.method === "POST" && url.pathname === "/social/media-logs") {
+            if (!checkRate(clientIp, "pub", 120, 60000)) return json({ error: "rate limited" }, 429);
+            let b; try { b = await readJsonBody(req, 4096); } catch (e) { return json({ error: e && e.message === "too_large" ? "payload too large" : "bad json" }, e && e.message === "too_large" ? 413 : 400); }
+            const uid = String(b.userId || "").trim();
+            if (!/^\d{15,22}$/.test(uid)) return json({ error: "invalid userId" }, 400);
+            const auth = await verifyOrClaimUser(env, uid, b.authToken);
+            if (!auth.ok) return json({ error: auth.error }, auth.status);
+            if (b.clear) {
+                try { await env.RANKS.delete("ml:" + uid); } catch { }
+                return json({ ok: true, logs: [] });
+            }
+            let logs = [];
+            try { const s = await env.RANKS.get("ml:" + uid); if (s) logs = JSON.parse(s) || []; } catch { }
+            if (!Array.isArray(logs)) logs = [];
+            const since = Number(b.since || 0);
+            const out = since > 0 ? logs.filter(x => Number(x && x.at || 0) > since) : logs;
+            return json({ ok: true, logs: out, total: logs.length });
+        }
+
         // ---- owner-only writes ----
         if (req.method === "POST") {
             if (!checkRate(clientIp, "adm_fail_chk", 1000, 1)) return json({ error: "rate limited" }, 429);
