@@ -869,11 +869,13 @@ window.Skycord.definePlugin({
                 border-color: var(--border-normal, #253447);
             }
 
-            /* Virtualizer-safe ul management — only hide numeric DM channel rows (never Message Requests / Family Center) */
+            /* Virtualizer-safe ul management — hide all DM rows, loading skeletons & spacers below the "Direct Messages" header */
             ul.bdf-managed-ul {
                 height: auto !important;
                 min-height: var(--bdf-ul-min-h, 0px) !important;
             }
+            ul.bdf-managed-ul > h2 ~ *,
+            ul.bdf-managed-ul > [class*="privateChannelsHeaderContainer"] ~ *,
             ul.bdf-managed-ul > li:has(a[href^="/channels/@me/1"], a[href^="/channels/@me/2"], a[href^="/channels/@me/3"], a[href^="/channels/@me/4"], a[href^="/channels/@me/5"], a[href^="/channels/@me/6"], a[href^="/channels/@me/7"], a[href^="/channels/@me/8"], a[href^="/channels/@me/9"]),
             ul.bdf-managed-ul > div[style*="height"]:not(:has(h2, a, button)),
             ul.bdf-managed-ul > li[style*="height"]:empty {
@@ -2182,6 +2184,24 @@ window.Skycord.definePlugin({
             activeScroller.addEventListener("pointerdown", onScrollerPointerDown, { passive: true });
         }
 
+        function syncUlTopHeight(ul) {
+            if (!ul || !ul.classList.contains("bdf-managed-ul")) return;
+            const headerAnchor = ul.querySelector('[class*="privateChannelsHeaderContainer"]') || ul.querySelector("h2");
+            if (headerAnchor && headerAnchor.isConnected) {
+                // Header is mounted: never lock min-height so hiding Nitro/Shop/Quests or banners never leaves a black gap
+                ul.style.removeProperty("--bdf-ul-min-h");
+                const hRect = headerAnchor.getBoundingClientRect();
+                const uRect = ul.getBoundingClientRect();
+                if (hRect.height > 0) {
+                    const topH = Math.ceil(hRect.bottom - uRect.top);
+                    if (topH > 20) lastTopHeight = topH;
+                }
+            } else if (lastTopHeight > 0) {
+                // Header scrolled out and unmounted by virtualizer: preserve exact height so folders don't jump
+                ul.style.setProperty("--bdf-ul-min-h", lastTopHeight + "px");
+            }
+        }
+
         // ==================== Main Incremental Render (0-Lag Keyed Reuse) ====================
         function render() {
             if (!running) return;
@@ -2219,20 +2239,7 @@ window.Skycord.definePlugin({
                 }
 
                 ul.classList.add("bdf-managed-ul");
-                const headerAnchor = ul.querySelector('[class*="privateChannelsHeaderContainer"]') || ul.querySelector("h2");
-                if (headerAnchor && headerAnchor.isConnected) {
-                    const childCount = ul.children.length;
-                    if (lastTopHeight === 0 || childCount !== lastUlChildCount) {
-                        lastUlChildCount = childCount;
-                        const topH = headerAnchor.getBoundingClientRect().bottom - ul.getBoundingClientRect().top;
-                        if (topH > 20) {
-                            lastTopHeight = Math.ceil(topH);
-                            ul.style.setProperty("--bdf-ul-min-h", lastTopHeight + "px");
-                        }
-                    }
-                } else if (lastTopHeight > 0) {
-                    ul.style.setProperty("--bdf-ul-min-h", lastTopHeight + "px");
-                }
+                syncUlTopHeight(ul);
 
                 if (!rootContainer) {
                     rootContainer = document.createElement("div");
@@ -3208,7 +3215,10 @@ window.Skycord.definePlugin({
                     lastUlChildCount = 0;
                     unfiledLimit = 40;
                     if (mutationObserver) mutationObserver.disconnect();
-                    mutationObserver = new MutationObserver(() => scheduleReconcile(120));
+                    mutationObserver = new MutationObserver(() => {
+                        syncUlTopHeight(ul);
+                        scheduleReconcile(120);
+                    });
                     mutationObserver.observe(ul, { childList: true });
                     requestAnimationFrame(() => { if (running) render(); });
                 } else if (ul.parentElement && activeAccountId && state.folders.length > 0) {

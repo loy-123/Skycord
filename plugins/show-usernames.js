@@ -23,6 +23,12 @@ window.Skycord.definePlugin({
             nav[class*="privateChannels_"] a[href="/store"],
             nav[class*="privateChannels_"] a[href="/shop"],
             nav[class*="privateChannels_"] a[href="/quest-home"],
+            nav[class*="privateChannels_"] li:has(> a[href="/store"]),
+            nav[class*="privateChannels_"] li:has(> a[href="/shop"]),
+            nav[class*="privateChannels_"] li:has(> a[href="/quest-home"]),
+            nav[class*="privateChannels_"] ul > div:has(> li > a[href="/store"]),
+            nav[class*="privateChannels_"] ul > div:has(> li > a[href="/shop"]),
+            nav[class*="privateChannels_"] ul > div:has(> li > a[href="/quest-home"]),
             [class*="upsellContainer_"],
             [class*="nitroUpsell_"] {
                 display: none !important;
