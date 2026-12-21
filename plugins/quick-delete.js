@@ -1,11 +1,11 @@
-// Quick Delete: hold Ctrl and left-click one of YOUR messages to delete it instantly (no menu).
-// Only ever deletes your own messages. Uses Discord's own delete action (no token handling).
+// Quick Delete: hold Ctrl and left-click any message you can delete (yours, bots, or other users'
+// messages where you have Manage Messages) to delete it instantly with no confirmation menu.
 window.Skycord.definePlugin({
     id: "quick-delete",
     name: "Quick Delete",
-    description: "Ctrl+Left Click your own message to delete it right away — only your messages, through Discord's normal delete.",
+    description: "Ctrl+Left Click any deletable message (yours, bots, or others where you have Manage Messages) to delete it instantly.",
     author: "Skycord",
-    version: "1.1.0",
+    version: "1.2.0",
     category: "Chat",
     enabledByDefault: true,
     webpack: true,
@@ -14,7 +14,19 @@ window.Skycord.definePlugin({
         const MessageActions = api.webpack.findByProps(["deleteMessage", "editMessage"], "deleteMessage");
         const UserStore = api.stores.get("UserStore");
         const MessageStore = api.stores.get("MessageStore");
+        const ChannelStore = api.stores.get("ChannelStore");
+        const PermissionStore = api.stores.get("PermissionStore");
         if (!MessageActions || !UserStore || !MessageStore) return false;
+
+        const MANAGE_MESSAGES = 1n << 13n; // 8192n
+
+        const canManageMessages = ch => {
+            if (!ch || !ch.guild_id) return false;
+            if (!PermissionStore || typeof PermissionStore.can !== "function") return true;
+            try { return !!PermissionStore.can(MANAGE_MESSAGES, ch); } catch { }
+            try { return !!PermissionStore.can(8192, ch); } catch { }
+            return true;
+        };
 
         api.on(document, "click", async e => {
             if (e.button !== 0 || e.metaKey) return;
@@ -30,16 +42,32 @@ window.Skycord.definePlugin({
             if (window.getSelection && String(window.getSelection()).trim()) return;
             const m = /chat-messages-(\d+)-(\d+)/.exec(li.id);
             if (!m) return;
-            let msg; try { msg = MessageStore.getMessage(m[1], m[2]); } catch { }
+            const channelId = m[1], messageId = m[2];
+            let msg; try { msg = MessageStore.getMessage(channelId, messageId); } catch { }
             const me = UserStore.getCurrentUser && UserStore.getCurrentUser();
-            if (!msg || !me || !msg.author || msg.author.id !== me.id) return; // only your own
+            if (!msg || !me) return;
+
+            const isOwn = !!(msg.author && String(msg.author.id) === String(me.id));
+            const isEphemeral = ((msg.flags || 0) & 64) !== 0;
+            const ch = ChannelStore && ChannelStore.getChannel ? ChannelStore.getChannel(channelId) : null;
+
+            if (!isOwn) {
+                if (api.settings.get("ownOnly", false)) return;
+                if (!isEphemeral && !canManageMessages(ch)) return;
+            }
+
             e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
             if (api.settings.get("confirm", false)) {
-                const ok = await api.ui.confirm("Delete this message?", (msg.content || "[no text]").slice(0, 200), "Delete", "Keep");
+                const who = (!isOwn && msg.author) ? ((msg.author.globalName || msg.author.username) + ": ") : "";
+                const ok = await api.ui.confirm("Delete this message?", (who + (msg.content || "[embed / attachment]")).slice(0, 200), "Delete", "Keep");
                 if (!ok) return;
             }
             try {
-                await Promise.resolve(MessageActions.deleteMessage(m[1], m[2]));
+                if (isEphemeral && typeof MessageActions.dismissEphemeralMessage === "function") {
+                    await Promise.resolve(MessageActions.dismissEphemeralMessage(channelId, messageId));
+                } else {
+                    await Promise.resolve(MessageActions.deleteMessage(channelId, messageId));
+                }
                 this.__n = (this.__n || 0) + 1;
             } catch (err) {
                 api.toast("Couldn't delete: " + (err && err.message || err), "#e88080", 3000);
@@ -52,14 +80,16 @@ window.Skycord.definePlugin({
         const mod = api.settings.get("modifier", "ctrl");
         const modLabel = mod === "shift" ? "Shift+Left Click" : mod === "alt" ? "Alt+Left Click" : "Ctrl+Left Click";
         return [
-            api.ui.row("Shortcut", "Hold this key and left-click your own message to delete it.",
+            api.ui.row("Shortcut", "Hold this key and left-click a message to delete it.",
                 api.ui.select([
                     ["ctrl", "Ctrl + Left Click"],
                     ["shift", "Shift + Left Click"],
                     ["alt", "Alt + Left Click"]
                 ], mod, v => api.settings.set("modifier", v))),
+            api.ui.row("Only my own messages", "If off, also deletes bot & other users' messages where you have Manage Messages permission.",
+                api.ui.toggle(api.settings.get("ownOnly", false), v => api.settings.set("ownOnly", v))),
             api.ui.row("Ask before deleting", api.ui.toggle(api.settings.get("confirm", false), v => api.settings.set("confirm", v))),
-            api.ui.note(modLabel + " your own message to delete it. Deleted this session: " + (this.__n || 0) + ".")
+            api.ui.note(modLabel + " any message you have permission to delete (yours, bots, or others in servers where you can manage messages). Deleted this session: " + (this.__n || 0) + ".")
         ];
     }
 });

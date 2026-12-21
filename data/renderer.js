@@ -3685,7 +3685,7 @@
         "pause-gifs": "Freezes animated GIFs and avatars until hovered to save CPU.",
         "performance-mode": "Cuts heavy Discord animations and blurs for smoother performance.",
         "privacy-blur": "Blurs messages, names, and avatars for screen sharing (Ctrl+Shift+B).",
-        "quick-delete": "Ctrl+Left Click your own messages to delete them right away.",
+        "quick-delete": "Ctrl+Left Click any deletable message (yours, bots, or others where you have permission) to delete instantly.",
         "quick-messages": "Insert saved canned replies quickly via Ctrl+Shift+Q.",
         "quick-reactions": "Hover any message for one-click buttons of your favorite reactions.",
         "read-aloud": "Alt+Click any message to hear it read via offline text-to-speech.",
@@ -3792,7 +3792,7 @@
         "fancy-fonts": { key: ";bold text", tip: "Start with ;bold, ;italic, ;mono, ;cursive, or ;flip" },
         "kaomoji": { key: ";;shrug", tip: "Type ;;shrug, ;;flip, or ;;happy in chat" },
         "spoiler-send": { key: ";sp text", tip: "Start a message with ;sp to wrap it in a spoiler" },
-        "quick-delete": { key: "Ctrl+Click", tip: "Hold Ctrl and left-click your own message to delete instantly" },
+        "quick-delete": { key: "Ctrl+Click", tip: "Hold Ctrl and left-click any deletable message (yours, bots, or others with Manage Messages)" },
         "copy-message": { key: "Alt+Click", tip: "Hold Alt and click any message to copy its full text" },
         "copy-ids": { key: "Alt+Shift+Click", tip: "Alt+Shift+Click a message or avatar to copy its ID" },
         "read-aloud": { key: "Alt+Click", tip: "Hold Alt and click any message to hear it read aloud" }
