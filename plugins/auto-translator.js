@@ -63,13 +63,11 @@ window.Skycord.definePlugin({
         const TARGET_LANGUAGES = LANGUAGES.filter(([c]) => c !== "auto");
 
         const ORDERED_SOURCE = [
-            ["-", "\u2500\u2500 Popular \u2500\u2500"],
             ...POPULAR_CODES.map(c => [c, LANG_MAP.get(c)]),
             ["-", "\u2500\u2500 All Languages \u2500\u2500"],
             ...LANGUAGES.filter(([c]) => !POPULAR_CODES.includes(c))
         ];
         const ORDERED_TARGET = [
-            ["-", "\u2500\u2500 Popular \u2500\u2500"],
             ...POPULAR_CODES.filter(c => c !== "auto").map(c => [c, LANG_MAP.get(c)]),
             ["-", "\u2500\u2500 All Languages \u2500\u2500"],
             ...TARGET_LANGUAGES.filter(([c]) => !POPULAR_CODES.includes(c))
@@ -96,6 +94,7 @@ window.Skycord.definePlugin({
             { re: /\bmy\s+bad\b/gi, sub: "my mistake", langs: ["en"] },
             { re: /\bon\s+my\s+way\b/gi, sub: "coming right now", langs: ["en"] },
             { re: /\bright\s+now\b/gi, sub: "currently", langs: ["en"] },
+            { re: /\b(?:ur|your)\s+welcome\b/gi, sub: "you are welcome", langs: ["en"] },
             { re: /\bbez\s+kitu\b/gi, sub: "naprawdę", langs: ["pl"] },
             { re: /\bw\s+og[oó]le\b/gi, sub: "w ogóle", langs: ["pl"] },
             { re: /\bco\s+nie\b/gi, sub: "prawda", langs: ["pl"] },
@@ -157,7 +156,7 @@ window.Skycord.definePlugin({
                 hopium: "false hope", valid: "understandable", vibing: "relaxing"
             },
             en: {
-                u: "you", ur: "your", r: "are", y: "why", k: "okay", kk: "okay",
+                u: "you", r: "are", y: "why", k: "okay", kk: "okay", urs: "yours",
                 cap: "lie", bet: "okay", bro: "brother", fam: "friend", diff: "difference",
                 nerf: "weaken", buff: "strengthen", carried: "helped win",
                 clutch: "decisive play", choke: "fail under pressure", salty: "bitter",
@@ -252,13 +251,7 @@ window.Skycord.definePlugin({
             wasnt: "wasn't", werent: "weren't", havent: "haven't", hasnt: "hasn't",
             hadnt: "hadn't", youre: "you're", theyre: "they're", thats: "that's",
             whats: "what's", hows: "how's", wheres: "where's", whos: "who's",
-            theres: "there's", heres: "here's", lets: "let's", i: "I",
-            u: "you", ur: "your", r: "are", pls: "please", plz: "please",
-            thx: "thanks", sry: "sorry", srry: "sorry", bc: "because", bcz: "because",
-            cuz: "because", smth: "something", sth: "something", abt: "about",
-            tho: "though", tmr: "tomorrow", tmrw: "tomorrow", gonna: "going to",
-            wanna: "want to", gotta: "have to", lemme: "let me", gimme: "give me",
-            yall: "you all"
+            theres: "there's", heres: "here's", lets: "let's", i: "I", urs: "yours"
         };
 
         const SETTINGS = {
