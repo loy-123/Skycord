@@ -1,11 +1,12 @@
 // Custom Rich Presence Studio: craft and broadcast a custom Discord activity (Playing / Listening / Watching / Competing)
-// using Discord's native LOCAL_ACTIVITY_UPDATE dispatch — with custom details, images, buttons, elapsed timer & presets (Alt+Shift+R).
+// with working external image/GIF URL resolution (via Discord's external-assets API), local image & GIF file upload,
+// live preview, presets, and a 1-click ON/OFF toggle pill in Discord's top bar (Alt+Shift+R).
 window.Skycord.definePlugin({
     id: "rich-presence",
     name: "Custom Rich Presence Studio",
-    description: "Create custom Playing / Listening / Watching / Competing Discord activities with images, buttons, live timers & presets (Alt+Shift+R).",
+    description: "Custom Playing / Listening / Watching / Competing activities with working image & GIF links, local file upload, live timers & 1-click top-bar toggle (Alt+Shift+R).",
     author: "Skycord",
-    version: "1.0.0",
+    version: "2.0.0",
     category: "Look",
     enabledByDefault: true,
     webpack: true,
@@ -42,30 +43,223 @@ window.Skycord.definePlugin({
 
         const saveCfg = cfg => api.settings.set("rpc", cfg);
 
+        let stopped = false;
         let startedAt = Date.now();
         let clockIv = 0;
         const assetCache = new Map();
+        const failedAssets = new Set();
 
+        // ---- Discord Auth Token / RestAPI helpers for real external-assets resolution ----
+        const getRestApi = () => {
+            try {
+                return api.webpack.findByProps(["get", "post", "patch"], "post")
+                    || api.webpack.find(o => o && typeof o.post === "function" && typeof o.get === "function" && typeof o.del === "function", 2)
+                    || null;
+            } catch { return null; }
+        };
+        const getAuthToken = () => {
+            try {
+                const as = api.stores && api.stores.get("AuthenticationStore");
+                if (as && typeof as.getToken === "function") {
+                    const t = as.getToken();
+                    if (typeof t === "string" && t.length > 30) return t;
+                }
+            } catch { }
+            try {
+                const raw = localStorage.getItem("token");
+                if (raw) {
+                    const t = JSON.parse(raw);
+                    if (typeof t === "string" && t.length > 30) return t;
+                }
+            } catch { }
+            return null;
+        };
+
+        // Normalize common image-host page URLs into direct image/GIF URLs where possible
+        const normalizeImageUrl = raw => {
+            let s = String(raw || "").trim();
+            if (!s) return "";
+            // Imgur direct fallback: https://imgur.com/abc123 -> https://i.imgur.com/abc123.png
+            const im = /^https?:\/\/(?:www\.)?imgur\.com\/([a-zA-Z0-9]{5,12})\/?$/i.exec(s);
+            if (im) s = `https://i.imgur.com/${im[1]}.png`;
+            // Giphy page URL -> direct animated GIF
+            const gp = /^https?:\/\/(?:www\.)?giphy\.com\/gifs\/(?:.*-)?([a-zA-Z0-9]+)(?:[/?#].*)?$/i.exec(s);
+            if (gp) s = `https://media.giphy.com/media/${gp[1]}/giphy.gif`;
+            return s;
+        };
+
+        // Resolve ANY image or animated GIF URL through Discord's real external-assets endpoint
+        // so Discord's media proxy accepts it and shows it to everyone!
         const resolveAsset = async (appId, input) => {
-            const s = String(input || "").trim();
+            const s = normalizeImageUrl(input);
             if (!s) return undefined;
             if (!/^https?:\/\//i.test(s)) return s; // Already a Discord asset key or mp: URI
+
+            // Direct Discord CDN attachment URLs can be used natively as mp:attachments/...
+            const attMatch = /^https?:\/\/(?:cdn|media)\.discord(?:app)?\.(?:com|net)\/(attachments\/\d+\/\d+\/[^?#\s]+)/i.exec(s);
+            if (attMatch) {
+                return "mp:" + attMatch[1];
+            }
+            // Direct Discord proxy URL already containing external/...
+            const extMatch = /^https?:\/\/media\.discordapp\.net\/(external\/[^?#\s]+)/i.exec(s);
+            if (extMatch) {
+                return "mp:" + extMatch[1];
+            }
+
             const ck = appId + "|" + s;
             if (assetCache.has(ck)) return assetCache.get(ck);
+
+            // Method 1: Discord's built-in fetchAssetIds webpack helper
             try {
                 const mod = api.webpack.findByProps(["fetchAssetIds"], "fetchAssetIds");
                 if (mod && typeof mod.fetchAssetIds === "function") {
                     const ids = await mod.fetchAssetIds(appId, [s]);
-                    if (Array.isArray(ids) && ids[0]) {
-                        assetCache.set(ck, ids[0]);
-                        return ids[0];
+                    if (Array.isArray(ids) && ids[0] && typeof ids[0] === "string") {
+                        const val = ids[0].startsWith("mp:") || !ids[0].includes("/") ? ids[0] : ("mp:" + ids[0]);
+                        assetCache.set(ck, val);
+                        failedAssets.delete(s);
+                        return val;
                     }
                 }
             } catch { }
-            // Fallback mp:external form if Discord's helper isn't present
-            const stripped = s.replace(/^https?:\/\//i, "");
-            return "mp:external/skycord/https/" + stripped;
+
+            // Method 2: Discord's internal RestAPI -> POST /applications/{appId}/external-assets
+            try {
+                const rest = getRestApi();
+                if (rest && typeof rest.post === "function") {
+                    const resp = await rest.post({
+                        url: `/applications/${appId}/external-assets`,
+                        body: { urls: [s] }
+                    });
+                    const body = resp && (resp.body || resp);
+                    const first = Array.isArray(body) ? body[0] : null;
+                    if (first && first.external_asset_path) {
+                        const val = first.external_asset_path.startsWith("mp:")
+                            ? first.external_asset_path
+                            : ("mp:" + first.external_asset_path);
+                        assetCache.set(ck, val);
+                        failedAssets.delete(s);
+                        return val;
+                    }
+                }
+            } catch (e) {
+                api.log("RestAPI external-assets fallback error: " + (e && e.message || e));
+            }
+
+            // Method 3: Direct authenticated fetch to Discord's /api/v9/applications/{appId}/external-assets
+            try {
+                const tok = getAuthToken();
+                if (tok) {
+                    const r = await fetch(`/api/v9/applications/${appId}/external-assets`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json", "Authorization": tok },
+                        body: JSON.stringify({ urls: [s] })
+                    });
+                    if (r.ok) {
+                        const arr = await r.json();
+                        const first = Array.isArray(arr) ? arr[0] : null;
+                        if (first && first.external_asset_path) {
+                            const val = first.external_asset_path.startsWith("mp:")
+                                ? first.external_asset_path
+                                : ("mp:" + first.external_asset_path);
+                            assetCache.set(ck, val);
+                            failedAssets.delete(s);
+                            return val;
+                        }
+                    }
+                }
+            } catch (e) {
+                api.log("Fetch external-assets error: " + (e && e.message || e));
+            }
+
+            failedAssets.add(s);
+            api.log("Failed to resolve RPC image URL via Discord external-assets: " + s);
+            return undefined;
         };
+
+        // ---- Local Image / GIF File Upload (native loader.js dialog -> catbox.moe, with browser fallback) ----
+        let uploadSeq = 0;
+        const pendingUploads = new Map();
+        api.on(window, "skycord-rpc-upload-res", e => {
+            const d = e && e.detail;
+            if (!d || !d.reqId) return;
+            const p = pendingUploads.get(d.reqId);
+            if (!p) return;
+            if (d.ack) {
+                p.acked = true;
+                clearTimeout(p.ackTimer);
+                return;
+            }
+            pendingUploads.delete(d.reqId);
+            clearTimeout(p.ackTimer);
+            clearTimeout(p.timeout);
+            p.resolve(d);
+        });
+
+        const browserFallbackPickAndUpload = () => new Promise(resolve => {
+            const inp = document.createElement("input");
+            inp.type = "file";
+            inp.accept = "image/png,image/jpeg,image/gif,image/webp,.gif,.png,.jpg,.jpeg,.webp";
+            inp.style.display = "none";
+            document.body.append(inp);
+            let settled = false;
+            const done = res => {
+                if (settled) return;
+                settled = true;
+                inp.remove();
+                resolve(res);
+            };
+            inp.addEventListener("change", async () => {
+                const file = inp.files && inp.files[0];
+                if (!file) { done({ ok: false, canceled: true }); return; }
+                if (file.size > 20 * 1024 * 1024) { done({ ok: false, error: "File too large (max 20 MB)" }); return; }
+                try {
+                    const fd = new FormData();
+                    fd.append("file", file, file.name);
+                    const r = await fetch("https://tmpfiles.org/api/v1/upload", { method: "POST", body: fd });
+                    const j = await r.json().catch(() => null);
+                    const rawUrl = j && j.data && j.data.url ? String(j.data.url) : "";
+                    if (rawUrl) {
+                        const url = rawUrl.replace(/^http:\/\//i, "https://").replace("tmpfiles.org/", "tmpfiles.org/dl/");
+                        done({ ok: true, url, fileName: file.name });
+                        return;
+                    }
+                    done({ ok: false, error: "Restart Discord once to enable permanent Catbox uploads" });
+                } catch (err) {
+                    done({ ok: false, error: (err && err.message) || "Upload failed (restart Discord once for native uploader)" });
+                }
+            });
+            inp.addEventListener("cancel", () => done({ ok: false, canceled: true }));
+            inp.click();
+        });
+
+        const pickAndUploadMedia = () => new Promise(resolve => {
+            const reqId = "rpcu_" + (++uploadSeq) + "_" + Math.random().toString(36).slice(2, 6);
+            const rec = {
+                acked: false,
+                resolve,
+                ackTimer: setTimeout(() => {
+                    if (!rec.acked) {
+                        pendingUploads.delete(reqId);
+                        clearTimeout(rec.timeout);
+                        browserFallbackPickAndUpload().then(resolve);
+                    }
+                }, 400),
+                timeout: setTimeout(() => {
+                    pendingUploads.delete(reqId);
+                    resolve({ ok: false, error: "Upload timed out" });
+                }, 60000)
+            };
+            pendingUploads.set(reqId, rec);
+            if (typeof api.command === "function") {
+                api.command("bc:rpc-upload:" + JSON.stringify({ reqId }));
+            } else {
+                clearTimeout(rec.ackTimer);
+                clearTimeout(rec.timeout);
+                pendingUploads.delete(reqId);
+                browserFallbackPickAndUpload().then(resolve);
+            }
+        });
 
         const expandTokens = str => {
             const now = new Date();
@@ -80,10 +274,11 @@ window.Skycord.definePlugin({
             } catch { }
         };
 
-        const pushPresence = async () => {
+        const pushPresence = async (showErrorToast = false) => {
             const cfg = getCfg();
             if (!cfg.active || !String(cfg.name || "").trim()) {
                 clearPresence();
+                syncTopbarBtn();
                 return;
             }
             const appId = /^\d{17,20}$/.test(String(cfg.appId || "").trim()) ? String(cfg.appId).trim() : DEFAULT_APP_ID;
@@ -102,6 +297,9 @@ window.Skycord.definePlugin({
                 resolveAsset(appId, cfg.largeImg),
                 resolveAsset(appId, cfg.smallImg)
             ]);
+            if (showErrorToast && cfg.largeImg && /^https?:\/\//i.test(cfg.largeImg.trim()) && !lImg) {
+                api.toast("Discord rejected that image link — try uploading the file directly!", "#f0b232", 3800);
+            }
             if (lImg || sImg || cfg.largeText || cfg.smallText) {
                 act.assets = {};
                 if (lImg) act.assets.large_image = lImg;
@@ -130,6 +328,7 @@ window.Skycord.definePlugin({
             } catch (e) {
                 api.log("RPC dispatch error: " + (e && e.message || e));
             }
+            syncTopbarBtn();
         };
 
         const syncClockTimer = () => {
@@ -138,20 +337,100 @@ window.Skycord.definePlugin({
             const hasTokens = cfg.active && (cfg.clockMode || /\{(?:time|date)\}/i.test((cfg.name || "") + (cfg.details || "") + (cfg.state || "")));
             if (hasTokens) {
                 clockIv = setInterval(() => {
-                    if (!document.hidden) pushPresence();
+                    if (!document.hidden) pushPresence(false);
                 }, 30000);
             }
         };
 
+        // ---- 1-Click RPC Toggle Button in Discord's Top Title Bar (next to Skycord cloud icon) ----
+        let topbarBtn = null;
+        const syncTopbarBtn = () => {
+            if (!topbarBtn) return;
+            const cfg = getCfg();
+            const live = !!cfg.active;
+            topbarBtn.classList.toggle("live", live);
+            topbarBtn.title = live
+                ? `Custom RPC LIVE (${cfg.name || "Active"}) · Left-click: Turn OFF · Right-click: Open Studio`
+                : "Custom RPC OFF · Left-click: Turn ON · Right-click: Open Studio";
+        };
+
+        const toggleRpcQuick = () => {
+            const cfg = getCfg();
+            cfg.active = !cfg.active;
+            if (cfg.active) startedAt = Date.now();
+            saveCfg(cfg);
+            syncClockTimer();
+            pushPresence(false);
+            syncTopbarBtn();
+            api.toast(cfg.active ? `Custom RPC ON (${cfg.name || "Skycord"})` : "Custom RPC OFF", cfg.active ? "#4ade80" : "#a1a1aa", 1800);
+        };
+
+        const mountTopbarBtn = () => {
+            if (stopped) return;
+            if (api.settings.get("showTopbarBtn", true) === false) {
+                if (topbarBtn) { topbarBtn.remove(); topbarBtn = null; }
+                return;
+            }
+            const skyBtn = document.getElementById("bc-topbar-plugins-btn");
+            if (!skyBtn || !skyBtn.parentElement) return;
+            if (topbarBtn && topbarBtn.parentElement === skyBtn.parentElement && topbarBtn.nextSibling === skyBtn) {
+                syncTopbarBtn();
+                return;
+            }
+            if (!topbarBtn) {
+                topbarBtn = document.createElement("button");
+                topbarBtn.id = "sc-rpc-topbar-btn";
+                topbarBtn.type = "button";
+                topbarBtn.innerHTML = `<span class="sc-rpc-tb-dot"></span><span>RPC</span>`;
+                topbarBtn.addEventListener("click", e => {
+                    e.preventDefault(); e.stopPropagation();
+                    toggleRpcQuick();
+                });
+                topbarBtn.addEventListener("contextmenu", e => {
+                    e.preventDefault(); e.stopPropagation();
+                    openModal();
+                });
+            }
+            if (skyBtn.classList.contains("sc-fixed")) {
+                topbarBtn.classList.add("sc-fixed");
+                if (!topbarBtn.isConnected) document.body.append(topbarBtn);
+            } else {
+                topbarBtn.classList.remove("sc-fixed");
+                skyBtn.parentElement.insertBefore(topbarBtn, skyBtn);
+            }
+            syncTopbarBtn();
+        };
+
         // Re-apply automatically if Discord reconnects gateway
-        api.flux.subscribe("CONNECTION_OPEN", () => { if (getCfg().active) pushPresence(); });
+        api.flux.subscribe("CONNECTION_OPEN", () => { if (getCfg().active) pushPresence(false); });
         if (getCfg().active) {
-            pushPresence();
+            pushPresence(false);
             syncClockTimer();
         }
 
         // ---------- Styles & Studio Modal ----------
         api.addStyle(`
+            #sc-rpc-topbar-btn {
+                display: inline-flex; align-items: center; gap: 5px;
+                height: 22px; padding: 0 8px; margin: 0 4px 0 2px; border-radius: 999px;
+                border: 1px solid rgba(255,255,255,.11); background: rgba(255,255,255,.04);
+                color: rgba(185,192,204,.82); cursor: pointer; -webkit-app-region: no-drag; flex: none;
+                font: 700 10.5px/1 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: .04em;
+                transition: background .16s ease, border-color .16s ease, color .16s ease, transform .14s ease;
+            }
+            #sc-rpc-topbar-btn:hover { background: rgba(255,255,255,.11); color: #fff; transform: translateY(-1px); }
+            #sc-rpc-topbar-btn:active { transform: scale(.94); }
+            #sc-rpc-topbar-btn.live {
+                background: rgba(34,197,94,.16); border-color: rgba(74,222,128,.48); color: #86efac;
+            }
+            #sc-rpc-topbar-btn.live:hover { background: rgba(34,197,94,.26); color: #dcfce7; }
+            #sc-rpc-topbar-btn.sc-fixed { position: fixed !important; top: 6px !important; right: 180px !important; z-index: 99998 !important; }
+            .sc-rpc-tb-dot {
+                width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .55; flex: none;
+            }
+            #sc-rpc-topbar-btn.live .sc-rpc-tb-dot {
+                opacity: 1; background: #4ade80; box-shadow: 0 0 7px #4ade80;
+            }
             .sc-rpc-bg {
                 position: fixed; inset: 0; z-index: 100066; background: rgba(5,5,8,.76);
                 display: flex; align-items: center; justify-content: center; padding: 18px;
@@ -159,7 +438,7 @@ window.Skycord.definePlugin({
             }
             @keyframes sc-rpc-in { from { opacity: 0; } to { opacity: 1; } }
             .sc-rpc-box {
-                width: min(560px, calc(100vw - 32px)); max-height: min(680px, 86vh);
+                width: min(580px, calc(100vw - 32px)); max-height: min(720px, 88vh);
                 display: flex; flex-direction: column; border-radius: 16px; overflow: hidden;
                 background: #0d0d11; border: 1px solid rgba(255,255,255,.15);
                 box-shadow: 0 28px 80px rgba(0,0,0,.86); color: #f4f4f5;
@@ -176,12 +455,19 @@ window.Skycord.definePlugin({
                 background: linear-gradient(135deg, rgba(255,255,255,.06), rgba(255,255,255,.02));
                 border: 1px solid rgba(255,255,255,.11);
             }
+            .sc-rpc-art-wrap { position: relative; width: 62px; height: 62px; flex: none; }
             .sc-rpc-art {
-                width: 60px; height: 60px; border-radius: 10px; flex: none; overflow: hidden;
+                width: 62px; height: 62px; border-radius: 10px; overflow: hidden;
                 background: #18181f; border: 1px solid rgba(255,255,255,.1);
                 display: flex; align-items: center; justify-content: center; font-size: 24px; color: #71717a;
             }
             .sc-rpc-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+            .sc-rpc-small-art {
+                position: absolute; right: -4px; bottom: -4px; width: 22px; height: 22px;
+                border-radius: 50%; overflow: hidden; border: 2px solid #0d0d11;
+                background: #18181f; display: none;
+            }
+            .sc-rpc-small-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
             .sc-rpc-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
             .sc-rpc-kicker { font: 700 10px ui-monospace, Consolas, monospace; text-transform: uppercase; letter-spacing: .07em; color: #a1a1aa; }
             .sc-rpc-name { font: 700 14px "gg sans", "Inter", system-ui, sans-serif; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -191,6 +477,7 @@ window.Skycord.definePlugin({
             .sc-rpc-field { display: flex; flex-direction: column; gap: 4px; }
             .sc-rpc-field.full { grid-column: 1 / -1; }
             .sc-rpc-field label { font-size: 11px; font-weight: 600; color: #a1a1aa; }
+            .sc-rpc-in-row { display: flex; gap: 6px; align-items: center; }
             .sc-rpc-in {
                 height: 32px; padding: 0 10px; border-radius: 8px;
                 background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.11); color: #fff;
@@ -199,15 +486,18 @@ window.Skycord.definePlugin({
             .sc-rpc-in:focus { border-color: rgba(255,255,255,.6); }
             .sc-rpc-in option { background: #121218; color: #fff; }
             .sc-rpc-btn {
-                all: unset; box-sizing: border-box; height: 30px; padding: 0 12px; border-radius: 8px; cursor: pointer;
-                font: 700 11.5px "gg sans", "Inter", system-ui, sans-serif; color: #e4e4e7;
+                all: unset; box-sizing: border-box; height: 30px; padding: 0 11px; border-radius: 8px; cursor: pointer;
+                font: 700 11.5px "gg sans", "Inter", system-ui, sans-serif; color: #e4e4e7; white-space: nowrap;
                 background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12);
-                display: inline-flex; align-items: center; justify-content: center;
+                display: inline-flex; align-items: center; justify-content: center; flex: none;
             }
             .sc-rpc-btn:hover { background: rgba(255,255,255,.14); color: #fff; }
+            .sc-rpc-btn:disabled { opacity: .5; cursor: wait; }
             .sc-rpc-btn.pri { background: #ffffff; color: #09090b; border-color: #ffffff; }
             .sc-rpc-btn.pri:hover { background: #e4e4e7; }
             .sc-rpc-btn.on { background: #22c55e; color: #052e16; border-color: #22c55e; }
+            .sc-rpc-btn.up { height: 32px; background: rgba(88,101,242,.22); border-color: rgba(120,136,255,.45); color: #dbe4ff; }
+            .sc-rpc-btn.up:hover { background: rgba(88,101,242,.36); color: #fff; }
             .sc-rpc-foot {
                 display: flex; align-items: center; justify-content: space-between; gap: 8px;
                 padding: 12px 18px; border-top: 1px solid rgba(255,255,255,.08); background: rgba(255,255,255,.015);
@@ -222,6 +512,8 @@ window.Skycord.definePlugin({
             let draft = getCfg();
 
             const artEl = api.ui.h("div", { class: "sc-rpc-art" }, "✦");
+            const smallArtEl = api.ui.h("div", { class: "sc-rpc-small-art" });
+            const artWrap = api.ui.h("div", { class: "sc-rpc-art-wrap" }, artEl, smallArtEl);
             const kickerEl = api.ui.h("div", { class: "sc-rpc-kicker" });
             const nameEl = api.ui.h("div", { class: "sc-rpc-name" });
             const detEl = api.ui.h("div", { class: "sc-rpc-line" });
@@ -237,14 +529,28 @@ window.Skycord.definePlugin({
                 stEl.style.display = stEl.textContent ? "" : "none";
                 tmEl.textContent = draft.timer ? "00:01 elapsed" : "";
                 tmEl.style.display = draft.timer ? "" : "none";
+
+                const lUrl = normalizeImageUrl(draft.largeImg);
                 artEl.textContent = "";
-                if (draft.largeImg && /^https?:\/\//i.test(draft.largeImg)) {
+                if (lUrl && /^https?:\/\//i.test(lUrl)) {
                     const img = document.createElement("img");
-                    img.src = draft.largeImg;
+                    img.src = lUrl;
                     img.onerror = () => { artEl.textContent = "✦"; };
                     artEl.append(img);
                 } else {
                     artEl.textContent = "✦";
+                }
+
+                const sUrl = normalizeImageUrl(draft.smallImg);
+                smallArtEl.textContent = "";
+                if (sUrl && /^https?:\/\//i.test(sUrl)) {
+                    const img = document.createElement("img");
+                    img.src = sUrl;
+                    img.onerror = () => { smallArtEl.style.display = "none"; };
+                    smallArtEl.append(img);
+                    smallArtEl.style.display = "block";
+                } else {
+                    smallArtEl.style.display = "none";
                 }
             };
 
@@ -253,6 +559,28 @@ window.Skycord.definePlugin({
                 inp.addEventListener("keydown", e => e.stopPropagation());
                 inp.addEventListener("input", () => { draft[key] = inp.value; updatePreview(); });
                 return inp;
+            };
+
+            const mkUploadBtn = (targetKey, targetInput) => {
+                const b = api.ui.h("button", { type: "button", class: "sc-rpc-btn up", title: "Upload PNG, JPG, WEBP or animated GIF from your PC" }, "Upload File / GIF");
+                b.addEventListener("click", async () => {
+                    if (b.disabled) return;
+                    b.disabled = true;
+                    const orig = b.textContent;
+                    b.textContent = "Uploading…";
+                    const res = await pickAndUploadMedia();
+                    b.disabled = false;
+                    b.textContent = orig;
+                    if (res && res.ok && res.url) {
+                        draft[targetKey] = res.url;
+                        targetInput.value = res.url;
+                        updatePreview();
+                        api.toast("Uploaded " + (res.fileName || "media") + " ✓", "#4ade80", 2200);
+                    } else if (res && !res.canceled) {
+                        api.toast(res.error || "Upload failed", "#f23f42", 3200);
+                    }
+                });
+                return b;
             };
 
             const typeSel = api.ui.h("select", { class: "sc-rpc-in" },
@@ -266,8 +594,12 @@ window.Skycord.definePlugin({
             const nameIn = mkIn("name", "e.g. Skycord / Valorant / Spotify");
             const detIn = mkIn("details", "Line 1 (supports {time} & {date})");
             const stIn = mkIn("state", "Line 2 (optional)");
-            const lImgIn = mkIn("largeImg", "https://... image URL (optional)");
-            const lTxtIn = mkIn("largeText", "Hover tooltip text");
+            const lImgIn = mkIn("largeImg", "https://... image/GIF link or click Upload");
+            const lUpBtn = mkUploadBtn("largeImg", lImgIn);
+            const lTxtIn = mkIn("largeText", "Large image hover tooltip");
+            const sImgIn = mkIn("smallImg", "https://... small icon/GIF (optional)");
+            const sUpBtn = mkUploadBtn("smallImg", sImgIn);
+            const sTxtIn = mkIn("smallText", "Small icon hover tooltip");
             const b1LblIn = mkIn("btn1Label", "Button 1 label (optional)");
             const b1UrlIn = mkIn("btn1Url", "https://...");
             const b2LblIn = mkIn("btn2Label", "Button 2 label (optional)");
@@ -291,25 +623,29 @@ window.Skycord.definePlugin({
                 }));
 
             const powerBtn = api.ui.h("button", { type: "button", class: "sc-rpc-btn" + (draft.active ? " on" : "") }, draft.active ? "Active · Turn OFF" : "Turn ON");
-            const applyAll = (resetTimer) => {
+            const applyAll = async (resetTimer, notifyErr) => {
                 if (resetTimer) startedAt = Date.now();
                 saveCfg(draft);
                 syncClockTimer();
-                pushPresence();
+                await pushPresence(!!notifyErr);
                 powerBtn.className = "sc-rpc-btn" + (draft.active ? " on" : "");
                 powerBtn.textContent = draft.active ? "Active · Turn OFF" : "Turn ON";
                 updatePreview();
             };
-            powerBtn.addEventListener("click", () => {
+            powerBtn.addEventListener("click", async () => {
                 draft.active = !draft.active;
-                applyAll(draft.active);
+                await applyAll(draft.active, draft.active);
                 api.toast(draft.active ? "Custom Rich Presence is LIVE!" : "Custom Rich Presence paused", draft.active ? "#4ade80" : "#a1a1aa", 1800);
             });
 
             const saveBtn = api.ui.h("button", { type: "button", class: "sc-rpc-btn pri" }, "Save & Broadcast");
-            saveBtn.addEventListener("click", () => {
+            saveBtn.addEventListener("click", async () => {
+                saveBtn.disabled = true;
+                saveBtn.textContent = "Applying…";
                 draft.active = true;
-                applyAll(true);
+                await applyAll(true, true);
+                saveBtn.disabled = false;
+                saveBtn.textContent = "Save & Broadcast";
                 api.toast("Rich Presence updated!", "#4ade80", 1800);
             });
 
@@ -317,7 +653,7 @@ window.Skycord.definePlugin({
             closeBtn.addEventListener("click", closeModal);
 
             const card = api.ui.h("div", { class: "sc-rpc-card" },
-                artEl,
+                artWrap,
                 api.ui.h("div", { class: "sc-rpc-meta" }, kickerEl, nameEl, detEl, stEl, tmEl));
 
             const box = api.ui.h("div", { class: "sc-rpc-box", role: "dialog", "aria-label": "Custom Rich Presence Studio" },
@@ -332,8 +668,10 @@ window.Skycord.definePlugin({
                         field("Title / Name", nameIn),
                         field("Details (Line 1)", detIn),
                         field("State (Line 2)", stIn),
-                        field("Large Image URL", lImgIn),
-                        field("Image Tooltip", lTxtIn),
+                        field("Large Image / GIF", api.ui.h("div", { class: "sc-rpc-in-row" }, lImgIn, lUpBtn), true),
+                        field("Large Image Tooltip", lTxtIn, true),
+                        field("Small Corner Icon / GIF (optional)", api.ui.h("div", { class: "sc-rpc-in-row" }, sImgIn, sUpBtn), true),
+                        field("Small Icon Tooltip", sTxtIn, true),
                         field("Button 1 Label", b1LblIn),
                         field("Button 1 URL", b1UrlIn),
                         field("Button 2 Label", b2LblIn),
@@ -341,7 +679,7 @@ window.Skycord.definePlugin({
                         field("Application ID (optional)", appIdIn, true)),
                     api.ui.row("Show live elapsed timer (00:00 elapsed)", timerToggle)),
                 api.ui.h("div", { class: "sc-rpc-foot" },
-                    api.ui.h("span", { style: "font-size:11px;color:#71717a" }, "Tip: Use {time} or {date} for auto-updating live status"),
+                    api.ui.h("span", { style: "font-size:11px;color:#71717a" }, "Tip: Click RPC in the top bar anytime to toggle ON/OFF (right-click for Studio)"),
                     saveBtn));
 
             modal = api.ui.h("div", { class: "sc-rpc-bg" }, box);
@@ -361,10 +699,19 @@ window.Skycord.definePlugin({
             }
         }, true);
 
+        mountTopbarBtn();
+        api.dom.observe(() => { try { mountTopbarBtn(); } catch { } }, { throttle: 900 });
+
         this.__openModal = openModal;
+        this.__toggleRpc = toggleRpcQuick;
         api.cleanup(() => {
+            stopped = true;
             this.__openModal = null;
+            this.__toggleRpc = null;
             if (clockIv) { clearInterval(clockIv); clockIv = 0; }
+            for (const p of pendingUploads.values()) { clearTimeout(p.ackTimer); clearTimeout(p.timeout); }
+            pendingUploads.clear();
+            if (topbarBtn) { topbarBtn.remove(); topbarBtn = null; }
             closeModal();
             clearPresence();
         });
@@ -380,7 +727,9 @@ window.Skycord.definePlugin({
         });
         const cfg = api.settings.get("rpc", {}) || {};
         return [
-            api.ui.note("Broadcast custom Playing / Listening / Watching / Competing activities directly on your Discord profile with no external app."),
+            api.ui.note("Broadcast custom Playing / Listening / Watching / Competing activities with working image & GIF links or local file uploads."),
+            api.ui.row("Show 1-click RPC toggle in top bar", "Places a compact ● RPC pill next to the Skycord icon in Discord's top bar (left-click: ON/OFF, right-click: Studio).",
+                api.ui.toggle(api.settings.get("showTopbarBtn", true) !== false, v => api.settings.set("showTopbarBtn", v))),
             api.ui.row("Status: " + (cfg.active ? "LIVE (" + (cfg.name || "Active") + ")" : "Paused"), btn)
         ];
     }

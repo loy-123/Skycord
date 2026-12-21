@@ -1324,6 +1324,94 @@ function skycordSocial(payload, targetWc) {
     })();
 }
 
+function skycordRpcUpload(payload, targetWc) {
+    const wc = (targetWc && !targetWc.isDestroyed()) ? targetWc : (eventPollWC || ranksSyncWC);
+    const reqId = payload && payload.reqId ? String(payload.reqId) : "";
+    const emit = detail => {
+        if (wc && !wc.isDestroyed()) {
+            wc.executeJavaScript(`window.dispatchEvent(new CustomEvent("skycord-rpc-upload-res",{detail:${JSON.stringify(detail)}}));`).catch(() => { });
+        }
+    };
+    (async () => {
+        try {
+            const elec = require("electron");
+            const win = (wc && elec.BrowserWindow && elec.BrowserWindow.fromWebContents) ? elec.BrowserWindow.fromWebContents(wc) : null;
+            emit({ reqId, ack: true });
+            const res = await elec.dialog.showOpenDialog(win || undefined, {
+                title: "Choose Image or GIF for Rich Presence",
+                properties: ["openFile"],
+                filters: [
+                    { name: "Images & GIFs", extensions: ["png", "jpg", "jpeg", "gif", "webp"] }
+                ]
+            });
+            if (!res || res.canceled || !res.filePaths || !res.filePaths[0]) {
+                emit({ reqId, ok: false, canceled: true });
+                return;
+            }
+            const filePath = res.filePaths[0];
+            const stat = fs.statSync(filePath);
+            if (stat.size > 20 * 1024 * 1024) {
+                emit({ reqId, ok: false, error: "File too large (max 20 MB)" });
+                return;
+            }
+            const buf = fs.readFileSync(filePath);
+            const fileName = path.basename(filePath);
+            const ext = path.extname(fileName).toLowerCase();
+            const mime = ext === ".gif" ? "image/gif" : ext === ".webp" ? "image/webp" : (ext === ".jpg" || ext === ".jpeg") ? "image/jpeg" : "image/png";
+
+            const tryCatbox = async (endpoint, extraFields) => {
+                const fd = new FormData();
+                for (const [k, v] of Object.entries(extraFields)) fd.append(k, v);
+                fd.append("fileToUpload", new Blob([buf], { type: mime }), fileName);
+                const r = await fetch(endpoint, {
+                    method: "POST",
+                    body: fd,
+                    headers: { "User-Agent": "Skycord/1.0" },
+                    signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined
+                });
+                const txt = (await r.text()).trim();
+                if (r.ok && /^https:\/\/[^\s]+$/i.test(txt)) return txt;
+                throw new Error(txt || ("HTTP " + r.status));
+            };
+
+            let hostedUrl = "";
+            let lastErr = "";
+            try {
+                hostedUrl = await tryCatbox("https://catbox.moe/user/api.php", { reqtype: "fileupload" });
+            } catch (e1) {
+                lastErr = String(e1 && e1.message || e1);
+                try {
+                    hostedUrl = await tryCatbox("https://litterbox.catbox.moe/resources/internals/api.php", { reqtype: "fileupload", time: "72h" });
+                } catch (e2) {
+                    lastErr = String(e2 && e2.message || e2);
+                    try {
+                        const fd = new FormData();
+                        fd.append("file", new Blob([buf], { type: mime }), fileName);
+                        const r = await fetch("https://tmpfiles.org/api/v1/upload", {
+                            method: "POST",
+                            body: fd,
+                            signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined
+                        });
+                        const j = await r.json().catch(() => null);
+                        const rawUrl = j && j.data && j.data.url ? String(j.data.url) : "";
+                        if (rawUrl) hostedUrl = rawUrl.replace(/^http:\/\//i, "https://").replace("tmpfiles.org/", "tmpfiles.org/dl/");
+                    } catch (e3) {
+                        lastErr = String(e3 && e3.message || e3);
+                    }
+                }
+            }
+
+            if (hostedUrl) {
+                emit({ reqId, ok: true, url: hostedUrl, fileName });
+            } else {
+                emit({ reqId, ok: false, error: "Upload failed: " + (lastErr || "network error") });
+            }
+        } catch (e) {
+            emit({ reqId, ok: false, error: (e && e.message) || "Upload error" });
+        }
+    })();
+}
+
 function startEventPoll(wc) {
     eventPollWC = wc;
     lastEventId = 0;
@@ -2405,6 +2493,10 @@ app.on("browser-window-created", (_event, win) => {
         }
         if (cmd.startsWith("cmd:bc:social:")) {
             try { const p = JSON.parse(cmd.slice(14).trim()); if (p) skycordSocial(p, wc); } catch { }
+            return;
+        }
+        if (cmd.startsWith("cmd:bc:rpc-upload:")) {
+            try { const p = JSON.parse(cmd.slice(18).trim()); if (p) skycordRpcUpload(p, wc); } catch { }
             return;
         }
         if (cmd.startsWith("cmd:bc:handle-check:")) {

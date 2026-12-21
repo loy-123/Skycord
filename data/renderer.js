@@ -3736,7 +3736,7 @@
         "show-usernames": "Shows real @usernames next to server nicknames & hides Nitro Gift/Shop/Quest clutter.",
         "quote-card": "Hover any message → click Quote to generate & copy/attach a studio PNG quote card.",
         "soundboard": "Unlimited soundboard (Alt+Shift+S) with built-in SFX, custom MP3/WAV uploads & hotkeys.",
-        "rich-presence": "Broadcast custom Playing/Listening/Watching Discord activities with images & buttons (Alt+Shift+R).",
+        "rich-presence": "Broadcast custom Playing/Listening/Watching activities with GIF & image file upload + 1-click top-bar RPC toggle (Alt+Shift+R).",
         "dm-wrapped": "Generate a Spotify-Wrapped stats poster for any DM or chat & export PNG (Alt+Shift+W).",
         "friend-hud": "Live friend local timezones, birthday countdowns & alerts, IGNs & Last Seen in DM headers (Alt+Shift+F).",
         "autotune": "15ms Antares-style rap autotune & vocal chain (Travis, T-Pain, Carti, Juice, Yeat) + custom presets (Alt+Shift+A).",
