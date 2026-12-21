@@ -94,7 +94,7 @@ window.Skycord.definePlugin({
             return tap.me || poll.me;
         };
 
-        // ================================ dedicated localStorage storage (keeps config.json lean) ================================
+        // ================================ reliable persistent storage (config.json for compact snap/notified + localStorage for names/cache) ================================
         const FN_LS_KEY = "skycord_fn_data_v1";
         let fnStore = null;
         try { fnStore = JSON.parse(localStorage.getItem(FN_LS_KEY) || "null"); } catch { }
@@ -107,21 +107,50 @@ window.Skycord.definePlugin({
             try { localStorage.setItem(FN_LS_KEY, JSON.stringify(fnStore)); } catch { }
         }
         if (hadLegacyCfg) {
-            // Migrate heavy snap/log blobs out of config.json once persisted safely in localStorage
             try {
-                if (localStorage.getItem(FN_LS_KEY)) {
-                    api.settings.set("snap", null);
-                    api.settings.set("log", null);
-                }
+                api.settings.set("snap", null);
+                api.settings.set("log", null);
             } catch { }
         }
+
+        // Compact disk-backed notified map ("kind:uid" -> ts) so an alert NEVER fires twice across reloads/restarts
+        const notified = Object.assign({}, (getS("notified", null) && typeof getS("notified", null) === "object") ? getS("notified", {}) : {});
+        const persistNotified = () => {
+            try {
+                // Keep map compact (latest 1000 keys)
+                const ks = Object.keys(notified);
+                if (ks.length > 1000) {
+                    ks.sort((a, b) => (notified[b] || 0) - (notified[a] || 0));
+                    for (const k of ks.slice(1000)) delete notified[k];
+                }
+                api.settings.set("notified", Object.assign({}, notified));
+            } catch { }
+        };
+
+        // Compact disk-backed baseline snapshot (immune to Chromium localStorage 5MB quota errors)
+        const diskSnap = getS("snapLite", null);
+        let snap = (diskSnap && typeof diskSnap === "object" && diskSnap.me)
+            ? Object.assign({}, diskSnap, { names: (fnStore.snap && fnStore.snap.names) || {} })
+            : (fnStore.snap || null);
+        const persistDiskSnap = s => {
+            if (!s || !s.me) return;
+            try {
+                api.settings.set("snapLite", {
+                    me: String(s.me),
+                    t: Number(s.t || Date.now()),
+                    friends: Array.isArray(s.friends) ? s.friends : [],
+                    incoming: Array.isArray(s.incoming) ? s.incoming : []
+                });
+            } catch { }
+        };
+
         let fnSaveTimer = 0;
         let fnDirty = false;
         const flushFnStore = () => {
             if (fnSaveTimer) { clearTimeout(fnSaveTimer); fnSaveTimer = 0; }
             if (!fnDirty) return;
             fnDirty = false;
-            try { localStorage.setItem(FN_LS_KEY, JSON.stringify({ snap, log: entries })); } catch { }
+            try { localStorage.setItem(FN_LS_KEY, JSON.stringify({ snap, log: entries.slice(0, MAX_LOG) })); } catch { }
         };
         const scheduleFnSave = () => {
             fnDirty = true;
@@ -132,7 +161,6 @@ window.Skycord.definePlugin({
         api.on(window, "pagehide", flushFnStore);
 
         // ================================ names + avatars ================================
-        let snap = fnStore.snap || null;
         const known = Object.assign({}, snap && snap.names);   // id -> { n: display name, u: username, a: avatar hash }
 
         function touch(id, hint) {
@@ -169,7 +197,42 @@ window.Skycord.definePlugin({
                 }
             }
         }
-        for (const r of entries) { r.category = "friends"; if (!r.content) r.content = r.text; }
+        // Deduplicate any repeated entries for the same (kind, uid) within 24h (keeps earliest timestamp)
+        entries.sort((a, b) => Number(a.ts || 0) - Number(b.ts || 0));
+        const deduped = [];
+        const seenEventAt = new Map();
+        const dupIdsToDrop = [];
+        for (const r of entries) {
+            if (!r) continue;
+            r.category = "friends";
+            if (!r.content) r.content = r.text;
+            const k = (r.kind || "") + ":" + (r.uid || r.name || "");
+            const ts = Number(r.ts || 0);
+            const prevTs = seenEventAt.get(k);
+            if (r.kind && r.uid && prevTs !== undefined && Math.abs(ts - prevTs) < 86400000) {
+                dupIdsToDrop.push(r.id);
+                continue;
+            }
+            if (r.kind && r.uid) {
+                seenEventAt.set(k, ts);
+                // Seed persistent notified map from existing logs so past events NEVER fire again
+                if (!notified[r.kind + ":" + r.uid]) notified[r.kind + ":" + r.uid] = ts || Date.now();
+            }
+            deduped.push(r);
+        }
+        deduped.sort((a, b) => Number(b.ts || 0) - Number(a.ts || 0));
+        entries = deduped.slice(0, MAX_LOG);
+        if (dupIdsToDrop.length) {
+            if (window.__skycordDiskLogs && Array.isArray(window.__skycordDiskLogs.friends)) {
+                const dropSet = new Set(dupIdsToDrop);
+                window.__skycordDiskLogs.friends = window.__skycordDiskLogs.friends.filter(r => r && !dropSet.has(r.id));
+            }
+            for (const did of dupIdsToDrop) {
+                try { console.log("[skycord] cmd:log-remove:" + JSON.stringify({ category: "friends", id: did })); } catch { }
+            }
+            scheduleFnSave();
+        }
+        persistNotified();
 
         let seq = 0;
         const saveLog = () => scheduleFnSave();
@@ -180,6 +243,8 @@ window.Skycord.definePlugin({
             title: "Friend activity",
             list: () => entries.map(r => ({
                 id: r.id,
+                kind: r.kind,
+                uid: r.uid,
                 category: "friends",
                 avatar: r.avatar,
                 name: r.name,
@@ -198,7 +263,7 @@ window.Skycord.definePlugin({
                     window.__skycordDiskLogs.friends = window.__skycordDiskLogs.friends.filter(r => r && r.id !== id);
                 }
                 saveLog();
-                try { api.command("log-remove:" + JSON.stringify({ category: "friends", id })); } catch { }
+                try { console.log("[skycord] cmd:log-remove:" + JSON.stringify({ category: "friends", id })); } catch { }
                 changed();
                 return true;
             },
@@ -207,7 +272,7 @@ window.Skycord.definePlugin({
                     entries = [];
                     if (window.__skycordDiskLogs) window.__skycordDiskLogs.friends = [];
                     saveLog();
-                    try { api.command("log-clear:friends"); } catch { }
+                    try { console.log("[skycord] cmd:log-clear:friends"); } catch { }
                     changed();
                     return true;
                 }
@@ -306,20 +371,27 @@ window.Skycord.definePlugin({
         function emit(kind, id, hintUser, note, silent) {
             const def = KINDS[kind];
             if (!def || !getS(def.setting, true)) return;
+            const nKey = kind + ":" + id;
+            // Hard once-only guard: never pop up or log the same removal/request again once shown
+            if (notified[nKey] || handled.has(nKey)) return;
+            const now = Date.now();
+            notified[nKey] = now;
+            handled.add(nKey);
+            emittedAt[nKey] = now;
+            persistNotified();
+
             const w = who(id, hintUser);
             const entry = {
-                id: Date.now().toString(36) + "-" + (seq++), kind, uid: id,
+                id: now.toString(36) + "-" + (seq++), kind, uid: id,
                 category: "friends",
                 name: w.name, where: w.where, avatar: w.avatar,
                 text: def.text, content: def.text, tag: def.tag, color: def.color, hint: def.hint,
-                ts: Date.now(), deleted: Date.now(), note: note || ""
+                ts: now, deleted: now, note: note || ""
             };
             entries.unshift(entry);
             if (entries.length > MAX_LOG) entries.length = MAX_LOG;
             saveLog();
-            try { api.command("log-entry:" + JSON.stringify(entry)); } catch { }
-            handled.add(kind + ":" + id);
-            emittedAt[kind + ":" + id] = Date.now();
+            try { console.log("[skycord] cmd:log-entry:" + JSON.stringify(entry)); } catch { }
             changed();
             if (!silent && getS("popup", true)) showToast(entry);
             api.log(def.tag + ": " + w.name + " (" + id + ")" + (note ? " [" + note + "]" : ""));
@@ -367,7 +439,20 @@ window.Skycord.definePlugin({
                 const id = String(r.id || (r.user && r.user.id) || "");
                 if (!SNOW.test(id)) return;
                 touch(id, r.user);
-                if (typeOf(r) === T.INCOMING && !dup("add:" + id) && !byMe(id)) emit("request", id, r.user);
+                const ty = typeOf(r);
+                // If they became your friend again, re-arm future removal detection for them
+                if (ty === T.FRIEND && notified["lost:" + id]) {
+                    delete notified["lost:" + id];
+                    handled.delete("lost:" + id);
+                    persistNotified();
+                }
+                // If they sent a new incoming request, re-arm future cancel detection
+                if (ty === T.INCOMING && notified["cancel:" + id]) {
+                    delete notified["cancel:" + id];
+                    handled.delete("cancel:" + id);
+                    persistNotified();
+                }
+                if (ty === T.INCOMING && !dup("add:" + id) && !byMe(id)) emit("request", id, r.user);
                 scheduleSnapshot();
             } catch (e) { api.log("add handler error: " + (e && e.message || e)); }
         }
@@ -423,16 +508,35 @@ window.Skycord.definePlugin({
         if (snap && snap.me) {
             lastSnapSig = snapSigOf(snap.me, snap.friends || [], snap.incoming || [], snap.names || {});
         }
-        function saveSnapshot(cur, me) {
+        function saveSnapshot(cur, me, forceDisk) {
             cur = cur || currentState(); me = me || meId();
             if (!cur || !me) return;
             if (!cur.total && hadData(snap)) return;   // looks like the store is not loaded yet: keep the old baseline
+            // Re-arm notified flags ONLY when relationship state genuinely resets (e.g. re-added as friend)
+            let notifChanged = false;
+            const cfSet = new Set(cur.friends);
+            const ciSet = new Set(cur.incoming);
+            for (const id of cfSet) {
+                if (notified["lost:" + id]) { delete notified["lost:" + id]; handled.delete("lost:" + id); notifChanged = true; }
+                if (notified["request:" + id]) { delete notified["request:" + id]; handled.delete("request:" + id); notifChanged = true; }
+            }
+            for (const id of ciSet) {
+                if (notified["cancel:" + id]) { delete notified["cancel:" + id]; handled.delete("cancel:" + id); notifChanged = true; }
+            }
+            for (const k of Object.keys(notified)) {
+                if (k.startsWith("request:") && !ciSet.has(k.slice(8))) {
+                    delete notified[k]; handled.delete(k); notifChanged = true;
+                }
+            }
+            if (notifChanged) persistNotified();
+
             const names = {};
             for (const id of cur.friends.concat(cur.incoming)) { touch(id); if (known[id]) names[id] = known[id]; }
             const sig = snapSigOf(me, cur.friends, cur.incoming, names);
-            if (sig && sig === lastSnapSig) return;    // nothing changed — avoid writing config.json to disk unnecessarily
+            if (!forceDisk && sig && sig === lastSnapSig) return;    // nothing changed — avoid writing to disk unnecessarily
             lastSnapSig = sig;
             snap = { me, t: Date.now(), friends: cur.friends, incoming: cur.incoming, names };
+            persistDiskSnap(snap);
             scheduleFnSave();
         }
         let snapTimer = null;
@@ -456,9 +560,9 @@ window.Skycord.definePlugin({
             if (prev && getS("offline", true)) {
                 const pf = new Set(prev.friends || []), pi = new Set(prev.incoming || []);
                 const cf = new Set(cur.friends), ci = new Set(cur.incoming), cb = new Set(cur.blocked);
-                const lost = (prev.friends || []).filter(id => !cf.has(id) && !cb.has(id) && !handled.has("lost:" + id));
-                const asked = cur.incoming.filter(id => !pi.has(id) && !pf.has(id) && !handled.has("request:" + id));
-                const canc = (prev.incoming || []).filter(id => !ci.has(id) && !cf.has(id) && !cb.has(id) && !handled.has("cancel:" + id));
+                const lost = (prev.friends || []).filter(id => !cf.has(id) && !cb.has(id) && !handled.has("lost:" + id) && !notified["lost:" + id]);
+                const asked = cur.incoming.filter(id => !pi.has(id) && !pf.has(id) && !handled.has("request:" + id) && !notified["request:" + id]);
+                const canc = (prev.incoming || []).filter(id => !ci.has(id) && !cf.has(id) && !cb.has(id) && !handled.has("cancel:" + id) && !notified["cancel:" + id]);
                 if (lost.length > 8 || canc.length > 20) {
                     api.log("start-up check skipped: " + lost.length + " friends / " + canc.length + " requests changed at once (looks like a glitch, not real activity)");
                 } else {
@@ -469,7 +573,8 @@ window.Skycord.definePlugin({
                     for (const id of canc) emit("cancel", id, null, note, popups++ >= 3);
                 }
             }
-            saveSnapshot(cur, me);
+            saveSnapshot(cur, me, true);
+            flushFnStore();
         }
 
         const miscTimers = new Set();

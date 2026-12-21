@@ -4560,9 +4560,22 @@
                 body.append(box);
             }
 
-            const timeTxt = (isFriend || isDownload)
-                ? "Recorded " + fmt(e.ts)
-                : "Sent " + fmt(e.ts) + "  \u00b7  deleted " + fmt(e.deleted || e.ts);
+            let timeTxt;
+            if (isFriend) {
+                const tagUp = String(e.tag || "").toUpperCase();
+                const lbl = (e.kind === "lost" || tagUp.includes("REMOVED") || tagUp.includes("BLOCKED"))
+                    ? "Unfriended / Blocked"
+                    : (e.kind === "request" || tagUp.includes("FRIEND REQUEST"))
+                        ? "Friend request received"
+                        : (e.kind === "cancel" || tagUp.includes("WITHDRAWN"))
+                            ? "Request withdrawn"
+                            : "Recorded";
+                timeTxt = lbl + "  \u00b7  " + fmt(e.ts);
+            } else if (isDownload) {
+                timeTxt = "Downloaded / Saved  \u00b7  " + fmt(e.ts);
+            } else {
+                timeTxt = "Sent " + fmt(e.ts) + "  \u00b7  deleted " + fmt(e.deleted || e.ts);
+            }
             body.append(h("div", { class: "bl-time" }, timeTxt));
 
             const x = h("div", { class: "bl-x", role: "button", title: "Delete this log permanently from PC", "aria-label": "Delete log" }, svgIcon(ICO.trash));
