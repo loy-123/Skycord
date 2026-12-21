@@ -110,66 +110,69 @@ window.Skycord.definePlugin({
             if (assetCache.has(ck)) return assetCache.get(ck);
 
             // Method 1: Discord's built-in fetchAssetIds webpack helper
-            try {
-                const mod = api.webpack.findByProps(["fetchAssetIds"], "fetchAssetIds");
-                if (mod && typeof mod.fetchAssetIds === "function") {
-                    const ids = await mod.fetchAssetIds(appId, [s]);
-                    if (Array.isArray(ids) && ids[0] && typeof ids[0] === "string") {
-                        const val = ids[0].startsWith("mp:") || !ids[0].includes("/") ? ids[0] : ("mp:" + ids[0]);
-                        assetCache.set(ck, val);
-                        failedAssets.delete(s);
-                        return val;
-                    }
-                }
-            } catch { }
-
-            // Method 2: Discord's internal RestAPI -> POST /applications/{appId}/external-assets
-            try {
-                const rest = getRestApi();
-                if (rest && typeof rest.post === "function") {
-                    const resp = await rest.post({
-                        url: `/applications/${appId}/external-assets`,
-                        body: { urls: [s] }
-                    });
-                    const body = resp && (resp.body || resp);
-                    const first = Array.isArray(body) ? body[0] : null;
-                    if (first && first.external_asset_path) {
-                        const val = first.external_asset_path.startsWith("mp:")
-                            ? first.external_asset_path
-                            : ("mp:" + first.external_asset_path);
-                        assetCache.set(ck, val);
-                        failedAssets.delete(s);
-                        return val;
-                    }
-                }
-            } catch (e) {
-                api.log("RestAPI external-assets fallback error: " + (e && e.message || e));
-            }
-
-            // Method 3: Direct authenticated fetch to Discord's /api/v9/applications/{appId}/external-assets
-            try {
-                const tok = getAuthToken();
-                if (tok) {
-                    const r = await fetch(`/api/v9/applications/${appId}/external-assets`, {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json", "Authorization": tok },
-                        body: JSON.stringify({ urls: [s] })
-                    });
-                    if (r.ok) {
-                        const arr = await r.json();
-                        const first = Array.isArray(arr) ? arr[0] : null;
-                        if (first && first.external_asset_path) {
-                            const val = first.external_asset_path.startsWith("mp:")
-                                ? first.external_asset_path
-                                : ("mp:" + first.external_asset_path);
-                            assetCache.set(ck, val);
-                            failedAssets.delete(s);
-                            return val;
+            const tryExternalForApp = async targetAppId => {
+                try {
+                    const mod = api.webpack.findByProps(["fetchAssetIds"], "fetchAssetIds");
+                    if (mod && typeof mod.fetchAssetIds === "function") {
+                        const ids = await mod.fetchAssetIds(targetAppId, [s]);
+                        if (Array.isArray(ids) && ids[0] && typeof ids[0] === "string") {
+                            return ids[0].startsWith("mp:") || !ids[0].includes("/") ? ids[0] : ("mp:" + ids[0]);
                         }
                     }
+                } catch { }
+                try {
+                    const rest = getRestApi();
+                    if (rest && typeof rest.post === "function") {
+                        const resp = await rest.post({
+                            url: `/applications/${targetAppId}/external-assets`,
+                            body: { urls: [s] }
+                        });
+                        const body = resp && (resp.body || resp);
+                        const first = Array.isArray(body) ? body[0] : null;
+                        if (first && first.external_asset_path) {
+                            return first.external_asset_path.startsWith("mp:")
+                                ? first.external_asset_path
+                                : ("mp:" + first.external_asset_path);
+                        }
+                    }
+                } catch (e) {
+                    api.log("RestAPI external-assets error (" + targetAppId + "): " + (e && e.message || e));
                 }
-            } catch (e) {
-                api.log("Fetch external-assets error: " + (e && e.message || e));
+                try {
+                    const tok = getAuthToken();
+                    if (tok) {
+                        const r = await fetch(`/api/v9/applications/${targetAppId}/external-assets`, {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json", "Authorization": tok },
+                            body: JSON.stringify({ urls: [s] })
+                        });
+                        if (r.ok) {
+                            const arr = await r.json();
+                            const first = Array.isArray(arr) ? arr[0] : null;
+                            if (first && first.external_asset_path) {
+                                return first.external_asset_path.startsWith("mp:")
+                                    ? first.external_asset_path
+                                    : ("mp:" + first.external_asset_path);
+                            }
+                        } else {
+                            api.log("Fetch external-assets HTTP " + r.status + " for app " + targetAppId);
+                        }
+                    }
+                } catch (e) {
+                    api.log("Fetch external-assets error: " + (e && e.message || e));
+                }
+                return null;
+            };
+
+            const appCandidates = [...new Set([appId, DEFAULT_APP_ID, "383226320970055681"])];
+            for (const aid of appCandidates) {
+                const resolved = await tryExternalForApp(aid);
+                if (resolved) {
+                    assetCache.set(ck, resolved);
+                    failedAssets.delete(s);
+                    api.log("Resolved RPC image -> " + resolved.slice(0, 64));
+                    return resolved;
+                }
             }
 
             failedAssets.add(s);
@@ -242,9 +245,13 @@ window.Skycord.definePlugin({
                     if (!rec.acked) {
                         pendingUploads.delete(reqId);
                         clearTimeout(rec.timeout);
-                        browserFallbackPickAndUpload().then(resolve);
+                        resolve({
+                            ok: false,
+                            needsRestart: true,
+                            error: "Zrestartuj Discorda raz (wyjdź z ikony w trayu obok zegara i otwórz ponownie), żeby aktywować upload GIF/zdjęć!"
+                        });
                     }
-                }, 400),
+                }, 450),
                 timeout: setTimeout(() => {
                     pendingUploads.delete(reqId);
                     resolve({ ok: false, error: "Upload timed out" });
@@ -257,7 +264,7 @@ window.Skycord.definePlugin({
                 clearTimeout(rec.ackTimer);
                 clearTimeout(rec.timeout);
                 pendingUploads.delete(reqId);
-                browserFallbackPickAndUpload().then(resolve);
+                resolve({ ok: false, error: "Restart Discord once to enable file upload" });
             }
         });
 
@@ -576,8 +583,12 @@ window.Skycord.definePlugin({
                         targetInput.value = res.url;
                         updatePreview();
                         api.toast("Uploaded " + (res.fileName || "media") + " ✓", "#4ade80", 2200);
+                        if (draft.active) {
+                            saveCfg(draft);
+                            pushPresence(true);
+                        }
                     } else if (res && !res.canceled) {
-                        api.toast(res.error || "Upload failed", "#f23f42", 3200);
+                        api.toast(res.error || "Upload failed", res.needsRestart ? "#f0b232" : "#f23f42", res.needsRestart ? 5200 : 3200);
                     }
                 });
                 return b;
