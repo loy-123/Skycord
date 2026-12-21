@@ -35,8 +35,76 @@ window.Skycord.definePlugin({
             silentRejoin: () => api.settings.get("silentRejoin", true) !== false,
             toasts: () => api.settings.get("toasts", true) !== false,
             dismissNotice: () => api.settings.get("dismissNotice", true) !== false,
+            hideClyde: () => api.settings.get("hideClyde", true) !== false,
             maxWaitMin: () => Math.max(0, Number(api.settings.get("maxWaitMin", 0)) || 0)
         };
+
+        // Matches Discord's Clyde 3-minute idle call disconnect message (English + Polish + generic)
+        const CLYDE_IDLE_RE = /bandwidth\s+patrol|by\s+yourself\s+in\s+this\s+call|alone\s+in\s+this\s+call|save\s+bandwidth|doesn['’]t\s+grow\s+on\s+trees|sam(?:a)?\s+w\s+tej\s+rozmowie|wi[eę]cej\s+ni[zż]\s+3\s+minut|oszcz[eę]dz\w*\s+przepustowo/i;
+
+        const isClydeIdleText = txt => typeof txt === "string" && txt.length > 0 && CLYDE_IDLE_RE.test(txt);
+
+        const isClydeIdleMsgObj = msg => {
+            if (!msg || typeof msg !== "object") return false;
+            const content = typeof msg.content === "string" ? msg.content : "";
+            if (!isClydeIdleText(content)) return false;
+            const a = msg.author;
+            if (!a) return true;
+            return String(a.id || "") === "1" || String(a.username || "").toLowerCase() === "clyde" || !!a.bot || ((msg.flags || 0) & 64) !== 0;
+        };
+
+        // 0. Block Clyde's 3-min "bandwidth patrol" message BEFORE it ever reaches chat or Message Logger
+        const msgActions = api.webpack.findByProps(["sendBotMessage"]) || api.webpack.findByProps(["receiveMessage"]);
+        if (msgActions) {
+            if (typeof msgActions.sendBotMessage === "function") {
+                api.patch(msgActions, "sendBotMessage", orig => function (channelId, content, ...rest) {
+                    if (cfg.hideClyde() && isClydeIdleText(content)) {
+                        api.log("Suppressed Clyde 3-min bandwidth patrol bot message.");
+                        return;
+                    }
+                    return orig.apply(this, [channelId, content, ...rest]);
+                });
+            }
+            if (typeof msgActions.receiveMessage === "function") {
+                api.patch(msgActions, "receiveMessage", orig => function (channelId, msg, ...rest) {
+                    if (cfg.hideClyde() && isClydeIdleMsgObj(msg)) {
+                        api.log("Suppressed Clyde 3-min bandwidth patrol receiveMessage.");
+                        return;
+                    }
+                    return orig.apply(this, [channelId, msg, ...rest]);
+                });
+            }
+        }
+
+        const fluxDisp = api.flux.get && api.flux.get();
+        if (fluxDisp && typeof fluxDisp.dispatch === "function") {
+            api.patch(fluxDisp, "dispatch", orig => function (action, ...rest) {
+                if (cfg.hideClyde() && action && action.type === "MESSAGE_CREATE" && isClydeIdleMsgObj(action.message)) {
+                    api.log("Blocked Clyde 3-min bandwidth patrol Flux MESSAGE_CREATE.");
+                    return;
+                }
+                return orig.apply(this, [action, ...rest]);
+            });
+        }
+
+        let stopped = false;
+
+        // DOM failsafe: hide any Clyde bandwidth patrol message or Message Logger ghost already on screen
+        const sweepClydeDom = () => {
+            if (stopped || !cfg.hideClyde()) return;
+            try {
+                const rows = document.querySelectorAll('li[id^="chat-messages-"], li.blx-del');
+                for (const row of rows) {
+                    if (row.style.display === "none") continue;
+                    const txt = row.textContent || "";
+                    if (CLYDE_IDLE_RE.test(txt)) {
+                        row.style.display = "none";
+                    }
+                }
+            } catch { }
+        };
+        api.dom.observe(sweepClydeDom, { throttle: 300 });
+        sweepClydeDom();
 
         const myUserId = () => {
             try {
@@ -82,7 +150,6 @@ window.Skycord.definePlugin({
         let isAutoRejoining = false;
         let rejoinHistory = [];       // Anti-loop burst protection timestamps
         let preventedCount = 0;
-        let stopped = false;
 
         const clearRejoinTimer = () => {
             if (rejoinTimer) {
@@ -446,6 +513,8 @@ window.Skycord.definePlugin({
                 toggle(api.settings.get("toasts", true) !== false, v => api.settings.set("toasts", v))),
             row("Auto-Dismiss Idle Popup", "Automatically close Discord's 'disconnected for being alone 3 minutes' notice if it appears.",
                 toggle(api.settings.get("dismissNotice", true) !== false, v => api.settings.set("dismissNotice", v))),
+            row("Hide Clyde 3-Min Warning", "Completely block Clyde's 'bandwidth patrol / alone for 3 minutes' chat message from ever showing up.",
+                toggle(api.settings.get("hideClyde", true) !== false, v => api.settings.set("hideClyde", v))),
             row("Max Wait Limit", "Optional safety limit so you don't stay in a call forever if you walk away.",
                 select([
                     ["0", "Unlimited"],

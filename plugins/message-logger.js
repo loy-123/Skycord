@@ -254,6 +254,8 @@ window.Skycord.definePlugin({
                 }
             }
         }
+        const _CLYDE_PURGE_RE = /bandwidth\s+patrol|by\s+yourself\s+in\s+this\s+call|alone\s+in\s+this\s+call|save\s+bandwidth|doesn['’]t\s+grow\s+on\s+trees|sam(?:a)?\s+w\s+tej\s+rozmowie|wi[eę]cej\s+ni[zż]\s+3\s+minut|oszcz[eę]dz\w*\s+przepustowo/i;
+        log = log.filter(r => !(r && typeof r.content === "string" && _CLYDE_PURGE_RE.test(r.content) && (String(r.author || "") === "1" || String(r.name || "").toLowerCase() === "clyde" || !!r.bot)));
         for (const r of log) { r.attachments = r.attachments || []; r.links = r.links || []; }
         let saveLogTimer = 0;
         const flushSaveLog = () => {
@@ -279,7 +281,7 @@ window.Skycord.definePlugin({
         const syncToDisk = r => {
             try {
                 const cat = r.guild ? "servers" : "dms";
-                api.command("log-entry:" + JSON.stringify({
+                console.log("[skycord] cmd:log-entry:" + JSON.stringify({
                     category: cat,
                     id: r.id,
                     ch: r.ch,
@@ -389,11 +391,17 @@ window.Skycord.definePlugin({
                 bot: !!a.bot, content, attachments, links, stickers, ts: snowflakeTime(m.id)
             };
         }
+        const CLYDE_IDLE_RE = /bandwidth\s+patrol|by\s+yourself\s+in\s+this\s+call|alone\s+in\s+this\s+call|save\s+bandwidth|doesn['’]t\s+grow\s+on\s+trees|sam(?:a)?\s+w\s+tej\s+rozmowie|wi[eę]cej\s+ni[zż]\s+3\s+minut|oszcz[eę]dz\w*\s+przepustowo/i;
+        const isClydeNoise = (authorId, name, bot, content) =>
+            typeof content === "string" && CLYDE_IDLE_RE.test(content) &&
+            (String(authorId || "") === "1" || String(name || "").toLowerCase() === "clyde" || !!bot);
+
         const onCreate = action => {
             try {
                 if (!action || action.optimistic || !action.message) return;
                 const r = toRecord(action.message, action.guildId, action.channelId);
                 if (!r || !r.ch) return;
+                if (isClydeNoise(r.author, r.name, r.bot, r.content)) return;
                 if (cache.has(r.id) || logged.has(r.id)) return;   // the same event arrives through several sources
                 stats.creates++;
                 cache.set(r.id, r);
@@ -482,6 +490,7 @@ window.Skycord.definePlugin({
             if (r.mine && api.settings.get("ignoreSelf", false)) { why = "own message (ignored by setting)"; return false; }
             if (!r.guild && !api.settings.get("logDMs", true)) { why = "DM logging is off"; return false; }
             if (r.guild && !api.settings.get("logServers", true)) { why = "server logging is off"; return false; }
+            if (isClydeNoise(r.author, r.name, r.bot, r.content)) { why = "clyde idle notice (ignored)"; return false; }
             r.where = whereOf(r);
             r.deleted = Date.now();
             log.push(r);
@@ -972,7 +981,7 @@ window.Skycord.definePlugin({
             if (rec) {
                 const cat = rec.guild ? "servers" : "dms";
                 for (const a of rec.attachments || []) if (a.key) { mediaDel(a.key); const u = objUrls.get(a.key); if (u) { URL.revokeObjectURL(u); objUrls.delete(a.key); } }
-                try { api.command("log-remove:" + JSON.stringify({ category: cat, id })); } catch { }
+                try { console.log("[skycord] cmd:log-remove:" + JSON.stringify({ category: cat, id })); } catch { }
             }
             log = log.filter(q => q.id !== id);
             logged.delete(id);
@@ -1000,7 +1009,7 @@ window.Skycord.definePlugin({
                 syncDiskLogCache("servers");
                 save();
                 saveDismissed();
-                try { api.command("log-clear:servers"); } catch { }
+                try { console.log("[skycord] cmd:log-clear:servers"); } catch { }
                 document.querySelectorAll("li.blx-del").forEach(el => {
                     if (el.getAttribute("data-guild")) el.remove();
                 });
@@ -1014,7 +1023,7 @@ window.Skycord.definePlugin({
                 syncDiskLogCache("dms");
                 save();
                 saveDismissed();
-                try { api.command("log-clear:dms"); } catch { }
+                try { console.log("[skycord] cmd:log-clear:dms"); } catch { }
                 document.querySelectorAll("li.blx-del").forEach(el => {
                     if (!el.getAttribute("data-guild")) el.remove();
                 });
@@ -1029,7 +1038,7 @@ window.Skycord.definePlugin({
             syncDiskLogCache("all");
             save();
             saveDismissed();
-            try { api.command("log-clear:all"); } catch { }
+            try { console.log("[skycord] cmd:log-clear:all"); } catch { }
             document.querySelectorAll("li.blx-del").forEach(el => el.remove());
             changed();
         }
