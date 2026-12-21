@@ -20,7 +20,7 @@ window.Skycord.definePlugin({
         document.body.removeAttribute("data-bc-at-in");
         document.body.removeAttribute("data-bc-at-own");
 
-        const POPULAR_CODES = ["auto", "en", "pl", "fr", "ru", "es", "de", "uk", "it", "pt", "nl", "ja", "ko", "zh-CN"];
+        const POPULAR_CODES = ["auto", "en", "pl", "tl", "fr", "ru", "es", "de", "uk", "it", "pt", "nl", "ja", "ko", "zh-CN"];
         const LANGUAGES = [
             ["auto", "Auto Detect"],
             ["af", "Afrikaans"], ["sq", "Albanian"], ["am", "Amharic"], ["ar", "Arabic"],
@@ -31,7 +31,7 @@ window.Skycord.definePlugin({
             ["zh-TW", "Chinese (Traditional)"], ["co", "Corsican"], ["hr", "Croatian"],
             ["cs", "Czech"], ["da", "Danish"], ["dv", "Dhivehi"], ["doi", "Dogri"],
             ["nl", "Dutch"], ["en", "English"], ["eo", "Esperanto"], ["et", "Estonian"],
-            ["ee", "Ewe"], ["tl", "Filipino"], ["fi", "Finnish"], ["fr", "French"],
+            ["ee", "Ewe"], ["fi", "Finnish"], ["fr", "French"],
             ["fy", "Frisian"], ["gl", "Galician"], ["ka", "Georgian"], ["de", "German"],
             ["el", "Greek"], ["gn", "Guarani"], ["gu", "Gujarati"], ["ht", "Haitian Creole"],
             ["ha", "Hausa"], ["haw", "Hawaiian"], ["iw", "Hebrew"], ["hi", "Hindi"],
@@ -52,7 +52,7 @@ window.Skycord.definePlugin({
             ["gd", "Scots Gaelic"], ["nso", "Sepedi"], ["sr", "Serbian"], ["st", "Sesotho"],
             ["sn", "Shona"], ["sd", "Sindhi"], ["si", "Sinhala"], ["sk", "Slovak"],
             ["sl", "Slovenian"], ["so", "Somali"], ["es", "Spanish"], ["su", "Sundanese"],
-            ["sw", "Swahili"], ["sv", "Swedish"], ["tg", "Tajik"], ["ta", "Tamil"],
+            ["sw", "Swahili"], ["sv", "Swedish"], ["tl", "Tagalog (Filipino)"], ["tg", "Tajik"], ["ta", "Tamil"],
             ["tt", "Tatar"], ["te", "Telugu"], ["th", "Thai"], ["ti", "Tigrinya"],
             ["ts", "Tsonga"], ["tr", "Turkish"], ["tk", "Turkmen"], ["ak", "Twi"],
             ["uk", "Ukrainian"], ["ur", "Urdu"], ["ug", "Uyghur"], ["uz", "Uzbek"],
@@ -101,7 +101,14 @@ window.Skycord.definePlugin({
             { re: /\bj['’]?en\s+peux\s+plus\b/gi, sub: "j'en peux plus", langs: ["fr"] },
             { re: /\bне\s+пон\b/gi, sub: "не понятно", langs: ["ru"] },
             { re: /\bпо\s+факту\b/gi, sub: "на самом деле", langs: ["ru"] },
-            { re: /\bno\s+manches\b/gi, sub: "en serio", langs: ["es"] }
+            { re: /\bno\s+manches\b/gi, sub: "en serio", langs: ["es"] },
+            { re: /\bsana\s+all\b/gi, sub: "sana lahat", langs: ["tl"] },
+            { re: /\bdi\s+ko\b/gi, sub: "hindi ko", langs: ["tl"] },
+            { re: /\bdi\s+na\b/gi, sub: "hindi na", langs: ["tl"] },
+            { re: /\bdi\s+ba\b/gi, sub: "hindi ba", langs: ["tl"] },
+            { re: /\bdi\s+pa\b/gi, sub: "hindi pa", langs: ["tl"] },
+            { re: /\bdi\s+mo\b/gi, sub: "hindi mo", langs: ["tl"] },
+            { re: /\bwag\s+na\b/gi, sub: "huwag na", langs: ["tl"] }
         ];
 
         const SLANG_WORDS = {
@@ -211,6 +218,28 @@ window.Skycord.definePlugin({
             de: {
                 ka: "keine Ahnung", kp: "kein Plan", nh: "nicht",
                 digga: "Bruder", brudi: "Bruder", ehre: "Ehre", moin: "hallo"
+            },
+            tl: {
+                bkt: "bakit", pano: "paano", kelan: "kailan", ngaun: "ngayon",
+                nmn: "naman", lng: "lang", kse: "kasi", kc: "kasi",
+                tlga: "talaga", grbe: "grabe", pde: "pwede", pwd: "pwede",
+                cge: "sige", sge: "sige", gege: "sige", wla: "wala",
+                nde: "hindi", hnd: "hindi", hinde: "hindi", wag: "huwag",
+                diko: "hindi ko", dko: "hindi ko", dimo: "hindi mo",
+                aq: "ako", sya: "siya", kmi: "kami", sla: "sila",
+                dto: "dito", dun: "doon", jan: "diyan", dyan: "diyan",
+                gsto: "gusto", ayw: "ayaw", alm: "alam", tpos: "tapos",
+                sympre: "siyempre", syempre: "siyempre", ingt: "ingat",
+                mhl: "mahal", tlog: "tulog", knti: "kaunti", konti: "kaunti",
+                kamusta: "kumusta", musta: "kumusta",
+                omsim: "mismo", dehins: "hindi", deins: "hindi",
+                lodi: "idolo", petmalu: "malupit", werpa: "lakas",
+                sanaol: "sana lahat", charot: "biro lang", char: "biro lang",
+                awit: "ang sakit", umay: "nakakasawa", jowa: "kasintahan",
+                beshie: "kaibigan", besh: "kaibigan", pre: "pare",
+                tol: "kapatid", utol: "kapatid", hayst: "hay naku",
+                hays: "hay naku", astig: "ang galing", lupet: "ang galing",
+                angas: "ang galing", lutang: "wala sa sarili", gagi: "loko"
             }
         };
 
@@ -292,6 +321,7 @@ window.Skycord.definePlugin({
             const c = String(code || "").toLowerCase();
             if (c === "he") return "iw";
             if (c === "nb" || c === "nn") return "no";
+            if (c === "fil" || c.startsWith("fil-") || c === "tagalog") return "tl";
             if (c.startsWith("zh")) return c;
             return c.split("-")[0];
         };
@@ -304,6 +334,7 @@ window.Skycord.definePlugin({
             const low = raw.toLowerCase();
             if (low === "he") return "iw";
             if (low === "nb" || low === "nn") return "no";
+            if (low === "fil" || low.startsWith("fil-") || low === "tagalog") return "tl";
             if (low === "zh" || low === "zh-hans" || low === "zh-cn") return "zh-CN";
             if (low === "zh-hant" || low === "zh-tw" || low === "zh-hk") return "zh-TW";
             if (LANG_MAP.has(low) && low !== "auto") return low;
@@ -496,8 +527,11 @@ window.Skycord.definePlugin({
             return "";
         }
 
+        let cachedSlangRaw = null, cachedSlangMap = Object.create(null);
         function parseCustomSlang() {
             const raw = String(SETTINGS.get("customSlang", "") || "");
+            if (raw === cachedSlangRaw) return cachedSlangMap;
+            cachedSlangRaw = raw;
             const map = Object.create(null);
             for (const line of raw.split(/\r?\n/)) {
                 const idx = line.indexOf("=");
@@ -506,13 +540,15 @@ window.Skycord.definePlugin({
                 const v = line.slice(idx + 1).trim();
                 if (k && v) map[k] = v;
             }
+            cachedSlangMap = map;
             return map;
         }
 
         function inferSlangHint(text, sourceLang) {
-            if (sourceLang && sourceLang !== "auto") return sourceLang.split("-")[0].toLowerCase();
+            if (sourceLang && sourceLang !== "auto") return baseLang(sourceLang);
             if (/[а-яё]/i.test(text)) return "ru";
             if (/[ąćęłńóśźż]/i.test(text) || /\b(zw|jj|nwm|wgl|mordo|ziom|siema|beka|dzk|nmzc|naura)\b/i.test(text)) return "pl";
+            if (/\b(kumusta|kamusta|musta|salamat|talaga|tlga|bakit|bkt|paano|pano|hindi|nde|hnd|ngayon|ngaun|naman|nmn|kasi|kse|sige|cge|sge|ingat|pwede|pde|gusto|gsto|charot|sanaol|awit|omsim|dehins|grabe|tara|walang|meron)\b/i.test(text)) return "tl";
             if (/\b(mdr|ptdr|jsp|jpp|tkt|wsh|wesh|chelou|flemme|bcp)\b/i.test(text)) return "fr";
             if (/\b(tqm|ntp|xq|nms|wey|chido)\b/i.test(text)) return "es";
             if (/\b(digga|brudi|moin|ehre)\b/i.test(text)) return "de";
@@ -632,7 +668,7 @@ window.Skycord.definePlugin({
             });
 
             if (!/[.!?…]$/.test(s) && !/__X\d+__$/.test(s)) {
-                if (/^(?:who|what|where|when|why|how|can|could|would|should|will|did|do|does|are|is|am|have|has|czy|co|kiedy|gdzie|dlaczego|czemu|jak|kto|kim|czym|pouvez|est-ce|pourquoi|comment|quand|qui|que|combien|кто|что|где|когда|почему|зачем|как|ли)\b/i.test(s)) {
+                if (/^(?:who|what|where|when|why|how|can|could|would|should|will|did|do|does|are|is|am|have|has|czy|co|kiedy|gdzie|dlaczego|czemu|jak|kto|kim|czym|pouvez|est-ce|pourquoi|comment|quand|qui|que|combien|кто|что|где|когда|почему|зачем|как|ли|ano|sino|saan|kailan|bakit|paano|ilan|magkano|alin|kumusta|kamusta)\b/i.test(s)) {
                     s += "?";
                 }
             }
@@ -657,7 +693,8 @@ window.Skycord.definePlugin({
                 }, timeoutMs);
                 pending.set(reqId, { resolve, timer });
                 try {
-                    api.command("bc:translate:" + JSON.stringify(Object.assign({ reqId }, payload)));
+                    if (typeof api.command === "function") api.command("bc:translate:" + JSON.stringify(Object.assign({ reqId }, payload)));
+                    else console.log("[skycord] cmd:bc:translate:" + JSON.stringify(Object.assign({ reqId }, payload)));
                 } catch {
                     clearTimeout(timer);
                     pending.delete(reqId);
@@ -684,12 +721,13 @@ window.Skycord.definePlugin({
         }
 
         const RE_FOREIGN_DIACRITICS = /[ąćęłńóśźżàâçéèêëîïôùûüÿñáíóúäöüßа-яё\u3040-\u30ff\uac00-\ud7af\u4e00-\u9fff]/i;
-        const RE_NON_EN_WORDS = /\b(?:nie|tak|jest|siema|elo|spoko|kurwa|czemu|gdzie|kiedy|teraz|bardzo|bonjour|salut|merci|oui|pourquoi|avec|dans|hola|gracias|porque|bueno|hallo|danke|nicht|aber|bitte)\b/i;
+        const RE_NON_EN_WORDS = /\b(?:nie|tak|jest|siema|elo|spoko|kurwa|czemu|gdzie|kiedy|teraz|bardzo|bonjour|salut|merci|oui|pourquoi|avec|dans|hola|gracias|porque|bueno|hallo|danke|nicht|aber|bitte|kumusta|kamusta|salamat|talaga|bakit|paano|hindi|ngayon|walang|meron|naman|kasi|sige|ingat|tara|charot|sanaol|awit|omsim|dehins|pwede|sobrang|syempre|mahal)\b/i;
         const RE_EN_WORDS = /\b(?:the|and|for|that|this|with|you|are|have|not|but|from|they|what|your|can|will|was|it's|don't|i'm|cant|dont|yeah|nah|hello|thanks|please|really|going|know|think|want|make|when|where|why|how|who|been|were|would|could|should|about|there|their|here|some|more|very|much|too|get|got|did|does|doing|still|never|always|only|even|need|feel|said|tell|told)\b/gi;
         const RE_PL_WORDS = /\b(?:nie|tak|jest|się|sie|ale|jak|coś|cos|teraz|bardzo|tylko|jeszcze|już|juz|może|moze|wiem|masz|mam|cześć|czesc|siema|elo|spoko|dzieki|dzięki)\b/i;
         const RE_FR_WORDS = /\b(?:je|tu|il|elle|nous|vous|ils|est|sont|pas|que|qui|dans|pour|avec|mais|tout|plus|oui|non|merci|salut|bonjour|mdr|ptdr|tkt)\b/i;
         const RE_ES_WORDS = /\b(?:que|para|con|por|como|pero|todo|esto|esta|hola|gracias|bueno|bien|muy|porque|donde|cuando)\b/i;
         const RE_DE_WORDS = /\b(?:und|der|die|das|ich|nicht|ist|mit|auf|für|aber|auch|noch|wie|was|hallo|danke|nein|bitte)\b/i;
+        const RE_TL_WORDS = /\b(?:kumusta|kamusta|musta|salamat|talaga|bakit|paano|saan|kailan|hindi|ngayon|bukas|kahapon|walang|wala|meron|mayroon|ayaw|naman|kasi|tapos|sige|ingat|tara|charot|sanaol|awit|omsim|dehins|pwede|sobrang|syempre|mahal|ako|ikaw|siya|tayo|kami|kayo|sila|dito|diyan|doon|natin|namin|niya|nila)\b/i;
 
         function looksAlreadyTargetLang(text, tl) {
             const target = baseLang(tl);
@@ -707,6 +745,7 @@ window.Skycord.definePlugin({
             if (target === "fr") return (/[àâçéèêëîïôùûüœ]/i.test(text) || RE_FR_WORDS.test(text)) && !/[ąćęłńóśźżа-яё]/i.test(text);
             if (target === "es") return (/[ñ¿¡]/i.test(text) || RE_ES_WORDS.test(text)) && !/[ąćęłńóśźżа-яё]/i.test(text);
             if (target === "de") return (/[äöüß]/i.test(text) || RE_DE_WORDS.test(text)) && !/[ąćęłńóśźżа-яё]/i.test(text);
+            if (target === "tl") return RE_TL_WORDS.test(text) && !/[ąćęłńóśźżа-яё\u3040-\u30ff\uac00-\ud7af]/i.test(text);
             return false;
         }
 
@@ -824,10 +863,12 @@ window.Skycord.definePlugin({
             const on = !!SETTINGS.get("enabled", false);
             const inActive = on && (SETTINGS.get("translateIncoming", true) !== false);
             const ownActive = on && !!SETTINGS.get("translateOwn", false);
-            if (inActive) document.body.setAttribute("data-bc-at-in", "1");
-            else document.body.removeAttribute("data-bc-at-in");
-            if (ownActive) document.body.setAttribute("data-bc-at-own", "1");
-            else document.body.removeAttribute("data-bc-at-own");
+            const hasIn = document.body.getAttribute("data-bc-at-in") === "1";
+            if (inActive && !hasIn) document.body.setAttribute("data-bc-at-in", "1");
+            else if (!inActive && hasIn) document.body.removeAttribute("data-bc-at-in");
+            const hasOwn = document.body.getAttribute("data-bc-at-own") === "1";
+            if (ownActive && !hasOwn) document.body.setAttribute("data-bc-at-own", "1");
+            else if (!ownActive && hasOwn) document.body.removeAttribute("data-bc-at-own");
         }
 
         function saveTranslation(key, val) {
@@ -1761,7 +1802,7 @@ window.Skycord.definePlugin({
                 }),
                 makeSwitchRow("See My Messages Translated", "Shows your own messages in your chosen language", "translateOwn", false, next => toggleSeeMine(next)),
                 makeSwitchRow("Proper Grammar", "Clean grammar, caps & punctuation", "properGrammar", true),
-                makeSwitchRow("Slang Support", "Understands EN / PL / FR / RU / gaming slang", "expandSlang", true),
+                makeSwitchRow("Slang Support", "Understands EN / PL / TL / FR / RU / gaming slang", "expandSlang", true),
                 makeSwitchRow("Keep Typos & Unknowns", "Leaves misspelled/unknown words as typed", "skipUnrecognized", true),
                 makeSwitchRow("Show Icon in Chat Bar", "Toggle icon visibility (Ctrl+Shift+T anytime)", "showChatButton", true, () => ensureChatButton())
             );
@@ -1914,6 +1955,7 @@ window.Skycord.definePlugin({
         }
 
         const runDomPass = () => {
+            if (document.hidden) return;
             if (!fluxWired) ensureFluxWired();
             const wantBtn = SETTINGS.get("showChatButton", true) !== false;
             if (wantBtn && (!chatBtn || !chatBtn.isConnected)) ensureChatButton();
@@ -1927,11 +1969,8 @@ window.Skycord.definePlugin({
             }
 
             if (wantAnyInline()) {
-                const curList = document.querySelector('[data-list-id="chat-messages"]');
-                if (!observedList || !observedList.isConnected || (curList && curList !== observedList)) {
+                if (!observedList || !observedList.isConnected || !listObserver) {
                     attachListObserver(true);
-                } else {
-                    scanLast20();
                 }
             } else if (listObserver) {
                 listObserver.disconnect();
@@ -1940,7 +1979,7 @@ window.Skycord.definePlugin({
                 if (observedScroller) { observedScroller.removeEventListener("scroll", onScrollerScroll); observedScroller = null; }
             }
         };
-        api.dom.observe(runDomPass, { throttle: 900 });
+        api.dom.observe(runDomPass, { throttle: 1200 });
         try { runDomPass(); } catch { }
 
         api.on(document, "pointerdown", e => {
