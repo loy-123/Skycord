@@ -225,14 +225,19 @@ window.Skycord.definePlugin({
 
         api.on(window, "skycord-cloud-sync", e => {
             if (!running) return;
-            const incoming = (e && e.detail && e.detail.folders) || window.__skycordDiskFolders;
+            const d = e && e.detail;
+            if (d && d.foldersChanged === false) return;
+            const incoming = (d && d.folders) || window.__skycordDiskFolders;
             if (!incoming) return;
+            if (saveStateTimer) { clearTimeout(saveStateTimer); saveStateTimer = 0; }
+            saveStateDirty = false;
             if (mergeIntoFolderStore(folderStore, incoming, true)) {
                 const payload = { version: 2, byAccount: folderStore.byAccount };
                 if (folderStore.legacy && folderStore.legacy.length > 0) payload.legacy = folderStore.legacy;
                 window.__skycordDiskFolders = payload;
                 try { localStorage.setItem("skycord_dm_folders_v2", JSON.stringify(payload)); } catch { }
                 saveToIDB(payload);
+                resetAccountDomAndCaches();
                 syncAccountFolders(getDMListUl(), true);
                 scheduleReconcile(0);
             }

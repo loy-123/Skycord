@@ -2505,6 +2505,53 @@
     window.addEventListener("skycord-profile-updated", updateSidebarUser);
     window.addEventListener("skycord-state", updateSidebarUser);
 
+    // Live apply remote Cloud Sync config changes (from Mobile <-> PC) without triggering an echo push!
+    window.addEventListener("skycord-cloud-sync", ev => {
+        try {
+            const d = ev && ev.detail;
+            if (!d || !d.configChanged || !d.config || typeof d.config !== "object") return;
+            const rc = d.config;
+            let anyPluginChange = false;
+            if (rc.enabled && typeof rc.enabled === "object") {
+                for (const [pid, val] of Object.entries(rc.enabled)) {
+                    if (pid === "spotify" && !INFO.mobile) continue;
+                    const want = !!val;
+                    const rec = plugins.get(pid);
+                    const was = rec ? isEnabled(rec) : !!config.enabled[pid];
+                    if (rec && isRequired(rec) && !want) continue;
+                    config.enabled[pid] = want;
+                    if (rec && was !== want) {
+                        anyPluginChange = true;
+                        if (want) tryStart(rec, true); else stopPlugin(rec);
+                    }
+                }
+            }
+            if (rc.settings && typeof rc.settings === "object") {
+                config.settings = config.settings || {};
+                for (const [pid, sval] of Object.entries(rc.settings)) {
+                    if (pid === "passcode-lock" || (pid === "spotify" && !INFO.mobile)) continue;
+                    if (pid === "encrypt-chat" && sval && typeof sval === "object") {
+                        const prevPwd = config.settings["encrypt-chat"] && config.settings["encrypt-chat"].password;
+                        config.settings[pid] = Object.assign({}, sval, prevPwd ? { password: prevPwd } : {});
+                    } else if (pid === "dm-folders" && sval && typeof sval === "object") {
+                        const prevDmf = (config.settings["dm-folders"] && typeof config.settings["dm-folders"] === "object") ? config.settings["dm-folders"] : {};
+                        config.settings[pid] = Object.assign({}, prevDmf, sval);
+                    } else {
+                        config.settings[pid] = sval;
+                    }
+                }
+            }
+            if (Array.isArray(rc.favorites)) config.favorites = rc.favorites.slice();
+            if (Array.isArray(rc.themes)) config.themes = rc.themes.slice();
+            try {
+                const lsJson = configForLocalStorage();
+                if (lsJson) localStorage.setItem(KEY, lsJson);
+            } catch { }
+            if (anyPluginChange) invalidatePanelCache(true);
+            refreshPanel();
+        } catch { }
+    });
+
     const PHONE_ICON_PATH = "M17 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-5 18a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm5-5H7V5h10v10z";
 
     function openLinkMobileModal() {
@@ -2529,7 +2576,7 @@
             style: "margin:14px 0 10px;padding:16px;border-radius:12px;background:#070a10;border:1px solid rgba(157,191,234,.32);font:800 32px/1 var(--ig-mono,Consolas,monospace);letter-spacing:.22em;color:#9dbfea;user-select:text"
         }, "······");
         const msgEl = h("div", { style: "font-size:12.5px;color:#8a97ad;margin-bottom:16px;line-height:1.5" },
-            "Wysyłanie folderów DM, włączonych pluginów i logów do chmury oraz generowanie 6-cyfrowego kodu...");
+            "Syncing your DM folders, enabled plugins & logs to the cloud and generating a 6-digit code...");
         const copyBtn = h("button", {
             type: "button",
             style: "display:none;padding:9px 18px;border-radius:10px;border:0;background:#9dbfea;color:#080a0f;font-weight:800;font-size:13px;cursor:pointer"
@@ -2560,14 +2607,14 @@
                 codeEl.textContent = rawCode.replace(/^(\d{3})(\d{3})$/, "$1 $2");
                 codeEl.style.color = "#86efac";
                 copyBtn.style.display = "";
-                msgEl.innerHTML = "Otwórz na telefonie <b>Skycord Mobile &rarr; Tools &rarr; Link PC</b> i wpisz ten kod (ważny 10 min). Twoje foldery DM, pluginy i logi przeniosą się od razu!";
+                msgEl.innerHTML = "Open <b>Skycord Mobile &rarr; Tools &rarr; Link PC</b> and enter this code (valid for 10 min). Changes on either PC or Mobile will stay synced automatically!";
             } else {
                 codeEl.textContent = "ERROR";
                 codeEl.style.color = "#f25f66";
                 const errStr = String((d && d.error) || "");
                 msgEl.textContent = /401|404|unauthorized/i.test(errStr)
-                    ? "Wklej zaktualizowany plik server/ranks-worker.js w Cloudflare Workers Dashboard (Edit code → Deploy) i spróbuj ponownie."
-                    : (errStr || "Nie udało się wygenerować kodu. Zrestartuj Discorda całkowicie (wyjdź z ikony w trayu obok zegara).");
+                    ? "Deploy the updated server/ranks-worker.js in Cloudflare Workers Dashboard (Edit code → Deploy) and try again."
+                    : (errStr || "Could not generate code. Fully restart Discord from the system tray (Quit Discord) and try again.");
             }
         };
         window.addEventListener("skycord-pair-res", onRes);
@@ -2576,7 +2623,7 @@
             window.removeEventListener("skycord-pair-res", onRes);
             codeEl.textContent = "RESTART";
             codeEl.style.color = "#f0b232";
-            msgEl.textContent = "Zrestartuj Discorda całkowicie (prawy przycisk na ikonę Discorda w trayu obok zegara → Quit Discord, i uruchom ponownie), żeby aktywować Cloud Sync.";
+            msgEl.textContent = "Fully restart Discord (right-click Discord in the taskbar tray → Quit Discord, then reopen) to activate Cloud Sync.";
         }, 6000);
         box.append(
             h("div", { style: "font-size:17px;font-weight:800;color:#fff" }, "Link Skycord Mobile"),
@@ -5425,7 +5472,7 @@
         },
             h("div", { style: "min-width:0" },
                 h("div", { style: "font-size:14px;font-weight:800;color:#fff;margin-bottom:2px" }, "Skycord Mobile Cloud Sync"),
-                h("div", { style: "font-size:12px;color:#95a3ba" }, "Przenieś swoje foldery DM, włączone pluginy i logi na telefon za pomocą 6-cyfrowego kodu.")),
+                h("div", { style: "font-size:12px;color:#95a3ba" }, "Keep your DM folders, enabled plugins, settings & logs synced two-way between PC and Mobile.")),
             h("button", {
                 type: "button",
                 class: "fc-btn",

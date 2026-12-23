@@ -956,23 +956,49 @@ window.Skycord.definePlugin({
             if (log.length) schedule(250);
         }, { throttle: 750 });
         api.on(window, "popstate", () => schedule(200));
-        api.on(window, "skycord-cloud-sync", () => {
+        api.on(window, "skycord-cloud-sync", ev => {
             try {
+                const det = (ev && ev.detail) || {};
+                if (det.logsChanged === false) return;
                 const dl = window.__skycordDiskLogs;
                 if (!dl) return;
+                let dirty = false;
+                const delSet = new Set(Array.isArray(det.deletedLogIds) ? det.deletedLogIds.map(String) : []);
+                const clr = (det.clearedLogAt && typeof det.clearedLogAt === "object") ? det.clearedLogAt : {};
+                const minSrv = Number(clr.servers || 0);
+                const minDm = Number(clr.dms || 0);
+                if (delSet.size > 0 || minSrv > 0 || minDm > 0) {
+                    const before = log.length;
+                    log = log.filter(r => {
+                        if (!r || !r.id) return false;
+                        const id = String(r.id);
+                        const minTs = r.guild ? minSrv : minDm;
+                        const ts = Number(r.deleted || r.ts || 0);
+                        const drop = delSet.has(id) || (minTs > 0 && ts > 0 && ts < minTs);
+                        if (drop) {
+                            logged.delete(id);
+                            dismissedInChat.delete(id);
+                            document.querySelectorAll('li.blx-del[data-id="' + id + '"]').forEach(el => el.remove());
+                            return false;
+                        }
+                        return true;
+                    });
+                    if (log.length !== before) dirty = true;
+                }
                 const incoming = [
                     ...(Array.isArray(dl.servers) ? dl.servers : []),
                     ...(Array.isArray(dl.dms) ? dl.dms : [])
                 ];
-                let added = 0;
                 for (const d of incoming) {
-                    if (!d || !d.id || logged.has(String(d.id))) continue;
-                    const rec = Object.assign({ attachments: [], links: [] }, d, { id: String(d.id) });
+                    if (!d || !d.id) continue;
+                    const sid = String(d.id);
+                    if (delSet.has(sid) || logged.has(sid)) continue;
+                    const rec = Object.assign({ attachments: [], links: [] }, d, { id: sid });
                     log.push(rec);
-                    logged.add(rec.id);
-                    added++;
+                    logged.add(sid);
+                    dirty = true;
                 }
-                if (added) {
+                if (dirty) {
                     if (log.length > MAX) log = log.slice(-MAX);
                     save();
                     changed();

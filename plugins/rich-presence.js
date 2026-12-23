@@ -19,7 +19,7 @@ window.Skycord.definePlugin({
             2: "Listening to",
             3: "Watching",
             5: "Competing in",
-            4: "Custom (Własny opis)"
+            4: "Custom Status"
         };
         const PRESETS = [
             { label: "Skycord", type: 0, name: "Skycord", details: "Customizing Discord", state: "Cloud Client", timer: true, clockMode: false },
@@ -314,7 +314,7 @@ window.Skycord.definePlugin({
                         resolve({
                             ok: false,
                             needsRestart: true,
-                            error: "Zrestartuj Discorda raz (wyjdź z ikony w trayu obok zegara i otwórz ponownie), żeby aktywować upload GIF/zdjęć!"
+                            error: "Restart Discord once (Quit from the taskbar tray and reopen) to enable image/GIF uploads!"
                         });
                     }
                 }, 450),
@@ -379,7 +379,7 @@ window.Skycord.definePlugin({
                 const ok = await setDiscordCustomStatus(customLine, em);
                 ownsCustomStatus = true;
                 if (!ok && showErrorToast) {
-                    api.toast("Nie udało się zsynchronizować Custom Statusu z Discordem", "#f23f42", 2600);
+                    api.toast("Could not sync Custom Status with Discord", "#f23f42", 2600);
                 }
                 syncTopbarBtn();
                 return;
@@ -696,7 +696,7 @@ window.Skycord.definePlugin({
                 kickerEl.textContent = (isCustom ? "CUSTOM" : (TYPE_LABELS[draft.type] || "Playing")) + (draft.active ? " · LIVE" : " · PAUSED");
                 kickerEl.style.color = isStream ? "#c084fc" : "#a1a1aa";
                 const em = isCustom && draft.customEmoji ? (draft.customEmoji.trim() + " ") : "";
-                nameEl.textContent = em + (expandTokens(draft.name) || (isCustom ? "Wpisz co robisz…" : "Activity Title"));
+                nameEl.textContent = em + (expandTokens(draft.name) || (isCustom ? "Enter your status…" : "Activity Title"));
                 detEl.textContent = isCustom ? "" : (expandTokens(draft.details) || "");
                 detEl.style.display = detEl.textContent ? "" : "none";
                 stEl.textContent = isCustom ? "" : (expandTokens(draft.state) || "");
@@ -753,7 +753,7 @@ window.Skycord.definePlugin({
                 }));
             typeSel.addEventListener("change", () => { draft.type = Number(typeSel.value) || 0; updatePreview(); });
 
-            const nameIn = mkIn("name", "e.g. Skycord / co robisz…");
+            const nameIn = mkIn("name", "e.g. Skycord / what you're doing…");
             const customEmojiIn = mkIn("customEmoji", "Emoji (optional, e.g. 🔥)");
             const streamUrlIn = mkIn("streamUrl", "https://twitch.tv/...");
             const detIn = mkIn("details", "Line 1 (supports {time} & {date})");
@@ -774,9 +774,9 @@ window.Skycord.definePlugin({
 
             const field = (lbl, el, full) => api.ui.h("div", { class: "sc-rpc-field" + (full ? " full" : "") }, api.ui.h("label", null, lbl), el);
             const customEmojiField = field("Custom Emoji (optional)", customEmojiIn, true);
-            const streamUrlField = field("Stream URL (Twitch / YouTube — uwaga: tryb Streaming w Discordzie ukrywa tytuł, timer i przyciski)", streamUrlIn, true);
+            const streamUrlField = field("Stream URL (Twitch / YouTube — note: Discord's Streaming mode hides title, timer & buttons)", streamUrlIn, true);
             const customNote = api.ui.h("div", { style: "grid-column:1/-1;font-size:11px;color:#86efac;padding:6px 10px;border-radius:8px;background:rgba(34,197,94,.08);border:1px solid rgba(74,222,128,.22)" },
-                "Tryb Custom zapisuje prawdziwy Custom Status Discorda (widoczny dla WSZYSTKICH — bez napisu Playing/Watching). Jeśli chcesz duży obrazek lub GIF na profilu, wybierz Playing / Streaming / Watching / Listening / Competing.");
+                "Custom mode sets a real Discord Custom Status (visible to EVERYONE without Playing/Watching). For a large image or GIF on your profile, pick Playing / Streaming / Watching / Listening / Competing.");
             const richFields = [
                 field("Details (Line 1)", detIn),
                 field("State (Line 2)", stIn),
@@ -856,7 +856,7 @@ window.Skycord.definePlugin({
                     presetRow,
                     api.ui.h("div", { class: "sc-rpc-grid" },
                         field("Activity Type", typeSel),
-                        field("Title / Co robisz", nameIn),
+                        field("Title / Status", nameIn),
                         customEmojiField,
                         customNote,
                         streamUrlField,

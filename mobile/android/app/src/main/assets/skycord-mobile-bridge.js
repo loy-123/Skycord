@@ -14,7 +14,7 @@
 
     const RANKS_API = "https://beecord-ranks.stxrdy123.workers.dev";
     const RAW_BASE = "https://raw.githubusercontent.com/loy-123/Skycord/main";
-    const MOBILE_VERSION = "2.2.0";
+    const MOBILE_VERSION = "2.3.0";
     const PLATFORM = /iPhone|iPad|iPod/i.test(navigator.userAgent || "") || !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.skycord)
         ? "ios"
         : "android";
@@ -61,6 +61,7 @@
     const LOG_KEY = "skycord_mobile_disk_logs_v1";
     const TOK_KEY = "skycord_mobile_auth_tokens_v1";
     const PAIRED_KEY = "skycord_mobile_paired_uids_v1";
+    const SYNC_META_KEY = "skycord_mobile_sync_meta_v1";
     const CACHE_PREFIX = "skycord_mobile_code_v1:";
     const META_KEY = "skycord_mobile_sync_ts";
 
@@ -232,12 +233,28 @@
 
     const emitEvent = (name, detail) => { try { window.dispatchEvent(new CustomEvent(name, { detail })); } catch { } };
 
-    // ---------- Bidirectional Cloud Sync (PC <-> Mobile) ----------
+    // ---------- Bidirectional Cloud Sync (PC <-> Mobile: Folders, Config & Logs, Full Two-Way + Deletions) ----------
     let cloudPushTimer = 0;
-    let cloudPushExtra = {};
     let cloudPullIv = 0;
+    let cloudPullBusy = false;
+    let cloudDirty = { config: false, folders: false, logs: false, removeLogIds: [], clearLogCat: "" };
 
-    function mergeLogsById(localArr, remoteArr, cap = 300) {
+    const loadMobSyncMeta = () => {
+        const m = safeJson(safeGet(SYNC_META_KEY), null);
+        if (m && typeof m === "object" && m.deviceId) return m;
+        const fresh = {
+            deviceId: "mob_" + PLATFORM + "_" + genHexToken().slice(0, 14),
+            configAt: 0,
+            foldersAt: 0,
+            logsAt: 0
+        };
+        safeSet(SYNC_META_KEY, JSON.stringify(fresh));
+        return fresh;
+    };
+    const mobSyncMeta = loadMobSyncMeta();
+    const saveMobSyncMeta = () => safeSet(SYNC_META_KEY, JSON.stringify(mobSyncMeta));
+
+    function mergeLogsById(localArr, remoteArr, cap = 300, delSet = null, minTs = 0) {
         const out = [];
         const seen = new Set();
         const add = list => {
@@ -245,7 +262,9 @@
             for (const x of list) {
                 if (!x || !x.id) continue;
                 const id = String(x.id);
-                if (seen.has(id)) continue;
+                if (seen.has(id) || (delSet && delSet.has(id))) continue;
+                const ts = Number(x.deleted || x.ts || x.at || 0);
+                if (minTs > 0 && ts > 0 && ts < minTs) continue;
                 seen.add(id);
                 out.push(x);
             }
@@ -258,10 +277,20 @@
 
     function applyCloudSync(syncData, opts = {}) {
         if (!syncData || typeof syncData !== "object") return false;
-        let changedAny = false;
+        const force = !!opts.force;
+        const remoteConfigAt = Number(syncData.configAt || syncData.updatedAt || 0);
+        const remoteFoldersAt = Number(syncData.foldersAt || syncData.updatedAt || 0);
+        const remoteLogsAt = Number(syncData.logsAt || syncData.updatedAt || 0);
+        const deletedLogIds = Array.isArray(syncData.deletedLogIds) ? syncData.deletedLogIds.map(String) : [];
+        const clearedLogAt = (syncData.clearedLogAt && typeof syncData.clearedLogAt === "object") ? syncData.clearedLogAt : {};
+
+        let configChanged = false;
+        let foldersChanged = false;
+        let logsChanged = false;
 
         // 1. Sync Config (enabled plugins + plugin settings, skipping Windows-only Spotify)
-        if (syncData.config && typeof syncData.config === "object") {
+        if (syncData.config && typeof syncData.config === "object" &&
+            (force || (remoteConfigAt > (mobSyncMeta.configAt || 0) && syncData.configBy !== mobSyncMeta.deviceId))) {
             const localCfg = safeJson(safeGet("skycord_config_v1"), null)
                 || safeJson(safeGet(CFG_KEY), null)
                 || { enabled: {}, settings: {}, themes: [], themeUrls: {}, favorites: [], flags: { onboarded: true } };
@@ -270,8 +299,11 @@
             const mergedSettings = Object.assign({}, localCfg.settings || {});
             if (syncData.config.settings && typeof syncData.config.settings === "object") {
                 for (const [pid, pval] of Object.entries(syncData.config.settings)) {
-                    if (pid === "spotify") continue;
-                    if (pval && typeof pval === "object" && !Array.isArray(pval)) {
+                    if (pid === "spotify" || pid === "passcode-lock") continue;
+                    if (pid === "dm-folders" && pval && typeof pval === "object") {
+                        const prevDmf = (mergedSettings[pid] && typeof mergedSettings[pid] === "object") ? mergedSettings[pid] : {};
+                        mergedSettings[pid] = Object.assign({}, prevDmf, pval);
+                    } else if (pval && typeof pval === "object" && !Array.isArray(pval)) {
                         mergedSettings[pid] = Object.assign({}, mergedSettings[pid] || {}, pval);
                     } else {
                         mergedSettings[pid] = pval;
@@ -286,16 +318,18 @@
                 flags: Object.assign({}, localCfg.flags || {}, syncData.config.flags || {}, { onboarded: true })
             });
             const nextStr = JSON.stringify(nextCfg);
-            if (nextStr !== safeGet(CFG_KEY)) {
-                window.__skycordDiskConfig = nextCfg;
-                safeSet(CFG_KEY, nextStr);
-                safeSet("skycord_config_v1", nextStr);
-                changedAny = true;
-            }
+            window.__skycordDiskConfig = nextCfg;
+            safeSet(CFG_KEY, nextStr);
+            safeSet("skycord_config_v1", nextStr);
+            configChanged = true;
+            if (remoteConfigAt > 0) mobSyncMeta.configAt = Math.max(mobSyncMeta.configAt || 0, remoteConfigAt);
+        } else if (remoteConfigAt > (mobSyncMeta.configAt || 0)) {
+            mobSyncMeta.configAt = remoteConfigAt;
         }
 
-        // 2. Sync Per-Account DM Folders
-        if (syncData.folders && typeof syncData.folders === "object") {
+        // 2. Sync Per-Account DM Folders (supports adding, editing, AND removing people or folders!)
+        if (syncData.folders && typeof syncData.folders === "object" &&
+            (force || (remoteFoldersAt > (mobSyncMeta.foldersAt || 0) && syncData.foldersBy !== mobSyncMeta.deviceId))) {
             const localFld = window.__skycordDiskFolders || safeJson(safeGet(FLD_KEY), null) || { version: 2, byAccount: {} };
             const byAcc = Object.assign({}, (localFld && localFld.byAccount) || {});
             const remAcc = syncData.folders.byAccount && typeof syncData.folders.byAccount === "object"
@@ -311,92 +345,133 @@
             }
             const nextFld = { version: 2, byAccount: byAcc };
             const nextStr = JSON.stringify(nextFld);
-            if (nextStr !== safeGet(FLD_KEY)) {
-                window.__skycordDiskFolders = nextFld;
-                safeSet(FLD_KEY, nextStr);
-                safeSet("skycord_dm_folders_v2", nextStr);
-                changedAny = true;
-            }
+            window.__skycordDiskFolders = nextFld;
+            safeSet(FLD_KEY, nextStr);
+            safeSet("skycord_dm_folders_v2", nextStr);
+            foldersChanged = true;
+            if (remoteFoldersAt > 0) mobSyncMeta.foldersAt = Math.max(mobSyncMeta.foldersAt || 0, remoteFoldersAt);
+        } else if (remoteFoldersAt > (mobSyncMeta.foldersAt || 0)) {
+            mobSyncMeta.foldersAt = remoteFoldersAt;
         }
 
-        // 3. Sync Deleted Message Logs & Friend Activity Logs
-        if (syncData.logs && typeof syncData.logs === "object") {
+        // 3. Sync Deleted Message Logs & Friend Activity Logs (additions + removals + clears!)
+        if ((syncData.logs && typeof syncData.logs === "object") &&
+            (force || (remoteLogsAt > (mobSyncMeta.logsAt || 0) && syncData.logsBy !== mobSyncMeta.deviceId))) {
+            const delSet = new Set(deletedLogIds);
             const cur = window.__skycordDiskLogs || { servers: [], dms: [], friends: [] };
             const nextLogs = {
-                servers: mergeLogsById(cur.servers, syncData.logs.servers, 300),
-                dms: mergeLogsById(cur.dms, syncData.logs.dms, 300),
-                friends: mergeLogsById(cur.friends, syncData.logs.friends, 300)
+                servers: mergeLogsById(cur.servers, syncData.logs.servers, 300, delSet, Number(clearedLogAt.servers || 0)),
+                dms: mergeLogsById(cur.dms, syncData.logs.dms, 300, delSet, Number(clearedLogAt.dms || 0)),
+                friends: mergeLogsById(cur.friends, syncData.logs.friends, 300, delSet, Number(clearedLogAt.friends || 0))
             };
             const nextStr = JSON.stringify(nextLogs);
-            if (nextStr !== safeGet(LOG_KEY)) {
-                window.__skycordDiskLogs = nextLogs;
-                safeSet(LOG_KEY, nextStr);
-                // Keep message-logger localStorage cache aligned too
-                try {
-                    const existingMsg = safeJson(safeGet("skycord_msglog_v1"), []);
-                    const combinedMsg = mergeLogsById(existingMsg, [...nextLogs.servers, ...nextLogs.dms], 600);
-                    safeSet("skycord_msglog_v1", JSON.stringify(combinedMsg));
-                } catch { }
-                changedAny = true;
-            }
+            window.__skycordDiskLogs = nextLogs;
+            safeSet(LOG_KEY, nextStr);
+            try {
+                const existingMsg = safeJson(safeGet("skycord_msglog_v1"), []);
+                const filteredLocal = Array.isArray(existingMsg) ? existingMsg.filter(x => {
+                    if (!x || !x.id) return false;
+                    if (delSet.has(String(x.id))) return false;
+                    const minTs = x.guild ? Number(clearedLogAt.servers || 0) : Number(clearedLogAt.dms || 0);
+                    const ts = Number(x.deleted || x.ts || 0);
+                    return !(minTs > 0 && ts > 0 && ts < minTs);
+                }) : [];
+                const combinedMsg = mergeLogsById(filteredLocal, [...nextLogs.servers, ...nextLogs.dms], 600, delSet, 0);
+                safeSet("skycord_msglog_v1", JSON.stringify(combinedMsg));
+            } catch { }
+            logsChanged = true;
+            if (remoteLogsAt > 0) mobSyncMeta.logsAt = Math.max(mobSyncMeta.logsAt || 0, remoteLogsAt);
+        } else if (remoteLogsAt > (mobSyncMeta.logsAt || 0)) {
+            mobSyncMeta.logsAt = remoteLogsAt;
         }
 
+        saveMobSyncMeta();
         lastCloudSyncAt = Date.now();
-        emitEvent("skycord-cloud-sync", {
-            folders: window.__skycordDiskFolders,
-            logs: window.__skycordDiskLogs,
-            config: window.__skycordDiskConfig
-        });
+
+        if (foldersChanged || configChanged || logsChanged) {
+            emitEvent("skycord-cloud-sync", {
+                folders: window.__skycordDiskFolders,
+                logs: window.__skycordDiskLogs,
+                config: configChanged ? window.__skycordDiskConfig : null,
+                deletedLogIds,
+                clearedLogAt,
+                foldersChanged,
+                configChanged,
+                logsChanged
+            });
+        }
 
         if (opts.reload) {
             setTimeout(() => location.reload(), 650);
         }
-        return changedAny;
+        return foldersChanged || configChanged || logsChanged;
     }
 
     async function pullCloudSync(uid, opts = {}) {
         const targetUid = String(uid || activeUserId || "");
         if (!/^\d{15,22}$/.test(targetUid)) return { ok: false, error: "Not logged in" };
+        if (cloudPullBusy && !opts.force) return { ok: false, error: "Busy" };
         const tok = ensureAuthToken(targetUid);
-        const res = await nativeHttp(RANKS_API + "/sync/pull", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ userId: targetUid, authToken: tok }),
-            timeoutMs: 8000
-        });
-        if (res.status === 403) {
-            needsPair = true;
-            updateToolsBadge();
-            return { ok: false, status: 403, needsPair: true, error: "Link with PC to sync this account" };
+        cloudPullBusy = true;
+        try {
+            const res = await nativeHttp(RANKS_API + "/sync/pull", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ userId: targetUid, authToken: tok }),
+                timeoutMs: 8000
+            });
+            if (res.status === 403) {
+                needsPair = true;
+                updateToolsBadge();
+                return { ok: false, status: 403, needsPair: true, error: "Link with PC to sync this account" };
+            }
+            const d = safeJson(res.text, {});
+            if (res.ok && d && d.ok) {
+                needsPair = false;
+                updateToolsBadge();
+                applyCloudSync(d, opts);
+                return { ok: true, updatedAt: d.updatedAt || 0 };
+            }
+            return { ok: false, status: res.status, error: (d && d.error) || ("HTTP " + res.status) };
+        } finally {
+            cloudPullBusy = false;
         }
-        const d = safeJson(res.text, {});
-        if (res.ok && d && d.ok) {
-            needsPair = false;
-            updateToolsBadge();
-            applyCloudSync(d, opts);
-            return { ok: true, updatedAt: d.updatedAt || 0 };
-        }
-        return { ok: false, status: res.status, error: (d && d.error) || ("HTTP " + res.status) };
     }
 
-    async function pushCloudSyncNow(extra = {}) {
+    async function pushCloudSyncNow(sections = {}) {
         const uid = String(activeUserId || "");
-        if (!/^\d{15,22}$/.test(uid) || needsPair) return;
+        if (!/^\d{15,22}$/.test(uid) || needsPair) return false;
         const tok = ensureAuthToken(uid);
-        const cfg = window.__skycordDiskConfig || safeJson(safeGet(CFG_KEY), null);
-        const folders = window.__skycordDiskFolders || safeJson(safeGet(FLD_KEY), null);
-        const logs = window.__skycordDiskLogs || { servers: [], dms: [], friends: [] };
-        const payload = Object.assign({
+        const payload = {
             userId: uid,
             authToken: tok,
-            config: cfg || undefined,
-            folders: folders || undefined,
-            logs: {
+            deviceId: mobSyncMeta.deviceId,
+            isMobile: true
+        };
+        if (sections.config) {
+            const cfg = window.__skycordDiskConfig || safeJson(safeGet(CFG_KEY), null);
+            if (cfg) payload.config = cfg;
+        }
+        if (sections.folders) {
+            const folders = window.__skycordDiskFolders || safeJson(safeGet(FLD_KEY), null);
+            if (folders) payload.folders = folders;
+        }
+        if (sections.logs) {
+            const logs = window.__skycordDiskLogs || { servers: [], dms: [], friends: [] };
+            payload.logs = {
                 servers: Array.isArray(logs.servers) ? logs.servers.slice(-250) : [],
                 dms: Array.isArray(logs.dms) ? logs.dms.slice(-250) : [],
                 friends: Array.isArray(logs.friends) ? logs.friends.slice(-250) : []
-            }
-        }, extra);
+            };
+        }
+        if (Array.isArray(sections.removeLogIds) && sections.removeLogIds.length) payload.removeLogIds = sections.removeLogIds.slice(0, 100);
+        if (sections.removeLogId) payload.removeLogId = String(sections.removeLogId);
+        if (sections.clearLogCat) payload.clearLogCat = String(sections.clearLogCat);
+
+        if (payload.config === undefined && payload.folders === undefined && payload.logs === undefined && !payload.removeLogId && !payload.removeLogIds && !payload.clearLogCat) {
+            return false;
+        }
+
         const res = await nativeHttp(RANKS_API + "/sync/push", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -406,19 +481,50 @@
         if (res.status === 403) {
             needsPair = true;
             updateToolsBadge();
+            return false;
         }
+        const d = safeJson(res.text, {});
+        if (res.ok && d && d.ok) {
+            if (d.configAt && payload.config !== undefined) mobSyncMeta.configAt = Math.max(mobSyncMeta.configAt || 0, Number(d.configAt));
+            if (d.foldersAt && payload.folders !== undefined) mobSyncMeta.foldersAt = Math.max(mobSyncMeta.foldersAt || 0, Number(d.foldersAt));
+            if (d.logsAt && (payload.logs !== undefined || payload.removeLogId || payload.removeLogIds || payload.clearLogCat)) {
+                mobSyncMeta.logsAt = Math.max(mobSyncMeta.logsAt || 0, Number(d.logsAt));
+            }
+            saveMobSyncMeta();
+            lastCloudSyncAt = Date.now();
+            return true;
+        }
+        return false;
     }
 
-    function scheduleMobilePush(extra = {}) {
+    function scheduleMobilePush(dirty = {}) {
         if (!activeUserId || needsPair) return;
-        if (extra && typeof extra === "object") Object.assign(cloudPushExtra, extra);
+        if (dirty.config) cloudDirty.config = true;
+        if (dirty.folders) cloudDirty.folders = true;
+        if (dirty.logs) cloudDirty.logs = true;
+        if (dirty.removeLogId) {
+            cloudDirty.logs = true;
+            cloudDirty.removeLogIds.push(String(dirty.removeLogId));
+        }
+        if (dirty.clearLogCat) {
+            cloudDirty.logs = true;
+            cloudDirty.clearLogCat = String(dirty.clearLogCat);
+        }
         if (cloudPushTimer) clearTimeout(cloudPushTimer);
         cloudPushTimer = setTimeout(() => {
             cloudPushTimer = 0;
-            const ex = cloudPushExtra;
-            cloudPushExtra = {};
-            pushCloudSyncNow(ex).catch(() => { });
-        }, 2400);
+            const batch = {
+                config: cloudDirty.config,
+                folders: cloudDirty.folders,
+                logs: cloudDirty.logs,
+                removeLogIds: cloudDirty.removeLogIds.slice(),
+                clearLogCat: cloudDirty.clearLogCat
+            };
+            cloudDirty = { config: false, folders: false, logs: false, removeLogIds: [], clearLogCat: "" };
+            if (batch.config || batch.folders || batch.logs) {
+                pushCloudSyncNow(batch).catch(() => { });
+            }
+        }, 1200);
     }
 
     function ensureCloudSyncLoop(uid) {
@@ -433,7 +539,12 @@
                 if (!document.hidden && activeUserId && !needsPair) {
                     pullCloudSync(activeUserId).catch(() => { });
                 }
-            }, 180000);
+            }, 20000);
+            document.addEventListener("visibilitychange", () => {
+                if (!document.hidden && activeUserId && !needsPair) {
+                    pullCloudSync(activeUserId).catch(() => { });
+                }
+            });
         }
     }
 
@@ -497,7 +608,7 @@
             emitEvent("skycord-profile-save-res", { reqId, ok: true, profile: d.profile || null });
         } else {
             const errMsg = res.status === 403
-                ? "Połącz telefon z PC w Tools -> Sync with PC, żeby edytować profil z telefonu"
+                ? "Link your phone with PC in Tools -> Link PC first to edit your profile from mobile"
                 : ((d && d.error) || ("HTTP " + res.status));
             emitEvent("skycord-profile-save-res", { reqId, ok: false, status: res.status, error: errMsg });
         }
@@ -616,7 +727,7 @@
                 if (parsed) {
                     window.__skycordDiskConfig = parsed;
                     safeSet(CFG_KEY, raw);
-                    scheduleMobilePush();
+                    scheduleMobilePush({ config: true });
                 }
                 return true;
             }
@@ -626,7 +737,7 @@
                 if (parsed) {
                     window.__skycordDiskFolders = parsed;
                     safeSet(FLD_KEY, raw);
-                    scheduleMobilePush();
+                    scheduleMobilePush({ folders: true });
                 }
                 return true;
             }
@@ -641,7 +752,7 @@
                         if (logs[cat].length > 300) logs[cat] = logs[cat].slice(-300);
                         window.__skycordDiskLogs = logs;
                         safeSet(LOG_KEY, JSON.stringify(logs));
-                        scheduleMobilePush();
+                        scheduleMobilePush({ logs: true });
                     }
                 }
                 return true;
@@ -653,7 +764,7 @@
                         if (Array.isArray(window.__skycordDiskLogs[k])) window.__skycordDiskLogs[k] = window.__skycordDiskLogs[k].filter(x => String(x && x.id) !== String(p.id));
                     }
                     safeSet(LOG_KEY, JSON.stringify(window.__skycordDiskLogs));
-                    scheduleMobilePush({ removeLogId: String(p.id) });
+                    scheduleMobilePush({ logs: true, removeLogId: String(p.id) });
                 }
                 return true;
             }
@@ -664,7 +775,7 @@
                 else if (logs[cat]) logs[cat] = [];
                 window.__skycordDiskLogs = logs;
                 safeSet(LOG_KEY, JSON.stringify(logs));
-                scheduleMobilePush({ clearLogCat: cat || "all" });
+                scheduleMobilePush({ logs: true, clearLogCat: cat || "all" });
                 return true;
             }
         } catch { }
@@ -1538,14 +1649,14 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
         box.innerHTML = `
             <h3>Cloud Sync with PC</h3>
             <p>${linked
-                ? "Twoje konto jest połączone z PC! Foldery DM, włączone pluginy i logi synchronizują się automatycznie w obie strony. Możesz też wymusić synchronizację albo wpisać nowy kod z PC."
-                : "Na komputerze otwórz <b>Skycord → Link Mobile (Sync)</b>, a potem wpisz 6-cyfrowy kod poniżej. Przeniesie to Twoje foldery DM, włączone pluginy, ustawienia i logi!"
+                ? "Your account is linked with PC! DM folders, enabled plugins, settings & logs stay synced two-way automatically. You can force a sync now or enter a new code from PC."
+                : "On your PC, open <b>Skycord → Link Mobile</b> (top of Plugins or System tab) and enter the 6-digit code below. Your DM folders, plugins, settings & logs will sync both ways!"
             }</p>
             <input class="sc-ms-inp" type="tel" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code" />
-            <div class="sc-ms-status">${linked && lastCloudSyncAt ? "Ostatni sync: " + new Date(lastCloudSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</div>
+            <div class="sc-ms-status">${linked && lastCloudSyncAt ? "Last synced: " + new Date(lastCloudSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</div>
             <div class="sc-ms-row">
                 <button type="button" class="sc-ms-btn" data-act="cancel">Close</button>
-                ${linked ? `<button type="button" class="sc-ms-btn" data-act="pull">Pull Now</button>` : ""}
+                ${linked ? `<button type="button" class="sc-ms-btn" data-act="pull">Sync Now</button>` : ""}
                 <button type="button" class="sc-ms-btn primary" data-act="claim">Link & Sync</button>
             </div>
         `;
@@ -1566,10 +1677,11 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
         if (pullBtn) {
             pullBtn.addEventListener("click", async () => {
                 pullBtn.disabled = true;
-                setStatus("Pobieranie folderów i logów z chmury...", "");
-                const r = await pullCloudSync(activeUserId, { reload: true });
+                setStatus("Syncing folders, settings & logs...", "");
+                const r = await pullCloudSync(activeUserId, { force: true });
                 if (r.ok) {
-                    setStatus("Zsynchronizowano! Odświeżanie...", "ok");
+                    setStatus("Synced! Everything is up to date.", "ok");
+                    setTimeout(() => { if (bg.isConnected) bg.remove(); }, 900);
                 } else {
                     pullBtn.disabled = false;
                     setStatus(r.error || "Sync failed", "err");
@@ -1580,11 +1692,11 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
         claimBtn.addEventListener("click", async () => {
             const code = String(inp.value || "").replace(/\D/g, "").slice(0, 6);
             if (code.length !== 6) {
-                setStatus("Wpisz pełny 6-cyfrowy kod z Skycord na PC.", "err");
+                setStatus("Enter the full 6-digit code from Skycord on PC.", "err");
                 return;
             }
             claimBtn.disabled = true;
-            setStatus("Łączenie z Twoim Skycord PC...", "");
+            setStatus("Connecting to your PC Skycord...", "");
             const body = { code };
             if (activeUserId) body.userId = activeUserId;
             const res = await nativeHttp(RANKS_API + "/sync/pair-claim", {
@@ -1597,18 +1709,18 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
             if (res.ok && d && d.ok && d.userId && d.authToken) {
                 saveAuthToken(d.userId, d.authToken, true);
                 activeUserId = String(d.userId);
-                setStatus("Połączono! Przenoszenie folderów, pluginów i logów...", "ok");
+                setStatus("Linked! Syncing folders, plugins & logs...", "ok");
                 if (d.sync) {
-                    applyCloudSync(d.sync, { reload: true });
+                    applyCloudSync(d.sync, { force: true, reload: true });
                 } else {
-                    await pullCloudSync(activeUserId, { reload: true });
+                    await pullCloudSync(activeUserId, { force: true, reload: true });
                 }
             } else {
                 claimBtn.disabled = false;
-                if (res.status === 404) {
-                    setStatus("Endpoint Cloud Sync wymaga jednorazowego deployu server/ranks-worker.js w Cloudflare.", "err");
+                if (res.status === 401 || res.status === 404) {
+                    setStatus("Deploy the updated server/ranks-worker.js in Cloudflare Workers Dashboard first.", "err");
                 } else {
-                    setStatus((d && d.error) || ("Nieprawidłowy lub wygasły kod (HTTP " + res.status + ")"), "err");
+                    setStatus((d && d.error) || ("Invalid or expired code (HTTP " + res.status + ")"), "err");
                 }
             }
         });
@@ -1640,7 +1752,7 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
         grid.append(
             mkCard(
                 linked ? "PC Cloud Sync · Connected" : "Link PC (Sync Folders & Logs)",
-                linked ? "Foldery DM, pluginy i logi zsynchronizowane · Kliknij aby odświeżyć" : "Wpisz 6-cyfrowy kod z PC, żeby przenieść foldery, pluginy i logi",
+                linked ? "Two-way sync active · Tap to sync now" : "Enter the 6-digit PC code to sync folders, plugins & logs",
                 linked ? "on" : "accent",
                 () => openSyncWithPcModal()
             ),

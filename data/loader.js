@@ -1057,33 +1057,69 @@ function skycordHandleCheck(payload, targetWc) {
     })();
 }
 
-// ---- Cross-Device Cloud Sync (PC <-> Mobile: Folders, Config & Logs) ----
-let cloudSyncUid = "", cloudPushTimer = null, cloudPullTimer = null, lastCloudUpdatedAt = 0;
+// ---- Cross-Device Cloud Sync (PC <-> Mobile: Folders, Config & Logs, Full Two-Way + Deletions) ----
+const syncMetaFile = path.join(__dirname, "sync-meta.json");
+let cloudSyncUid = "", cloudPushTimer = null, cloudPullTimer = null, cloudPullBusy = false;
+let cloudDirty = { config: false, folders: false, logs: false, removeLogIds: [], clearLogCat: "" };
 
-function buildCloudSyncPayload(uid, extra) {
+function loadSyncMeta() {
+    try {
+        if (fs.existsSync(syncMetaFile)) {
+            const parsed = JSON.parse(fs.readFileSync(syncMetaFile, "utf8"));
+            if (parsed && typeof parsed === "object" && parsed.deviceId) return parsed;
+        }
+    } catch { }
+    const fresh = {
+        deviceId: "pc_" + crypto.randomBytes(8).toString("hex"),
+        configAt: 0,
+        foldersAt: 0,
+        logsAt: 0
+    };
+    saveSyncMeta(fresh);
+    return fresh;
+}
+function saveSyncMeta(meta) {
+    try { fs.writeFileSync(syncMetaFile, JSON.stringify(meta)); } catch { }
+}
+const syncMeta = loadSyncMeta();
+
+function buildCloudSyncPayload(uid, sections) {
     const tok = clientAuthTokenFor(uid);
     if (!tok) return null;
-    const cfg = loadDiskConfig();
-    const folders = loadDiskFolders();
-    const logs = loadAllLogsFromDisk();
-    return Object.assign({
+    const sec = sections || { config: true, folders: true, logs: true };
+    const out = {
         userId: uid,
         authToken: tok,
-        config: cfg || undefined,
-        folders: folders || undefined,
-        logs: {
+        deviceId: syncMeta.deviceId,
+        isMobile: false
+    };
+    if (sec.config) {
+        const cfg = loadDiskConfig();
+        if (cfg) out.config = cfg;
+    }
+    if (sec.folders) {
+        const folders = loadDiskFolders();
+        if (folders) out.folders = folders;
+    }
+    if (sec.logs) {
+        const logs = loadAllLogsFromDisk();
+        out.logs = {
             servers: (logs.servers || []).slice(0, 200),
             dms: (logs.dms || []).slice(0, 200),
             friends: (logs.friends || []).slice(0, 200)
-        }
-    }, extra || {});
+        };
+    }
+    if (Array.isArray(sec.removeLogIds) && sec.removeLogIds.length) out.removeLogIds = sec.removeLogIds.slice(0, 100);
+    if (sec.removeLogId) out.removeLogId = String(sec.removeLogId);
+    if (sec.clearLogCat) out.clearLogCat = String(sec.clearLogCat);
+    return out;
 }
 
-async function pushCloudSyncNow(uid, extra) {
+async function pushCloudSyncNow(uid, sections) {
     const base = ranksServerUrl();
     const targetUid = String(uid || cloudSyncUid || "").trim();
     if (!base || !/^\d{15,22}$/.test(targetUid) || typeof fetch !== "function") return false;
-    const body = buildCloudSyncPayload(targetUid, extra);
+    const body = buildCloudSyncPayload(targetUid, sections);
     if (!body) return false;
     try {
         const res = await fetch(base + "/sync/push", fetchOpts({
@@ -1093,26 +1129,94 @@ async function pushCloudSyncNow(uid, extra) {
         }));
         if (!res.ok) return false;
         const d = await res.json().catch(() => null);
-        if (d && d.updatedAt) lastCloudUpdatedAt = Math.max(lastCloudUpdatedAt, Number(d.updatedAt) || 0);
-        return !!(d && d.ok);
+        if (d && d.ok) {
+            if (d.configAt && body.config !== undefined) syncMeta.configAt = Math.max(syncMeta.configAt || 0, Number(d.configAt));
+            if (d.foldersAt && body.folders !== undefined) syncMeta.foldersAt = Math.max(syncMeta.foldersAt || 0, Number(d.foldersAt));
+            if (d.logsAt && (body.logs !== undefined || body.removeLogId || body.removeLogIds || body.clearLogCat)) {
+                syncMeta.logsAt = Math.max(syncMeta.logsAt || 0, Number(d.logsAt));
+            }
+            saveSyncMeta(syncMeta);
+            return true;
+        }
+        return false;
     } catch { return false; }
 }
 
-function scheduleCloudSyncPush(extra) {
+function scheduleCloudSyncPush(dirty) {
     if (!cloudSyncUid) return;
+    if (dirty && typeof dirty === "object") {
+        if (dirty.config) cloudDirty.config = true;
+        if (dirty.folders) cloudDirty.folders = true;
+        if (dirty.logs) cloudDirty.logs = true;
+        if (dirty.removeLogId) {
+            cloudDirty.logs = true;
+            cloudDirty.removeLogIds.push(String(dirty.removeLogId));
+        }
+        if (dirty.clearLogCat) {
+            cloudDirty.logs = true;
+            cloudDirty.clearLogCat = String(dirty.clearLogCat);
+        }
+    } else {
+        cloudDirty.config = true;
+        cloudDirty.folders = true;
+        cloudDirty.logs = true;
+    }
     clearTimeout(cloudPushTimer);
     cloudPushTimer = setTimeout(() => {
         cloudPushTimer = null;
-        pushCloudSyncNow(cloudSyncUid, extra);
-    }, 2200);
+        const batch = {
+            config: cloudDirty.config,
+            folders: cloudDirty.folders,
+            logs: cloudDirty.logs,
+            removeLogIds: cloudDirty.removeLogIds.slice(),
+            clearLogCat: cloudDirty.clearLogCat
+        };
+        cloudDirty = { config: false, folders: false, logs: false, removeLogIds: [], clearLogCat: "" };
+        if (batch.config || batch.folders || batch.logs) {
+            pushCloudSyncNow(cloudSyncUid, batch);
+        }
+    }, 1200);
 }
 
-async function pullCloudSyncFromServer(uid, wc) {
+function mergeRemoteConfigIntoDisk(remoteCfg) {
+    const local = loadDiskConfig() || { enabled: {}, settings: {}, themes: [], favorites: [], flags: {} };
+    const nextEnabled = Object.assign({}, local.enabled || {}, remoteCfg.enabled || {});
+    if (local.enabled && Object.prototype.hasOwnProperty.call(local.enabled, "spotify")) {
+        nextEnabled.spotify = local.enabled.spotify;
+    }
+    const nextSettings = Object.assign({}, local.settings || {});
+    if (remoteCfg.settings && typeof remoteCfg.settings === "object") {
+        for (const [k, v] of Object.entries(remoteCfg.settings)) {
+            if (k === "passcode-lock" || k === "spotify") continue;
+            if (k === "encrypt-chat" && v && typeof v === "object") {
+                const prevPwd = local.settings && local.settings["encrypt-chat"] && local.settings["encrypt-chat"].password;
+                nextSettings[k] = Object.assign({}, v, prevPwd ? { password: prevPwd } : {});
+            } else if (k === "dm-folders" && v && typeof v === "object") {
+                const prevDmf = (local.settings && local.settings["dm-folders"] && typeof local.settings["dm-folders"] === "object") ? local.settings["dm-folders"] : {};
+                nextSettings[k] = Object.assign({}, prevDmf, v);
+            } else {
+                nextSettings[k] = v;
+            }
+        }
+    }
+    const merged = Object.assign({}, local, {
+        enabled: nextEnabled,
+        settings: nextSettings,
+        themes: Array.isArray(remoteCfg.themes) ? remoteCfg.themes : (local.themes || []),
+        favorites: Array.isArray(remoteCfg.favorites) ? remoteCfg.favorites : (local.favorites || []),
+        flags: Object.assign({}, local.flags || {}, remoteCfg.flags || {})
+    });
+    saveDiskConfig(merged);
+    return merged;
+}
+
+async function pullCloudSyncFromServer(uid, wc, opts) {
     const base = ranksServerUrl();
     const targetUid = String(uid || cloudSyncUid || "").trim();
-    if (!base || !/^\d{15,22}$/.test(targetUid) || typeof fetch !== "function") return;
+    if (!base || !/^\d{15,22}$/.test(targetUid) || typeof fetch !== "function" || cloudPullBusy) return;
     const tok = clientAuthTokenFor(targetUid);
     if (!tok) return;
+    cloudPullBusy = true;
     try {
         const res = await fetch(base + "/sync/pull", fetchOpts({
             method: "POST",
@@ -1121,48 +1225,112 @@ async function pullCloudSyncFromServer(uid, wc) {
         }));
         if (!res.ok) return;
         const d = await res.json().catch(() => null);
-        if (!d || !d.ok || !d.updatedAt || Number(d.updatedAt) <= lastCloudUpdatedAt) return;
-        lastCloudUpdatedAt = Number(d.updatedAt);
-        let changed = false;
-        if (d.logs && typeof d.logs === "object") {
+        if (!d || !d.ok) return;
+
+        // First-time cloud seed: if cloud has never been populated yet, upload PC state once
+        if (opts && opts.seedIfEmpty && (!d.updatedAt || (!d.folders && !d.config))) {
+            const needSeed = {
+                config: !d.config,
+                folders: !d.folders,
+                logs: !d.updatedAt
+            };
+            if (needSeed.config || needSeed.folders || needSeed.logs) {
+                await pushCloudSyncNow(targetUid, needSeed);
+            }
+            if (!d.updatedAt) return;
+        }
+
+        let foldersChanged = false, configChanged = false, logsChanged = false;
+        const remoteFoldersAt = Number(d.foldersAt || 0);
+        const remoteConfigAt = Number(d.configAt || 0);
+        const remoteLogsAt = Number(d.logsAt || 0);
+
+        // 1. Apply newer DM Folders from another device (including removals or empty folders!)
+        if (d.folders && typeof d.folders === "object" && remoteFoldersAt > (syncMeta.foldersAt || 0) && d.foldersBy !== syncMeta.deviceId) {
+            saveDiskFolders(d.folders);
+            syncMeta.foldersAt = remoteFoldersAt;
+            foldersChanged = true;
+        } else if (remoteFoldersAt > (syncMeta.foldersAt || 0)) {
+            syncMeta.foldersAt = remoteFoldersAt;
+        }
+
+        // 2. Apply newer Config (enabled plugins & settings) from another device
+        let mergedConfig = null;
+        if (d.config && typeof d.config === "object" && remoteConfigAt > (syncMeta.configAt || 0) && d.configBy !== syncMeta.deviceId) {
+            mergedConfig = mergeRemoteConfigIntoDisk(d.config);
+            syncMeta.configAt = remoteConfigAt;
+            configChanged = true;
+        } else if (remoteConfigAt > (syncMeta.configAt || 0)) {
+            syncMeta.configAt = remoteConfigAt;
+        }
+
+        // 3. Apply newer Logs (both additions AND deletions/clears) from another device
+        const deletedLogIds = Array.isArray(d.deletedLogIds) ? d.deletedLogIds.map(String) : [];
+        const clearedLogAt = (d.clearedLogAt && typeof d.clearedLogAt === "object") ? d.clearedLogAt : {};
+        if (remoteLogsAt > (syncMeta.logsAt || 0) && d.logsBy !== syncMeta.deviceId) {
+            const delSet = new Set(deletedLogIds);
             for (const cat of ["servers", "dms", "friends"]) {
-                const incoming = Array.isArray(d.logs[cat]) ? d.logs[cat] : [];
-                const cur = getCategoryList(cat);
-                const have = new Set(cur.map(x => String(x && x.id)));
-                let added = false;
-                for (const item of incoming) {
-                    if (item && item.id && !have.has(String(item.id))) {
-                        cur.unshift(item);
-                        have.add(String(item.id));
-                        added = true;
-                    }
+                let cur = getCategoryList(cat);
+                const beforeLen = cur.length;
+                const minTs = Number(clearedLogAt[cat] || 0);
+                if (delSet.size > 0 || minTs > 0) {
+                    cur = cur.filter(x => {
+                        if (!x || !x.id) return false;
+                        if (delSet.has(String(x.id))) return false;
+                        const ts = Number(x.deleted || x.ts || x.at || 0);
+                        if (minTs > 0 && ts > 0 && ts < minTs) return false;
+                        return true;
+                    });
                 }
-                if (added) {
+                let catChanged = cur.length !== beforeLen;
+                const incoming = (d.logs && Array.isArray(d.logs[cat])) ? d.logs[cat] : [];
+                const have = new Set(cur.map(x => String(x && x.id)));
+                for (const item of incoming) {
+                    if (!item || !item.id) continue;
+                    const sid = String(item.id);
+                    if (delSet.has(sid) || have.has(sid)) continue;
+                    cur.unshift(item);
+                    have.add(sid);
+                    catChanged = true;
+                }
+                if (catChanged) {
                     logsCache[cat] = cur.slice(0, 2500);
                     scheduleLogJsonWrite(cat);
-                    changed = true;
+                    logsChanged = true;
                 }
             }
+            syncMeta.logsAt = remoteLogsAt;
+        } else if (remoteLogsAt > (syncMeta.logsAt || 0)) {
+            syncMeta.logsAt = remoteLogsAt;
         }
-        if (d.folders && typeof d.folders === "object") {
-            const curF = loadDiskFolders();
-            const hasLocal = curF && (Array.isArray(curF) ? curF.length > 0 : (curF.byAccount && Object.keys(curF.byAccount).length > 0));
-            if (!hasLocal) {
-                saveDiskFolders(d.folders);
-                changed = true;
-            }
-        }
-        if (changed) {
+
+        saveSyncMeta(syncMeta);
+
+        if (foldersChanged || configChanged || logsChanged) {
             const diskLogs = loadAllLogsFromDisk();
             const diskFolders = loadDiskFolders();
+            const diskConfig = mergedConfig || loadDiskConfig();
+            const detail = {
+                folders: diskFolders || null,
+                config: configChanged ? diskConfig : null,
+                logs: diskLogs,
+                deletedLogIds,
+                clearedLogAt,
+                foldersChanged,
+                configChanged,
+                logsChanged
+            };
             await broadcastJs(
-                `window.__skycordDiskLogs=${JSON.stringify(diskLogs)};` +
-                (diskFolders ? `window.__skycordDiskFolders=${JSON.stringify(diskFolders)};` : "") +
-                `window.dispatchEvent(new CustomEvent("skycord-cloud-sync",{detail:{folders:${JSON.stringify(diskFolders || null)},logs:${JSON.stringify(diskLogs)}}}));`,
+                (logsChanged ? `window.__skycordDiskLogs=${JSON.stringify(diskLogs)};` : "") +
+                (foldersChanged && diskFolders ? `window.__skycordDiskFolders=${JSON.stringify(diskFolders)};` : "") +
+                (configChanged && diskConfig ? `window.__skycordDiskConfig=${JSON.stringify(diskConfig)};` : "") +
+                `window.dispatchEvent(new CustomEvent("skycord-cloud-sync",{detail:${JSON.stringify(detail)}}));`,
                 wc
             );
         }
-    } catch { }
+    } catch { } finally {
+        cloudPullBusy = false;
+    }
 }
 
 function skycordPairCreate(payload, targetWc) {
@@ -1184,8 +1352,9 @@ function skycordPairCreate(payload, targetWc) {
     if (!tok) { emit({ reqId, ok: false, error: "Auth token unavailable" }); return; }
     (async () => {
         try {
-            // Ensure the freshest PC folders, settings, and logs are uploaded before generating the pairing code
-            await pushCloudSyncNow(uid);
+            // Pull latest first (in case another device already pushed), then ensure PC state is uploaded
+            await pullCloudSyncFromServer(uid, wc, { seedIfEmpty: true });
+            await pushCloudSyncNow(uid, { config: true, folders: true, logs: true });
             const res = await fetch(base + "/sync/pair-create", fetchOpts({
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -2570,7 +2739,7 @@ app.on("browser-window-created", (_event, win) => {
                 const raw = cmd.slice(16);
                 if (raw.length > 2 * 1024 * 1024) { log("save-config rejected: payload too large"); return; }
                 saveDiskConfig(JSON.parse(raw));
-                scheduleCloudSyncPush();
+                scheduleCloudSyncPush({ config: true });
             } catch (e) { log("save-config err: " + e.message); }
             return;
         }
@@ -2579,7 +2748,7 @@ app.on("browser-window-created", (_event, win) => {
                 const raw = cmd.slice(17);
                 if (raw.length > 512 * 1024) { log("save-folders rejected: payload too large"); return; }
                 saveDiskFolders(JSON.parse(raw));
-                scheduleCloudSyncPush();
+                scheduleCloudSyncPush({ folders: true });
             } catch (e) { log("save-folders err: " + e.message); }
             return;
         }
@@ -2588,7 +2757,7 @@ app.on("browser-window-created", (_event, win) => {
             return;
         }
         if (cmd === "cmd:sync:now") {
-            if (cloudSyncUid) { pushCloudSyncNow(cloudSyncUid); pullCloudSyncFromServer(cloudSyncUid, wc); }
+            if (cloudSyncUid) { pullCloudSyncFromServer(cloudSyncUid, wc, { seedIfEmpty: true }); }
             return;
         }
         if (cmd === "cmd:ranks:refresh") { syncRanksFromServer(wc); return; }
@@ -2604,9 +2773,9 @@ app.on("browser-window-created", (_event, win) => {
                     const uidStr = String(payload.userId);
                     if (uidStr !== cloudSyncUid) {
                         cloudSyncUid = uidStr;
-                        scheduleCloudSyncPush();
-                        setTimeout(() => pullCloudSyncFromServer(uidStr, wc), 3500);
-                        if (!cloudPullTimer) cloudPullTimer = setInterval(() => { if (cloudSyncUid) pullCloudSyncFromServer(cloudSyncUid, null); }, 5 * 60 * 1000);
+                        // Pull FIRST so changes made on Mobile while PC was closed are NEVER overwritten!
+                        setTimeout(() => pullCloudSyncFromServer(uidStr, wc, { seedIfEmpty: true }), 1200);
+                        if (!cloudPullTimer) cloudPullTimer = setInterval(() => { if (cloudSyncUid) pullCloudSyncFromServer(cloudSyncUid, null); }, 20000);
                     }
                     // Wait for MachineGuid HWID so every Discord account on this PC always reports the exact same HWID
                     machineHwidAsync().then(hw => {
@@ -2671,7 +2840,7 @@ app.on("browser-window-created", (_event, win) => {
                 const raw = cmd.slice(14);
                 if (raw.length > 64 * 1024) return;
                 saveLogEntryToDisk(JSON.parse(raw));
-                scheduleCloudSyncPush();
+                scheduleCloudSyncPush({ logs: true });
             } catch (e) { log("log-entry parse err: " + e.message); }
             return;
         }
@@ -2679,7 +2848,7 @@ app.on("browser-window-created", (_event, win) => {
             try {
                 const data = JSON.parse(cmd.slice(15));
                 removeLogEntryFromDisk(data.category, data.id);
-                scheduleCloudSyncPush({ removeLogId: data.id });
+                scheduleCloudSyncPush({ logs: true, removeLogId: data.id });
             } catch (e) { log("log-remove parse err: " + e.message); }
             return;
         }
@@ -2687,7 +2856,7 @@ app.on("browser-window-created", (_event, win) => {
             try {
                 const cat = cmd.slice(14).trim();
                 clearCategoryFromDisk(cat);
-                scheduleCloudSyncPush({ clearLogCat: cat || "all" });
+                scheduleCloudSyncPush({ logs: true, clearLogCat: cat || "all" });
             } catch (e) { log("log-clear err: " + e.message); }
             return;
         }

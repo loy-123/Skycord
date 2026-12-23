@@ -238,25 +238,41 @@ window.Skycord.definePlugin({
         const saveLog = () => scheduleFnSave();
         const changed = () => { try { api.logs && api.logs.refresh(); } catch { } };
 
-        api.on(window, "skycord-cloud-sync", () => {
+        api.on(window, "skycord-cloud-sync", ev => {
             try {
+                const det = (ev && ev.detail) || {};
+                if (det.logsChanged === false) return;
                 const fl = window.__skycordDiskLogs && Array.isArray(window.__skycordDiskLogs.friends)
-                    ? window.__skycordDiskLogs.friends : null;
-                if (!fl || !fl.length) return;
+                    ? window.__skycordDiskLogs.friends : [];
+                let dirty = false;
+                const delSet = new Set(Array.isArray(det.deletedLogIds) ? det.deletedLogIds.map(String) : []);
+                const minTs = Number((det.clearedLogAt && det.clearedLogAt.friends) || 0);
+                if (delSet.size > 0 || minTs > 0) {
+                    const before = entries.length;
+                    entries = entries.filter(r => {
+                        if (!r || !r.id) return false;
+                        if (delSet.has(String(r.id))) return false;
+                        const ts = Number(r.ts || r.deleted || 0);
+                        if (minTs > 0 && ts > 0 && ts < minTs) return false;
+                        return true;
+                    });
+                    if (entries.length !== before) dirty = true;
+                }
                 const hasId = new Set(entries.map(r => String(r && r.id)));
-                let added = 0;
                 for (const item of fl) {
-                    if (!item || !item.id || hasId.has(String(item.id))) continue;
+                    if (!item || !item.id) continue;
+                    const sid = String(item.id);
+                    if (delSet.has(sid) || hasId.has(sid)) continue;
                     const rec = Object.assign({ category: "friends" }, item);
                     if (!rec.content) rec.content = rec.text;
                     entries.push(rec);
-                    hasId.add(String(rec.id));
+                    hasId.add(sid);
                     if (rec.kind && rec.uid && !notified[rec.kind + ":" + rec.uid]) {
                         notified[rec.kind + ":" + rec.uid] = Number(rec.ts) || Date.now();
                     }
-                    added++;
+                    dirty = true;
                 }
-                if (added) {
+                if (dirty) {
                     entries.sort((a, b) => Number(b.ts || 0) - Number(a.ts || 0));
                     entries = entries.slice(0, MAX_LOG);
                     persistNotified();

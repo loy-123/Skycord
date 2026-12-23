@@ -1332,37 +1332,57 @@ export default {
         }
 
         // ---- Cross-Device Cloud Sync (PC <-> Mobile: DM Folders, Plugin Config & Logs) ----
-        const sanitizeSyncConfig = cfg => {
+        const sanitizeSyncConfig = (cfg, prevCfg, isMobile) => {
             if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) return null;
+            const enabled = Object.assign({}, (cfg.enabled && typeof cfg.enabled === "object" && !Array.isArray(cfg.enabled)) ? cfg.enabled : {});
+            if (isMobile && prevCfg && prevCfg.enabled && Object.prototype.hasOwnProperty.call(prevCfg.enabled, "spotify")) {
+                enabled.spotify = prevCfg.enabled.spotify;
+            }
             const out = {
-                enabled: (cfg.enabled && typeof cfg.enabled === "object" && !Array.isArray(cfg.enabled)) ? cfg.enabled : {},
+                enabled,
                 settings: {},
                 themes: Array.isArray(cfg.themes) ? cfg.themes.filter(x => typeof x === "string").slice(0, 30) : [],
+                favorites: Array.isArray(cfg.favorites) ? cfg.favorites.filter(x => typeof x === "string").slice(0, 60) : [],
                 flags: (cfg.flags && typeof cfg.flags === "object" && !Array.isArray(cfg.flags)) ? cfg.flags : {}
             };
             if (cfg.settings && typeof cfg.settings === "object") {
                 for (const [k, v] of Object.entries(cfg.settings)) {
                     if (k === "passcode-lock") continue; // never sync local lock PIN/hash
+                    if (k === "spotify" && isMobile) continue; // preserve desktop Spotify settings
                     if (k === "encrypt-chat" && v && typeof v === "object") {
                         const c = Object.assign({}, v);
                         delete c.password;
+                        out.settings[k] = c;
+                    } else if (k === "dm-folders" && v && typeof v === "object") {
+                        const c = Object.assign({}, v);
+                        delete c.foldersByAccount; // authoritative folders live in sync.folders
+                        delete c.folders;
                         out.settings[k] = c;
                     } else {
                         out.settings[k] = v;
                     }
                 }
             }
+            if (isMobile && prevCfg && prevCfg.settings && prevCfg.settings.spotify !== undefined) {
+                out.settings.spotify = prevCfg.settings.spotify;
+            }
             return out;
         };
-        const mergeSyncLogs = (prev, next) => {
+        const mergeSyncLogs = (prev, next, deletedSet, clearedAt) => {
             const out = { servers: [], dms: [], friends: [] };
+            const del = deletedSet || new Set();
+            const clr = clearedAt || {};
             for (const cat of ["servers", "dms", "friends"]) {
                 const map = new Map();
+                const minTs = Number(clr[cat] || 0);
                 const add = arr => {
                     if (!Array.isArray(arr)) return;
                     for (const item of arr) {
                         if (!item || typeof item !== "object" || !item.id) continue;
                         const id = String(item.id).slice(0, 80);
+                        if (del.has(id)) continue;
+                        const ts = Number(item.deleted || item.ts || item.at || 0);
+                        if (minTs > 0 && ts > 0 && ts < minTs) continue;
                         const copy = Object.assign({}, item, { id });
                         if (typeof copy.content === "string" && copy.content.length > 2000) copy.content = copy.content.slice(0, 2000);
                         if (typeof copy.text === "string" && copy.text.length > 1000) copy.text = copy.text.slice(0, 1000);
@@ -1379,7 +1399,7 @@ export default {
         };
 
         if (req.method === "POST" && url.pathname === "/sync/push") {
-            if (!checkRate(clientIp, "sync_push", 40, 60000)) return json({ error: "rate limited" }, 429);
+            if (!checkRate(clientIp, "sync_push", 60, 60000)) return json({ error: "rate limited" }, 429);
             let b; try { b = await readJsonBody(req, 786432); } catch (e) { return json({ error: e && e.message === "too_large" ? "payload too large" : "bad json" }, e && e.message === "too_large" ? 413 : 400); }
             const uid = String(b.userId || "").trim();
             if (!/^\d{15,22}$/.test(uid)) return json({ error: "invalid userId" }, 400);
@@ -1387,48 +1407,79 @@ export default {
             if (!auth.ok) return json({ error: auth.error }, auth.status);
             let cur = {};
             try { const raw = await env.RANKS.get("sync:" + uid); if (raw) cur = JSON.parse(raw) || {}; } catch { }
+            const now = Date.now();
+            const devId = String(b.deviceId || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48);
+            const isMobile = !!b.isMobile;
             const next = Object.assign({}, cur);
+
             if (b.config !== undefined) {
-                const cleanCfg = sanitizeSyncConfig(b.config);
-                if (cleanCfg) next.config = cleanCfg;
+                const cleanCfg = sanitizeSyncConfig(b.config, cur.config, isMobile);
+                if (cleanCfg) {
+                    next.config = cleanCfg;
+                    next.configAt = now;
+                    next.configBy = devId;
+                }
             }
             if (b.folders !== undefined && b.folders && typeof b.folders === "object") {
                 if (Array.isArray(b.folders)) {
                     const prevMap = (cur.folders && cur.folders.byAccount && typeof cur.folders.byAccount === "object") ? Object.assign({}, cur.folders.byAccount) : {};
                     prevMap[uid] = b.folders.slice(0, 60);
                     next.folders = { version: 2, byAccount: prevMap };
+                    next.foldersAt = now;
+                    next.foldersBy = devId;
                 } else if (b.folders.byAccount && typeof b.folders.byAccount === "object") {
                     const prevMap = (cur.folders && cur.folders.byAccount && typeof cur.folders.byAccount === "object") ? Object.assign({}, cur.folders.byAccount) : {};
                     for (const [accId, list] of Object.entries(b.folders.byAccount)) {
                         if (/^\d{15,22}$/.test(accId) && Array.isArray(list)) prevMap[accId] = list.slice(0, 60);
                     }
                     next.folders = { version: 2, byAccount: prevMap };
+                    next.foldersAt = now;
+                    next.foldersBy = devId;
                 }
             }
-            if (b.logs !== undefined && b.logs && typeof b.logs === "object") {
-                next.logs = b.replaceLogs ? mergeSyncLogs(null, b.logs) : mergeSyncLogs(cur.logs, b.logs);
-            }
-            if (b.removeLogId) {
-                const rid = String(b.removeLogId);
-                next.logs = next.logs || { servers: [], dms: [], friends: [] };
-                for (const c of ["servers", "dms", "friends"]) {
-                    if (Array.isArray(next.logs[c])) next.logs[c] = next.logs[c].filter(x => String(x && x.id) !== rid);
+            const hasLogOp = (b.logs !== undefined && b.logs && typeof b.logs === "object") || !!b.removeLogId || (Array.isArray(b.removeLogIds) && b.removeLogIds.length > 0) || !!b.clearLogCat;
+            if (hasLogOp) {
+                const delList = Array.isArray(cur.deletedLogIds) ? cur.deletedLogIds.map(String) : [];
+                const delSet = new Set(delList);
+                const addDel = id => {
+                    const s = String(id || "").trim().slice(0, 80);
+                    if (s && !delSet.has(s)) { delSet.add(s); delList.push(s); }
+                };
+                if (b.removeLogId) addDel(b.removeLogId);
+                if (Array.isArray(b.removeLogIds)) for (const id of b.removeLogIds.slice(0, 100)) addDel(id);
+
+                const clr = Object.assign({ servers: 0, dms: 0, friends: 0 }, (cur.clearedLogAt && typeof cur.clearedLogAt === "object") ? cur.clearedLogAt : {});
+                if (b.clearLogCat) {
+                    const cat = String(b.clearLogCat);
+                    if (cat === "all") { clr.servers = now; clr.dms = now; clr.friends = now; }
+                    else if (cat === "servers" || cat === "dms" || cat === "friends") clr[cat] = now;
                 }
+
+                next.logs = mergeSyncLogs(cur.logs, b.logs || null, delSet, clr);
+                if (b.clearLogCat) {
+                    const cat = String(b.clearLogCat);
+                    if (cat === "all") next.logs = { servers: [], dms: [], friends: [] };
+                    else if (next.logs[cat]) next.logs[cat] = [];
+                }
+                next.deletedLogIds = delList.slice(-500);
+                next.clearedLogAt = clr;
+                next.logsAt = now;
+                next.logsBy = devId;
             }
-            if (b.clearLogCat) {
-                const cat = String(b.clearLogCat);
-                next.logs = next.logs || { servers: [], dms: [], friends: [] };
-                if (cat === "all") next.logs = { servers: [], dms: [], friends: [] };
-                else if (next.logs[cat]) next.logs[cat] = [];
-            }
-            next.updatedAt = Date.now();
+            next.updatedAt = now;
             try { await env.RANKS.put("sync:" + uid, JSON.stringify(next), { expirationTtl: 15552000 }); }
             catch (e) { return json({ error: "kv save failed" }, 500); }
-            return json({ ok: true, updatedAt: next.updatedAt });
+            return json({
+                ok: true,
+                updatedAt: next.updatedAt,
+                configAt: Number(next.configAt || 0),
+                foldersAt: Number(next.foldersAt || 0),
+                logsAt: Number(next.logsAt || 0)
+            });
         }
 
         if (req.method === "POST" && url.pathname === "/sync/pull") {
-            if (!checkRate(clientIp, "sync_pull", 60, 60000)) return json({ error: "rate limited" }, 429);
+            if (!checkRate(clientIp, "sync_pull", 120, 60000)) return json({ error: "rate limited" }, 429);
             let b; try { b = await readJsonBody(req, 4096); } catch { return json({ error: "bad json" }, 400); }
             const uid = String(b.userId || "").trim();
             if (!/^\d{15,22}$/.test(uid)) return json({ error: "invalid userId" }, 400);
@@ -1441,7 +1492,15 @@ export default {
                 config: (cur && cur.config) || null,
                 folders: (cur && cur.folders) || null,
                 logs: (cur && cur.logs) || { servers: [], dms: [], friends: [] },
-                updatedAt: (cur && cur.updatedAt) || 0
+                deletedLogIds: (cur && Array.isArray(cur.deletedLogIds)) ? cur.deletedLogIds : [],
+                clearedLogAt: (cur && cur.clearedLogAt && typeof cur.clearedLogAt === "object") ? cur.clearedLogAt : { servers: 0, dms: 0, friends: 0 },
+                configAt: Number((cur && cur.configAt) || (cur && cur.updatedAt) || 0),
+                foldersAt: Number((cur && cur.foldersAt) || (cur && cur.updatedAt) || 0),
+                logsAt: Number((cur && cur.logsAt) || (cur && cur.updatedAt) || 0),
+                configBy: String((cur && cur.configBy) || ""),
+                foldersBy: String((cur && cur.foldersBy) || ""),
+                logsBy: String((cur && cur.logsBy) || ""),
+                updatedAt: Number((cur && cur.updatedAt) || 0)
             });
         }
 
