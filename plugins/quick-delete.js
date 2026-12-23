@@ -28,6 +28,38 @@ window.Skycord.definePlugin({
             return true;
         };
 
+        const tryDeleteMessage = async (channelId, messageId, forceConfirm = false) => {
+            let msg; try { msg = MessageStore.getMessage(channelId, messageId); } catch { }
+            const me = UserStore.getCurrentUser && UserStore.getCurrentUser();
+            if (!msg || !me) return false;
+
+            const isOwn = !!(msg.author && String(msg.author.id) === String(me.id));
+            const isEphemeral = ((msg.flags || 0) & 64) !== 0;
+            const ch = ChannelStore && ChannelStore.getChannel ? ChannelStore.getChannel(channelId) : null;
+
+            if (!isOwn) {
+                if (api.settings.get("ownOnly", false)) return false;
+                if (!isEphemeral && !canManageMessages(ch)) return false;
+            }
+
+            if (forceConfirm || api.settings.get("confirm", false)) {
+                const who = (!isOwn && msg.author) ? ((msg.author.globalName || msg.author.username) + ": ") : "";
+                const ok = await api.ui.confirm("Delete this message?", (who + (msg.content || "[embed / attachment]")).slice(0, 200), "Delete", "Keep");
+                if (!ok) return true;
+            }
+            try {
+                if (isEphemeral && typeof MessageActions.dismissEphemeralMessage === "function") {
+                    await Promise.resolve(MessageActions.dismissEphemeralMessage(channelId, messageId));
+                } else {
+                    await Promise.resolve(MessageActions.deleteMessage(channelId, messageId));
+                }
+                this.__n = (this.__n || 0) + 1;
+            } catch (err) {
+                api.toast("Couldn't delete: " + (err && err.message || err), "#e88080", 3000);
+            }
+            return true;
+        };
+
         api.on(document, "click", async e => {
             if (e.button !== 0 || e.metaKey) return;
             const mod = api.settings.get("modifier", "ctrl");
@@ -46,33 +78,52 @@ window.Skycord.definePlugin({
             let msg; try { msg = MessageStore.getMessage(channelId, messageId); } catch { }
             const me = UserStore.getCurrentUser && UserStore.getCurrentUser();
             if (!msg || !me) return;
-
             const isOwn = !!(msg.author && String(msg.author.id) === String(me.id));
             const isEphemeral = ((msg.flags || 0) & 64) !== 0;
             const ch = ChannelStore && ChannelStore.getChannel ? ChannelStore.getChannel(channelId) : null;
-
-            if (!isOwn) {
-                if (api.settings.get("ownOnly", false)) return;
-                if (!isEphemeral && !canManageMessages(ch)) return;
-            }
+            if (!isOwn && (api.settings.get("ownOnly", false) || (!isEphemeral && !canManageMessages(ch)))) return;
 
             e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
-            if (api.settings.get("confirm", false)) {
-                const who = (!isOwn && msg.author) ? ((msg.author.globalName || msg.author.username) + ": ") : "";
-                const ok = await api.ui.confirm("Delete this message?", (who + (msg.content || "[embed / attachment]")).slice(0, 200), "Delete", "Keep");
-                if (!ok) return;
-            }
-            try {
-                if (isEphemeral && typeof MessageActions.dismissEphemeralMessage === "function") {
-                    await Promise.resolve(MessageActions.dismissEphemeralMessage(channelId, messageId));
-                } else {
-                    await Promise.resolve(MessageActions.deleteMessage(channelId, messageId));
-                }
-                this.__n = (this.__n || 0) + 1;
-            } catch (err) {
-                api.toast("Couldn't delete: " + (err && err.message || err), "#e88080", 3000);
-            }
+            await tryDeleteMessage(channelId, messageId, false);
         }, true);
+
+        // Mobile touchscreen support: long-press (580ms) any deletable message text -> confirm & delete
+        if (window.__skycordInfo && window.__skycordInfo.mobile) {
+            let lpTimer = 0, sx = 0, sy = 0;
+            const clearLp = () => { if (lpTimer) { clearTimeout(lpTimer); lpTimer = 0; } };
+            api.on(document, "touchstart", e => {
+                clearLp();
+                if (!e.touches || e.touches.length !== 1) return;
+                const t = e.target;
+                if (!t || !t.closest) return;
+                const li = t.closest('li[id^="chat-messages-"]');
+                if (!li) return;
+                if (t.closest('a,button,[role="button"],img,video,input,textarea,[contenteditable="true"],[data-slate-editor],[class*="reaction"],[class*="spoiler"],[class*="obscured"],[class*="avatar"],[class*="imageWrapper"],[class*="imageContainer"]')) return;
+                const m = /chat-messages-(\d+)-(\d+)/.exec(li.id);
+                if (!m) return;
+                const channelId = m[1], messageId = m[2];
+                let msg; try { msg = MessageStore.getMessage(channelId, messageId); } catch { }
+                const me = UserStore.getCurrentUser && UserStore.getCurrentUser();
+                if (!msg || !me) return;
+                const isOwn = !!(msg.author && String(msg.author.id) === String(me.id));
+                const isEphemeral = ((msg.flags || 0) & 64) !== 0;
+                const ch = ChannelStore && ChannelStore.getChannel ? ChannelStore.getChannel(channelId) : null;
+                if (!isOwn && (api.settings.get("ownOnly", false) || (!isEphemeral && !canManageMessages(ch)))) return;
+                sx = e.touches[0].clientX;
+                sy = e.touches[0].clientY;
+                lpTimer = setTimeout(() => {
+                    lpTimer = 0;
+                    tryDeleteMessage(channelId, messageId, true);
+                }, 580);
+            }, { passive: true, capture: true });
+            api.on(document, "touchmove", e => {
+                if (!lpTimer || !e.touches || !e.touches.length) return;
+                if (Math.hypot(e.touches[0].clientX - sx, e.touches[0].clientY - sy) > 10) clearLp();
+            }, { passive: true, capture: true });
+            api.on(document, "touchend", clearLp, true);
+            api.on(document, "touchcancel", clearLp, true);
+            api.cleanup(clearLp);
+        }
         return true;
     },
 

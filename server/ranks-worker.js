@@ -1331,6 +1331,155 @@ export default {
             }
         }
 
+        // ---- Cross-Device Cloud Sync (PC <-> Mobile: DM Folders, Plugin Config & Logs) ----
+        const sanitizeSyncConfig = cfg => {
+            if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) return null;
+            const out = {
+                enabled: (cfg.enabled && typeof cfg.enabled === "object" && !Array.isArray(cfg.enabled)) ? cfg.enabled : {},
+                settings: {},
+                themes: Array.isArray(cfg.themes) ? cfg.themes.filter(x => typeof x === "string").slice(0, 30) : [],
+                flags: (cfg.flags && typeof cfg.flags === "object" && !Array.isArray(cfg.flags)) ? cfg.flags : {}
+            };
+            if (cfg.settings && typeof cfg.settings === "object") {
+                for (const [k, v] of Object.entries(cfg.settings)) {
+                    if (k === "passcode-lock") continue; // never sync local lock PIN/hash
+                    if (k === "encrypt-chat" && v && typeof v === "object") {
+                        const c = Object.assign({}, v);
+                        delete c.password;
+                        out.settings[k] = c;
+                    } else {
+                        out.settings[k] = v;
+                    }
+                }
+            }
+            return out;
+        };
+        const mergeSyncLogs = (prev, next) => {
+            const out = { servers: [], dms: [], friends: [] };
+            for (const cat of ["servers", "dms", "friends"]) {
+                const map = new Map();
+                const add = arr => {
+                    if (!Array.isArray(arr)) return;
+                    for (const item of arr) {
+                        if (!item || typeof item !== "object" || !item.id) continue;
+                        const id = String(item.id).slice(0, 80);
+                        const copy = Object.assign({}, item, { id });
+                        if (typeof copy.content === "string" && copy.content.length > 2000) copy.content = copy.content.slice(0, 2000);
+                        if (typeof copy.text === "string" && copy.text.length > 1000) copy.text = copy.text.slice(0, 1000);
+                        map.set(id, copy);
+                    }
+                };
+                add(prev && prev[cat]);
+                add(next && next[cat]);
+                out[cat] = [...map.values()]
+                    .sort((a, b) => Number(b.deleted || b.ts || b.at || 0) - Number(a.deleted || a.ts || a.at || 0))
+                    .slice(0, 250);
+            }
+            return out;
+        };
+
+        if (req.method === "POST" && url.pathname === "/sync/push") {
+            if (!checkRate(clientIp, "sync_push", 40, 60000)) return json({ error: "rate limited" }, 429);
+            let b; try { b = await readJsonBody(req, 786432); } catch (e) { return json({ error: e && e.message === "too_large" ? "payload too large" : "bad json" }, e && e.message === "too_large" ? 413 : 400); }
+            const uid = String(b.userId || "").trim();
+            if (!/^\d{15,22}$/.test(uid)) return json({ error: "invalid userId" }, 400);
+            const auth = await verifyOrClaimUser(env, uid, b.authToken);
+            if (!auth.ok) return json({ error: auth.error }, auth.status);
+            let cur = {};
+            try { const raw = await env.RANKS.get("sync:" + uid); if (raw) cur = JSON.parse(raw) || {}; } catch { }
+            const next = Object.assign({}, cur);
+            if (b.config !== undefined) {
+                const cleanCfg = sanitizeSyncConfig(b.config);
+                if (cleanCfg) next.config = cleanCfg;
+            }
+            if (b.folders !== undefined && b.folders && typeof b.folders === "object") {
+                if (Array.isArray(b.folders)) {
+                    const prevMap = (cur.folders && cur.folders.byAccount && typeof cur.folders.byAccount === "object") ? Object.assign({}, cur.folders.byAccount) : {};
+                    prevMap[uid] = b.folders.slice(0, 60);
+                    next.folders = { version: 2, byAccount: prevMap };
+                } else if (b.folders.byAccount && typeof b.folders.byAccount === "object") {
+                    const prevMap = (cur.folders && cur.folders.byAccount && typeof cur.folders.byAccount === "object") ? Object.assign({}, cur.folders.byAccount) : {};
+                    for (const [accId, list] of Object.entries(b.folders.byAccount)) {
+                        if (/^\d{15,22}$/.test(accId) && Array.isArray(list)) prevMap[accId] = list.slice(0, 60);
+                    }
+                    next.folders = { version: 2, byAccount: prevMap };
+                }
+            }
+            if (b.logs !== undefined && b.logs && typeof b.logs === "object") {
+                next.logs = b.replaceLogs ? mergeSyncLogs(null, b.logs) : mergeSyncLogs(cur.logs, b.logs);
+            }
+            if (b.removeLogId) {
+                const rid = String(b.removeLogId);
+                next.logs = next.logs || { servers: [], dms: [], friends: [] };
+                for (const c of ["servers", "dms", "friends"]) {
+                    if (Array.isArray(next.logs[c])) next.logs[c] = next.logs[c].filter(x => String(x && x.id) !== rid);
+                }
+            }
+            if (b.clearLogCat) {
+                const cat = String(b.clearLogCat);
+                next.logs = next.logs || { servers: [], dms: [], friends: [] };
+                if (cat === "all") next.logs = { servers: [], dms: [], friends: [] };
+                else if (next.logs[cat]) next.logs[cat] = [];
+            }
+            next.updatedAt = Date.now();
+            try { await env.RANKS.put("sync:" + uid, JSON.stringify(next), { expirationTtl: 15552000 }); }
+            catch (e) { return json({ error: "kv save failed" }, 500); }
+            return json({ ok: true, updatedAt: next.updatedAt });
+        }
+
+        if (req.method === "POST" && url.pathname === "/sync/pull") {
+            if (!checkRate(clientIp, "sync_pull", 60, 60000)) return json({ error: "rate limited" }, 429);
+            let b; try { b = await readJsonBody(req, 4096); } catch { return json({ error: "bad json" }, 400); }
+            const uid = String(b.userId || "").trim();
+            if (!/^\d{15,22}$/.test(uid)) return json({ error: "invalid userId" }, 400);
+            const auth = await verifyOrClaimUser(env, uid, b.authToken);
+            if (!auth.ok) return json({ error: auth.error }, auth.status);
+            let cur = null;
+            try { const raw = await env.RANKS.get("sync:" + uid); if (raw) cur = JSON.parse(raw); } catch { }
+            return json({
+                ok: true,
+                config: (cur && cur.config) || null,
+                folders: (cur && cur.folders) || null,
+                logs: (cur && cur.logs) || { servers: [], dms: [], friends: [] },
+                updatedAt: (cur && cur.updatedAt) || 0
+            });
+        }
+
+        if (req.method === "POST" && url.pathname === "/sync/pair-create") {
+            if (!checkRate(clientIp, "pair_mk", 12, 600000)) return json({ error: "Too many codes created, wait a few minutes" }, 429);
+            let b; try { b = await readJsonBody(req, 4096); } catch { return json({ error: "bad json" }, 400); }
+            const uid = String(b.userId || "").trim();
+            const tok = String(b.authToken || "").trim();
+            if (!/^\d{15,22}$/.test(uid)) return json({ error: "invalid userId" }, 400);
+            const auth = await verifyOrClaimUser(env, uid, tok);
+            if (!auth.ok) return json({ error: auth.error }, auth.status);
+            const rand = new Uint32Array(1);
+            crypto.getRandomValues(rand);
+            const code = String(100000 + (rand[0] % 900000));
+            try {
+                await env.RANKS.put("pair:" + code, JSON.stringify({ userId: uid, authToken: tok, at: Date.now() }), { expirationTtl: 600 });
+            } catch { return json({ error: "Failed to generate code" }, 500); }
+            return json({ ok: true, code, expiresIn: 600 });
+        }
+
+        if (req.method === "POST" && url.pathname === "/sync/pair-claim") {
+            if (!checkRate(clientIp, "pair_claim", 10, 600000)) return json({ error: "Too many attempts, try again in 10 min" }, 429);
+            let b; try { b = await readJsonBody(req, 4096); } catch { return json({ error: "bad json" }, 400); }
+            const code = String(b.code || "").replace(/\D/g, "").trim();
+            if (!/^\d{6}$/.test(code)) return json({ error: "Enter the 6-digit code from PC Skycord" }, 400);
+            let rec = null;
+            try { const raw = await env.RANKS.get("pair:" + code); if (raw) rec = JSON.parse(raw); } catch { }
+            if (!rec || !rec.userId || !rec.authToken) return json({ error: "Code invalid or expired (valid 10 min)" }, 404);
+            const reqUid = String(b.userId || "").trim();
+            if (/^\d{15,22}$/.test(reqUid) && reqUid !== String(rec.userId)) {
+                return json({ error: "Sign in to the same Discord account as on your PC first" }, 403);
+            }
+            try { await env.RANKS.delete("pair:" + code); } catch { }
+            let sync = null;
+            try { const raw = await env.RANKS.get("sync:" + rec.userId); if (raw) sync = JSON.parse(raw); } catch { }
+            return json({ ok: true, userId: rec.userId, authToken: rec.authToken, sync: sync || null });
+        }
+
         // ---- owner-only writes ----
         if (req.method === "POST") {
             if (!checkRate(clientIp, "adm_fail_chk", 1000, 1)) return json({ error: "rate limited" }, 429);

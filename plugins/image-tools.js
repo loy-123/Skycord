@@ -116,6 +116,13 @@ window.Skycord.definePlugin({
         const doSave = async src => {
             if (!src) return;
             const fname = (src.split("/").pop() || "image.png").split("?")[0] || "image.png";
+            if (window.SkycordNative && typeof window.SkycordNative.downloadFile === "function") {
+                try {
+                    window.SkycordNative.downloadFile(src, fname);
+                    api.toast("Downloading " + fname, "#80d09c", 1800);
+                    return;
+                } catch { }
+            }
             try {
                 const r = await fetch(src);
                 if (!r.ok) throw new Error("HTTP " + r.status);
@@ -289,12 +296,48 @@ window.Skycord.definePlugin({
         api.on(document, "mousedown", e => {
             if (fallbackMenu && e.target && !fallbackMenu.contains(e.target)) closeFallback();
         }, true);
+        api.on(document, "touchstart", e => {
+            if (fallbackMenu && e.target && !fallbackMenu.contains(e.target)) closeFallback();
+        }, { passive: true, capture: true });
         api.on(document, "keydown", e => {
             if (e.key === "Escape" && fallbackMenu) closeFallback();
         }, true);
         api.on(document, "scroll", closeFallback, true);
 
+        // Mobile touchscreen support: long-press (520ms) any image, avatar, or banner -> Copy / Save / Open menu
+        let lpTimer = 0, lpFiredAt = 0;
+        if (window.__skycordInfo && window.__skycordInfo.mobile) {
+            let sx = 0, sy = 0;
+            const clearLp = () => { if (lpTimer) { clearTimeout(lpTimer); lpTimer = 0; } };
+            api.on(document, "touchstart", e => {
+                clearLp();
+                if (!e.touches || e.touches.length !== 1) return;
+                const src = extractImageSrc(e.target);
+                if (!src) return;
+                sx = e.touches[0].clientX;
+                sy = e.touches[0].clientY;
+                lpTimer = setTimeout(() => {
+                    lpTimer = 0;
+                    lpFiredAt = Date.now();
+                    openFallbackMenu(sx, sy, src);
+                }, 520);
+            }, { passive: true, capture: true });
+            api.on(document, "touchmove", e => {
+                if (!lpTimer || !e.touches || !e.touches.length) return;
+                if (Math.hypot(e.touches[0].clientX - sx, e.touches[0].clientY - sy) > 10) clearLp();
+            }, { passive: true, capture: true });
+            api.on(document, "touchend", clearLp, true);
+            api.on(document, "touchcancel", clearLp, true);
+            api.on(document, "click", e => {
+                if (Date.now() - lpFiredAt < 450 && !(fallbackMenu && fallbackMenu.contains(e.target))) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }
+            }, true);
+        }
+
         api.cleanup(() => {
+            if (lpTimer) { clearTimeout(lpTimer); lpTimer = 0; }
             stopPendingInject();
             closeFallback();
         });

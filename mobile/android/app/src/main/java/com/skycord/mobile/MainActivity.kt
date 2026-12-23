@@ -289,6 +289,32 @@ class MainActivity : Activity() {
 
     inner class SkycordNativeBridge {
         @JavascriptInterface
+        fun downloadFile(urlStr: String, filename: String) {
+            runOnUiThread {
+                try {
+                    val uri = Uri.parse(urlStr)
+                    if (uri.scheme != "https" && uri.scheme != "http") return@runOnUiThread
+                    val safeName = filename.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "skycord_image.png" }
+                    val req = DownloadManager.Request(uri)
+                    val cookies = CookieManager.getInstance().getCookie(urlStr)
+                    if (!cookies.isNullOrEmpty()) req.addRequestHeader("cookie", cookies)
+                    req.addRequestHeader("User-Agent", DESKTOP_CHROME_UA)
+                    req.setTitle(safeName)
+                    req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName)
+                    val dm = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+                    dm.enqueue(req)
+                    Toast.makeText(this@MainActivity, "Downloading $safeName...", Toast.LENGTH_SHORT).show()
+                } catch (_: Exception) {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(urlStr)))
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun httpRequest(reqId: String, urlStr: String, method: String, headersJson: String, body: String) {
             httpExecutor.execute {
                 var conn: HttpURLConnection? = null

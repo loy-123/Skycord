@@ -2572,7 +2572,68 @@
             title: "Join the official Skycord Discord server"
         }, svgIcon(DISCORD_LOGO_PATH), h("span", null, "Join Skycord Server"));
 
-        side.append(h("div", { class: "ig-side-foot" }, joinServerBtn, userChip, buildVersionBadge()));
+        const openLinkMobileModal = () => {
+            const old = document.getElementById("sc-pair-modal");
+            if (old) old.remove();
+            let uid = "";
+            try {
+                const US = getStore("UserStore");
+                const me = US && US.getCurrentUser && US.getCurrentUser();
+                if (me && me.id) uid = String(me.id);
+            } catch { }
+            const reqId = "pr_" + Date.now();
+            const bg = h("div", {
+                id: "sc-pair-modal",
+                style: "position:fixed;inset:0;z-index:100200;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:16px"
+            });
+            const box = h("div", {
+                style: "width:380px;max-width:94vw;background:#0e121b;border:1px solid rgba(157,191,234,.25);border-radius:16px;padding:20px;color:#eef3fa;font-family:var(--ig-font,Inter,sans-serif);box-shadow:0 24px 64px rgba(0,0,0,.75);text-align:center"
+            });
+            const codeEl = h("div", {
+                style: "margin:14px 0 8px;padding:14px;border-radius:12px;background:#070a10;border:1px solid rgba(157,191,234,.28);font:800 30px/1 var(--ig-mono,Consolas,monospace);letter-spacing:.22em;color:#9dbfea;user-select:text"
+            }, "······");
+            const msgEl = h("div", { style: "font-size:12.5px;color:#8a97ad;margin-bottom:14px;line-height:1.45" },
+                "Syncing your DM folders, enabled plugins & logs to the cloud and generating a 6-digit code...");
+            const closeBtn = h("button", {
+                type: "button",
+                style: "padding:8px 18px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.07);color:#fff;font-weight:700;font-size:13px;cursor:pointer"
+            }, "Close");
+            const cleanup = () => { window.removeEventListener("skycord-pair-res", onRes); bg.remove(); };
+            closeBtn.addEventListener("click", cleanup);
+            bg.addEventListener("click", e => { if (e.target === bg) cleanup(); });
+            const onRes = ev => {
+                const d = ev && ev.detail;
+                if (!d || d.reqId !== reqId) return;
+                window.removeEventListener("skycord-pair-res", onRes);
+                if (d.ok && d.code) {
+                    const fmt = String(d.code).replace(/^(\d{3})(\d{3})$/, "$1 $2");
+                    codeEl.textContent = fmt;
+                    msgEl.innerHTML = "Open <b>Skycord Mobile &rarr; Tools &rarr; Sync with PC</b> and type this code once (valid 10 min). Your DM folders, plugins &amp; logs will stay synced automatically!";
+                } else {
+                    codeEl.textContent = "ERROR";
+                    codeEl.style.color = "#f25f66";
+                    msgEl.textContent = (d && d.error) || "Could not generate code. Make sure Discord was restarted once after updating.";
+                }
+            };
+            window.addEventListener("skycord-pair-res", onRes);
+            box.append(
+                h("div", { style: "font-size:16px;font-weight:800;color:#fff" }, "Link Skycord Mobile"),
+                codeEl, msgEl, closeBtn
+            );
+            bg.append(box);
+            document.body.append(bg);
+            emitIpc("cmd:sync:pair-create:" + JSON.stringify({ reqId, userId: uid }));
+        };
+
+        const linkMobileBtn = !INFO.mobile ? h("button", {
+            type: "button",
+            class: "ig-discord-btn",
+            style: "background:rgba(157,191,234,.12);border-color:rgba(157,191,234,.32);color:#dceaff",
+            title: "Sync DM Folders, Settings & Logs with Skycord Mobile"
+        }, svgIcon("M17 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-5 18a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm5-5H7V5h10v10z"), h("span", null, "Link Mobile (Sync)")) : null;
+        if (linkMobileBtn) linkMobileBtn.addEventListener("click", openLinkMobileModal);
+
+        side.append(h("div", { class: "ig-side-foot" }, linkMobileBtn, joinServerBtn, userChip, buildVersionBadge()));
 
         const stars = h("canvas", { class: "ig-stars" });
         const kids = [stars, side, h("div", { class: "ig-content" }, content)];
@@ -6641,7 +6702,20 @@
         plugins: () => [...plugins.values()].map(p => ({ id: p.id, name: p.name, file: p.file, enabled: isEnabled(p), status: p.status })),
         status: () => Object.fromEntries([...plugins.values()].map(p => [p.id, p.status])),
         enable(id, value = true) { const p = plugins.get(id); if (p) { setEnabled(p, value); refreshPanel(); } return !!p; },
-        open: () => openPanel(0, "plugins"),
+        open: (view = "plugins") => openPanel(0, view || "plugins"),
+        close: () => closePanel(),
+        openPluginModal(id) {
+            const p = plugins.get(id);
+            if (!p) return false;
+            if (!isEnabled(p)) { setEnabled(p, true); refreshPanel(); }
+            if (p.def && typeof p.def.__openModal === "function") { p.def.__openModal(); return true; }
+            return false;
+        },
+        togglePluginRpc() {
+            const p = plugins.get("rich-presence");
+            if (p && p.def && typeof p.def.__toggleRpc === "function") { p.def.__toggleRpc(); return true; }
+            return false;
+        },
         openProfiles: () => openPanel(0, "profiles"),
         openProfile: () => openPanel(0, "profile"),
         openPerformance: () => openPanel(0, "performance"),

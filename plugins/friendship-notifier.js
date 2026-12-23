@@ -238,6 +238,34 @@ window.Skycord.definePlugin({
         const saveLog = () => scheduleFnSave();
         const changed = () => { try { api.logs && api.logs.refresh(); } catch { } };
 
+        api.on(window, "skycord-cloud-sync", () => {
+            try {
+                const fl = window.__skycordDiskLogs && Array.isArray(window.__skycordDiskLogs.friends)
+                    ? window.__skycordDiskLogs.friends : null;
+                if (!fl || !fl.length) return;
+                const hasId = new Set(entries.map(r => String(r && r.id)));
+                let added = 0;
+                for (const item of fl) {
+                    if (!item || !item.id || hasId.has(String(item.id))) continue;
+                    const rec = Object.assign({ category: "friends" }, item);
+                    if (!rec.content) rec.content = rec.text;
+                    entries.push(rec);
+                    hasId.add(String(rec.id));
+                    if (rec.kind && rec.uid && !notified[rec.kind + ":" + rec.uid]) {
+                        notified[rec.kind + ":" + rec.uid] = Number(rec.ts) || Date.now();
+                    }
+                    added++;
+                }
+                if (added) {
+                    entries.sort((a, b) => Number(b.ts || 0) - Number(a.ts || 0));
+                    entries = entries.slice(0, MAX_LOG);
+                    persistNotified();
+                    scheduleFnSave();
+                    changed();
+                }
+            } catch { }
+        });
+
         if (api.logs) api.logs.register({
             kind: "friends",
             title: "Friend activity",

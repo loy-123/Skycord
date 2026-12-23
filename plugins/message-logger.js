@@ -956,6 +956,30 @@ window.Skycord.definePlugin({
             if (log.length) schedule(250);
         }, { throttle: 750 });
         api.on(window, "popstate", () => schedule(200));
+        api.on(window, "skycord-cloud-sync", () => {
+            try {
+                const dl = window.__skycordDiskLogs;
+                if (!dl) return;
+                const incoming = [
+                    ...(Array.isArray(dl.servers) ? dl.servers : []),
+                    ...(Array.isArray(dl.dms) ? dl.dms : [])
+                ];
+                let added = 0;
+                for (const d of incoming) {
+                    if (!d || !d.id || logged.has(String(d.id))) continue;
+                    const rec = Object.assign({ attachments: [], links: [] }, d, { id: String(d.id) });
+                    log.push(rec);
+                    logged.add(rec.id);
+                    added++;
+                }
+                if (added) {
+                    if (log.length > MAX) log = log.slice(-MAX);
+                    save();
+                    changed();
+                    schedule(120);
+                }
+            } catch { }
+        });
 
         // ---------- log management ----------
         function syncDiskLogCache(cat, removeId) {

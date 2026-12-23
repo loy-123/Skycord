@@ -156,13 +156,17 @@ window.Skycord.definePlugin({
             return out;
         }
 
-        function mergeIntoFolderStore(target, incoming) {
+        function mergeIntoFolderStore(target, incoming, overwriteExisting = false) {
             const norm = normalizeFolderStore(incoming);
             let changed = false;
             for (const [uid, list] of Object.entries(norm.byAccount)) {
-                if (!Object.prototype.hasOwnProperty.call(target.byAccount, uid)) {
-                    target.byAccount[uid] = list;
-                    changed = true;
+                if (overwriteExisting || !Object.prototype.hasOwnProperty.call(target.byAccount, uid)) {
+                    const prevStr = JSON.stringify(target.byAccount[uid] || null);
+                    const nextStr = JSON.stringify(list);
+                    if (prevStr !== nextStr) {
+                        target.byAccount[uid] = list;
+                        changed = true;
+                    }
                 }
             }
             if (target.legacy.length === 0 && norm.legacy.length > 0 && Object.keys(target.byAccount).length === 0) {
@@ -214,6 +218,21 @@ window.Skycord.definePlugin({
         loadFromIDB(raw => {
             if (!running) return;
             if (mergeIntoFolderStore(folderStore, raw)) {
+                syncAccountFolders(getDMListUl(), true);
+                scheduleReconcile(0);
+            }
+        });
+
+        api.on(window, "skycord-cloud-sync", e => {
+            if (!running) return;
+            const incoming = (e && e.detail && e.detail.folders) || window.__skycordDiskFolders;
+            if (!incoming) return;
+            if (mergeIntoFolderStore(folderStore, incoming, true)) {
+                const payload = { version: 2, byAccount: folderStore.byAccount };
+                if (folderStore.legacy && folderStore.legacy.length > 0) payload.legacy = folderStore.legacy;
+                window.__skycordDiskFolders = payload;
+                try { localStorage.setItem("skycord_dm_folders_v2", JSON.stringify(payload)); } catch { }
+                saveToIDB(payload);
                 syncAccountFolders(getDMListUl(), true);
                 scheduleReconcile(0);
             }
@@ -3199,6 +3218,68 @@ window.Skycord.definePlugin({
         document.addEventListener("scroll", onMenuScroll, true);
         document.addEventListener("keydown", onMenuKey, true);
 
+        // Mobile touchscreen support: long-press a DM to add/move folders, long-press a folder header to edit/rename
+        let mobLpTimer = 0, mobLpFiredAt = 0, mobSx = 0, mobSy = 0;
+        const clearMobLp = () => { if (mobLpTimer) { clearTimeout(mobLpTimer); mobLpTimer = 0; } };
+        const onMobTouchStart = e => {
+            if (!running) return;
+            if (bdfMenu || bdfSubMenu) {
+                const t0 = e.target;
+                if (t0 && !((bdfMenu && bdfMenu.contains(t0)) || (bdfSubMenu && bdfSubMenu.contains(t0)))) closeBdfMenu(false);
+            }
+            if (!(window.__skycordInfo && window.__skycordInfo.mobile)) return;
+            clearMobLp();
+            if (!e.touches || e.touches.length !== 1) return;
+            const t = e.target;
+            if (!t || !t.closest || t.closest("button") || t.closest(".bdf-actions")) return;
+            if (!t.closest(DM_AREA_SEL)) return;
+
+            const touch = e.touches[0];
+            mobSx = touch.clientX;
+            mobSy = touch.clientY;
+
+            const folderHeader = t.closest(".bdf-folder-header");
+            if (folderHeader) {
+                const fId = folderHeader.getAttribute("data-folder-id");
+                const folder = findFolderById(fId);
+                if (folder) {
+                    mobLpTimer = setTimeout(() => {
+                        mobLpTimer = 0;
+                        mobLpFiredAt = Date.now();
+                        showFolderModal(folder, false);
+                    }, 520);
+                }
+                return;
+            }
+
+            const item = findDMItemElement(t) || t.closest('a[href^="/channels/@me/"]');
+            if (!item) return;
+            const chId = getDMChannelIdFromElement(item);
+            if (!chId || chId === "@me" || !/^\d+$/.test(String(chId))) return;
+            mobLpTimer = setTimeout(() => {
+                mobLpTimer = 0;
+                mobLpFiredAt = Date.now();
+                openDMContextMenu(String(chId), mobSx, mobSy);
+            }, 520);
+        };
+        const onMobTouchMove = e => {
+            if (!mobLpTimer || !e.touches || !e.touches.length) return;
+            if (Math.hypot(e.touches[0].clientX - mobSx, e.touches[0].clientY - mobSy) > 10) clearMobLp();
+        };
+        const onMobLpClickGuard = e => {
+            if (Date.now() - mobLpFiredAt < 450) {
+                const t = e.target;
+                if (t && ((bdfMenu && bdfMenu.contains(t)) || (bdfSubMenu && bdfSubMenu.contains(t)) || t.closest(".bdf-modal-backdrop"))) return;
+                e.preventDefault();
+                e.stopPropagation();
+            }
+        };
+        document.addEventListener("touchstart", onMobTouchStart, { passive: true, capture: true });
+        document.addEventListener("touchmove", onMobTouchMove, { passive: true, capture: true });
+        document.addEventListener("touchend", clearMobLp, true);
+        document.addEventListener("touchcancel", clearMobLp, true);
+        document.addEventListener("click", onMobLpClickGuard, true);
+
         // ==================== Observers & Lifecycle ====================
         function ensureObserved() {
             resolveStores();
@@ -3259,6 +3340,12 @@ window.Skycord.definePlugin({
             document.removeEventListener("mousedown", onMenuDocClick, true);
             document.removeEventListener("scroll", onMenuScroll, true);
             document.removeEventListener("keydown", onMenuKey, true);
+            clearMobLp();
+            document.removeEventListener("touchstart", onMobTouchStart, true);
+            document.removeEventListener("touchmove", onMobTouchMove, true);
+            document.removeEventListener("touchend", clearMobLp, true);
+            document.removeEventListener("touchcancel", clearMobLp, true);
+            document.removeEventListener("click", onMobLpClickGuard, true);
 
             for (const fn of storeCleanups) { try { fn(); } catch { } }
             storeCleanups.length = 0;

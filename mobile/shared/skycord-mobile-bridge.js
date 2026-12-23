@@ -1,10 +1,12 @@
-// Skycord Mobile Bridge & Native-Style Shell v2 (Android + iOS WebView)
+// Skycord Mobile Bridge & Native-Style Shell v2.2 (Android + iOS WebView)
 // Runs inside https://discord.com/app:
 // - Native CORS-free HTTP bridge (Kotlin / Swift) replacing Electron loader.js
-// - Loads real Skycord renderer.js + mobile-compatible plugins (auto-synced from GitHub)
-// - Native mobile UX: full-screen Browse (Servers + Channels/DMs) <-> full-screen Chat,
+// - Loads real Skycord renderer.js + ALL 33 mobile-compatible plugins (auto-synced from GitHub)
+// - Bidirectional Cloud Sync with Desktop PC (6-digit pairing code): transfers DM Folders,
+//   Enabled Plugins, Plugin Settings, Deleted Message Logs & Friend Activity Logs both ways
+// - Native mobile UX: full-screen Main (Servers + Channels/DMs) <-> full-screen Chat/Friends,
 //   clean 4-tab Bottom Navigation Bar, Quick Tools sheet, header Back button, edge swipe,
-//   keyboard-aware layout, and mobile-optimized Skycord Settings panel (zero floating clutter).
+//   keyboard-aware layout, and responsive mobile UI for Settings, Chess, RPC Studio & DM Folders.
 
 (() => {
     if (window.__skycordMobileInit) return;
@@ -12,11 +14,12 @@
 
     const RANKS_API = "https://beecord-ranks.stxrdy123.workers.dev";
     const RAW_BASE = "https://raw.githubusercontent.com/loy-123/Skycord/main";
-    const MOBILE_VERSION = "2.1.0";
+    const MOBILE_VERSION = "2.2.0";
     const PLATFORM = /iPhone|iPad|iPod/i.test(navigator.userAgent || "") || !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.skycord)
         ? "ios"
         : "android";
 
+    // All 33 Skycord plugins verified 100% browser/WebView-safe (covers every desktop plugin except Windows-only Spotify WinRT)
     const MOBILE_PLUGINS = [
         "auto-translator.js",
         "read-receipts.js",
@@ -29,6 +32,15 @@
         "media-save-alerts.js",
         "show-usernames.js",
         "full-timestamps.js",
+        "call-timer.js",
+        "image-tools.js",
+        "volume-mixer.js",
+        "device-detector.js",
+        "fake-voice.js",
+        "leak-guard.js",
+        "typing-sounds.js",
+        "voice-double-click.js",
+        "view-icons.js",
         "clear-urls.js",
         "fix-embeds.js",
         "link-safety.js",
@@ -48,6 +60,7 @@
     const FLD_KEY = "skycord_mobile_disk_folders_v1";
     const LOG_KEY = "skycord_mobile_disk_logs_v1";
     const TOK_KEY = "skycord_mobile_auth_tokens_v1";
+    const PAIRED_KEY = "skycord_mobile_paired_uids_v1";
     const CACHE_PREFIX = "skycord_mobile_code_v1:";
     const META_KEY = "skycord_mobile_sync_ts";
 
@@ -143,13 +156,40 @@
             .finally(() => { if (t) clearTimeout(t); });
     }
 
-    // ---------- Auth Tokens & Device HWID ----------
+    // ---------- Auth Tokens, Pairing State & Device HWID ----------
     const authTokens = safeJson(safeGet(TOK_KEY), {});
+    const pairedUids = safeJson(safeGet(PAIRED_KEY), {});
+    let activeUserId = "";
+    let needsPair = false;
+    let lastCloudSyncAt = 0;
+
     const getAuthToken = uid => (uid && authTokens[String(uid)]) || "";
-    const saveAuthToken = (uid, tok) => {
+    const saveAuthToken = (uid, tok, markPaired = false) => {
         if (!uid || !tok) return;
-        authTokens[String(uid)] = String(tok);
+        const k = String(uid);
+        authTokens[k] = String(tok);
         safeSet(TOK_KEY, JSON.stringify(authTokens));
+        if (markPaired) {
+            pairedUids[k] = Date.now();
+            safeSet(PAIRED_KEY, JSON.stringify(pairedUids));
+            needsPair = false;
+            updateToolsBadge();
+        }
+    };
+    const isPaired = uid => !!(uid && pairedUids[String(uid)]);
+    const genHexToken = () => {
+        const arr = new Uint8Array(32);
+        try { crypto.getRandomValues(arr); } catch { for (let i = 0; i < 32; i++) arr[i] = Math.floor(Math.random() * 256); }
+        return [...arr].map(b => b.toString(16).padStart(2, "0")).join("");
+    };
+    const ensureAuthToken = uid => {
+        if (!uid) return "";
+        const k = String(uid);
+        if (!authTokens[k] || authTokens[k].length < 24) {
+            authTokens[k] = genHexToken();
+            safeSet(TOK_KEY, JSON.stringify(authTokens));
+        }
+        return authTokens[k];
     };
     const getMobileHwid = () => {
         let id = safeGet("skycord_mobile_hwid");
@@ -164,8 +204,15 @@
 
     // ---------- Globals Expected by renderer.js & Plugins ----------
     window.__skycordInfo = { version: "Mobile " + MOBILE_VERSION, mobile: true, platform: PLATFORM, safeMode: null };
-    window.__skycordDiskConfig = safeJson(safeGet(CFG_KEY), null);
-    window.__skycordDiskFolders = safeJson(safeGet(FLD_KEY), null);
+
+    // Ensure onboarding wizard doesn't pop up on mobile; keep stored disk config intact
+    let initCfg = safeJson(safeGet(CFG_KEY), null);
+    if (!initCfg || typeof initCfg !== "object") {
+        initCfg = safeJson(safeGet("skycord_config_v1"), null) || { enabled: {}, settings: {}, themes: [], themeUrls: {}, favorites: [], flags: { onboarded: true } };
+    }
+    initCfg.flags = Object.assign({}, initCfg.flags, { onboarded: true });
+    window.__skycordDiskConfig = initCfg;
+    window.__skycordDiskFolders = safeJson(safeGet(FLD_KEY), null) || safeJson(safeGet("skycord_dm_folders_v2"), null);
     window.__skycordDiskLogs = safeJson(safeGet(LOG_KEY), { servers: [], dms: [], friends: [] });
     window.__skycordThemes = window.__skycordThemes || [];
     window.__skycordRanks = window.__skycordRanks || {
@@ -184,6 +231,211 @@
     if (!safeGet("skycord_lite_mode")) safeSet("skycord_lite_mode", "on");
 
     const emitEvent = (name, detail) => { try { window.dispatchEvent(new CustomEvent(name, { detail })); } catch { } };
+
+    // ---------- Bidirectional Cloud Sync (PC <-> Mobile) ----------
+    let cloudPushTimer = 0;
+    let cloudPushExtra = {};
+    let cloudPullIv = 0;
+
+    function mergeLogsById(localArr, remoteArr, cap = 300) {
+        const out = [];
+        const seen = new Set();
+        const add = list => {
+            if (!Array.isArray(list)) return;
+            for (const x of list) {
+                if (!x || !x.id) continue;
+                const id = String(x.id);
+                if (seen.has(id)) continue;
+                seen.add(id);
+                out.push(x);
+            }
+        };
+        add(localArr);
+        add(remoteArr);
+        out.sort((a, b) => Number(a.ts || a.deleted || 0) - Number(b.ts || b.deleted || 0));
+        return out.slice(-cap);
+    }
+
+    function applyCloudSync(syncData, opts = {}) {
+        if (!syncData || typeof syncData !== "object") return false;
+        let changedAny = false;
+
+        // 1. Sync Config (enabled plugins + plugin settings, skipping Windows-only Spotify)
+        if (syncData.config && typeof syncData.config === "object") {
+            const localCfg = safeJson(safeGet("skycord_config_v1"), null)
+                || safeJson(safeGet(CFG_KEY), null)
+                || { enabled: {}, settings: {}, themes: [], themeUrls: {}, favorites: [], flags: { onboarded: true } };
+            const mergedEnabled = Object.assign({}, localCfg.enabled || {}, syncData.config.enabled || {});
+            delete mergedEnabled.spotify; // Windows WinRT only
+            const mergedSettings = Object.assign({}, localCfg.settings || {});
+            if (syncData.config.settings && typeof syncData.config.settings === "object") {
+                for (const [pid, pval] of Object.entries(syncData.config.settings)) {
+                    if (pid === "spotify") continue;
+                    if (pval && typeof pval === "object" && !Array.isArray(pval)) {
+                        mergedSettings[pid] = Object.assign({}, mergedSettings[pid] || {}, pval);
+                    } else {
+                        mergedSettings[pid] = pval;
+                    }
+                }
+            }
+            const nextCfg = Object.assign({}, localCfg, {
+                enabled: mergedEnabled,
+                settings: mergedSettings,
+                themes: Array.isArray(syncData.config.themes) ? syncData.config.themes : (localCfg.themes || []),
+                favorites: Array.isArray(syncData.config.favorites) ? syncData.config.favorites : (localCfg.favorites || []),
+                flags: Object.assign({}, localCfg.flags || {}, syncData.config.flags || {}, { onboarded: true })
+            });
+            const nextStr = JSON.stringify(nextCfg);
+            if (nextStr !== safeGet(CFG_KEY)) {
+                window.__skycordDiskConfig = nextCfg;
+                safeSet(CFG_KEY, nextStr);
+                safeSet("skycord_config_v1", nextStr);
+                changedAny = true;
+            }
+        }
+
+        // 2. Sync Per-Account DM Folders
+        if (syncData.folders && typeof syncData.folders === "object") {
+            const localFld = window.__skycordDiskFolders || safeJson(safeGet(FLD_KEY), null) || { version: 2, byAccount: {} };
+            const byAcc = Object.assign({}, (localFld && localFld.byAccount) || {});
+            const remAcc = syncData.folders.byAccount && typeof syncData.folders.byAccount === "object"
+                ? syncData.folders.byAccount : null;
+            if (remAcc) {
+                for (const [uid, list] of Object.entries(remAcc)) {
+                    if (/^\d{15,22}$/.test(uid) && Array.isArray(list)) {
+                        byAcc[uid] = list;
+                    }
+                }
+            } else if (Array.isArray(syncData.folders) && activeUserId) {
+                byAcc[activeUserId] = syncData.folders;
+            }
+            const nextFld = { version: 2, byAccount: byAcc };
+            const nextStr = JSON.stringify(nextFld);
+            if (nextStr !== safeGet(FLD_KEY)) {
+                window.__skycordDiskFolders = nextFld;
+                safeSet(FLD_KEY, nextStr);
+                safeSet("skycord_dm_folders_v2", nextStr);
+                changedAny = true;
+            }
+        }
+
+        // 3. Sync Deleted Message Logs & Friend Activity Logs
+        if (syncData.logs && typeof syncData.logs === "object") {
+            const cur = window.__skycordDiskLogs || { servers: [], dms: [], friends: [] };
+            const nextLogs = {
+                servers: mergeLogsById(cur.servers, syncData.logs.servers, 300),
+                dms: mergeLogsById(cur.dms, syncData.logs.dms, 300),
+                friends: mergeLogsById(cur.friends, syncData.logs.friends, 300)
+            };
+            const nextStr = JSON.stringify(nextLogs);
+            if (nextStr !== safeGet(LOG_KEY)) {
+                window.__skycordDiskLogs = nextLogs;
+                safeSet(LOG_KEY, nextStr);
+                // Keep message-logger localStorage cache aligned too
+                try {
+                    const existingMsg = safeJson(safeGet("skycord_msglog_v1"), []);
+                    const combinedMsg = mergeLogsById(existingMsg, [...nextLogs.servers, ...nextLogs.dms], 600);
+                    safeSet("skycord_msglog_v1", JSON.stringify(combinedMsg));
+                } catch { }
+                changedAny = true;
+            }
+        }
+
+        lastCloudSyncAt = Date.now();
+        emitEvent("skycord-cloud-sync", {
+            folders: window.__skycordDiskFolders,
+            logs: window.__skycordDiskLogs,
+            config: window.__skycordDiskConfig
+        });
+
+        if (opts.reload) {
+            setTimeout(() => location.reload(), 650);
+        }
+        return changedAny;
+    }
+
+    async function pullCloudSync(uid, opts = {}) {
+        const targetUid = String(uid || activeUserId || "");
+        if (!/^\d{15,22}$/.test(targetUid)) return { ok: false, error: "Not logged in" };
+        const tok = ensureAuthToken(targetUid);
+        const res = await nativeHttp(RANKS_API + "/sync/pull", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ userId: targetUid, authToken: tok }),
+            timeoutMs: 8000
+        });
+        if (res.status === 403) {
+            needsPair = true;
+            updateToolsBadge();
+            return { ok: false, status: 403, needsPair: true, error: "Link with PC to sync this account" };
+        }
+        const d = safeJson(res.text, {});
+        if (res.ok && d && d.ok) {
+            needsPair = false;
+            updateToolsBadge();
+            applyCloudSync(d, opts);
+            return { ok: true, updatedAt: d.updatedAt || 0 };
+        }
+        return { ok: false, status: res.status, error: (d && d.error) || ("HTTP " + res.status) };
+    }
+
+    async function pushCloudSyncNow(extra = {}) {
+        const uid = String(activeUserId || "");
+        if (!/^\d{15,22}$/.test(uid) || needsPair) return;
+        const tok = ensureAuthToken(uid);
+        const cfg = window.__skycordDiskConfig || safeJson(safeGet(CFG_KEY), null);
+        const folders = window.__skycordDiskFolders || safeJson(safeGet(FLD_KEY), null);
+        const logs = window.__skycordDiskLogs || { servers: [], dms: [], friends: [] };
+        const payload = Object.assign({
+            userId: uid,
+            authToken: tok,
+            config: cfg || undefined,
+            folders: folders || undefined,
+            logs: {
+                servers: Array.isArray(logs.servers) ? logs.servers.slice(-250) : [],
+                dms: Array.isArray(logs.dms) ? logs.dms.slice(-250) : [],
+                friends: Array.isArray(logs.friends) ? logs.friends.slice(-250) : []
+            }
+        }, extra);
+        const res = await nativeHttp(RANKS_API + "/sync/push", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+            timeoutMs: 9000
+        });
+        if (res.status === 403) {
+            needsPair = true;
+            updateToolsBadge();
+        }
+    }
+
+    function scheduleMobilePush(extra = {}) {
+        if (!activeUserId || needsPair) return;
+        if (extra && typeof extra === "object") Object.assign(cloudPushExtra, extra);
+        if (cloudPushTimer) clearTimeout(cloudPushTimer);
+        cloudPushTimer = setTimeout(() => {
+            cloudPushTimer = 0;
+            const ex = cloudPushExtra;
+            cloudPushExtra = {};
+            pushCloudSyncNow(ex).catch(() => { });
+        }, 2400);
+    }
+
+    function ensureCloudSyncLoop(uid) {
+        if (!uid || !/^\d{15,22}$/.test(String(uid))) return;
+        const firstTime = activeUserId !== String(uid);
+        activeUserId = String(uid);
+        if (firstTime) {
+            pullCloudSync(activeUserId).catch(() => { });
+        }
+        if (!cloudPullIv) {
+            cloudPullIv = setInterval(() => {
+                if (!document.hidden && activeUserId && !needsPair) {
+                    pullCloudSync(activeUserId).catch(() => { });
+                }
+            }, 180000);
+        }
+    }
 
     // ---------- Cloud Bridge Handlers (replaces Electron loader.js) ----------
     async function handleTranslate(payload) {
@@ -230,11 +482,12 @@
     async function handleProfileSave(payload) {
         const reqId = payload && payload.reqId ? String(payload.reqId) : "";
         const body = Object.assign({}, payload);
-        const tok = getAuthToken(body.userId);
+        const tok = ensureAuthToken(body.userId);
         if (tok) body.authToken = tok;
         const res = await nativeHttp(RANKS_API + "/profile/save", {
             method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
         });
+        if (res.status === 403) { needsPair = true; updateToolsBadge(); }
         const d = safeJson(res.text, {});
         if (res.ok && d && d.ok) {
             if (d.customProfiles) {
@@ -243,7 +496,10 @@
             }
             emitEvent("skycord-profile-save-res", { reqId, ok: true, profile: d.profile || null });
         } else {
-            emitEvent("skycord-profile-save-res", { reqId, ok: false, status: res.status, error: (d && d.error) || ("HTTP " + res.status) });
+            const errMsg = res.status === 403
+                ? "Połącz telefon z PC w Tools -> Sync with PC, żeby edytować profil z telefonu"
+                : ((d && d.error) || ("HTTP " + res.status));
+            emitEvent("skycord-profile-save-res", { reqId, ok: false, status: res.status, error: errMsg });
         }
     }
 
@@ -262,11 +518,12 @@
         const opts = { method, timeoutMs: 7000 };
         if (method === "POST") {
             const bodyObj = Object.assign({}, (payload && payload.body && typeof payload.body === "object") ? payload.body : {});
-            if (bodyObj.userId) { const tok = getAuthToken(bodyObj.userId); if (tok) bodyObj.authToken = tok; }
+            if (bodyObj.userId) { const tok = ensureAuthToken(bodyObj.userId); if (tok) bodyObj.authToken = tok; }
             opts.headers = { "Content-Type": "application/json" };
             opts.body = JSON.stringify(bodyObj);
         }
         const res = await nativeHttp(RANKS_API + p, opts);
+        if (res.status === 403) { needsPair = true; updateToolsBadge(); }
         const data = safeJson(res.text, {});
         emitEvent(eventName, {
             reqId, ok: res.ok && !!(data && data.ok !== false), status: res.status,
@@ -277,20 +534,69 @@
     async function handleRanksSeen(rawPayload) {
         const info = safeJson(rawPayload, null);
         if (!info || !info.userId) return;
+        const uid = String(info.userId);
+        const tok = ensureAuthToken(uid);
+        ensureCloudSyncLoop(uid);
         const body = Object.assign({}, info, {
             hwid: getMobileHwid(),
             version: "Mobile " + MOBILE_VERSION + " (" + PLATFORM + ")",
-            authToken: getAuthToken(info.userId) || undefined
+            authToken: tok
         });
         const res = await nativeHttp(RANKS_API + "/seen", {
             method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), timeoutMs: 6000
         });
+        if (res.status === 403) {
+            needsPair = true;
+            updateToolsBadge();
+            return;
+        }
         const d = safeJson(res.text, {});
-        if (d && d.authToken) saveAuthToken(info.userId, d.authToken);
+        if (d && d.authToken) saveAuthToken(uid, d.authToken);
         if (d && (d.ranks || d.users || d.customProfiles)) {
             window.__skycordRanks = Object.assign({}, window.__skycordRanks, d);
             emitEvent("skycord-ranks");
         }
+    }
+
+    function handleRpcUpload(payload) {
+        const reqId = payload && payload.reqId ? String(payload.reqId) : "";
+        if (!reqId) return;
+        // Ack immediately so rich-presence.js doesn't show the desktop restart message
+        emitEvent("skycord-rpc-upload-res", { reqId, ack: true });
+        const inp = document.createElement("input");
+        inp.type = "file";
+        inp.accept = "image/png,image/jpeg,image/gif,image/webp,.gif,.png,.jpg,.jpeg,.webp";
+        inp.style.display = "none";
+        document.body.appendChild(inp);
+        let done = false;
+        const finish = res => {
+            if (done) return;
+            done = true;
+            try { inp.remove(); } catch { }
+            emitEvent("skycord-rpc-upload-res", Object.assign({ reqId }, res));
+        };
+        inp.addEventListener("change", async () => {
+            const file = inp.files && inp.files[0];
+            if (!file) { finish({ ok: false, canceled: true }); return; }
+            if (file.size > 20 * 1024 * 1024) { finish({ ok: false, error: "File too large (max 20 MB)" }); return; }
+            try {
+                const fd = new FormData();
+                fd.append("file", file, file.name);
+                const r = await fetch("https://tmpfiles.org/api/v1/upload", { method: "POST", body: fd });
+                const j = await r.json().catch(() => null);
+                const rawUrl = j && j.data && j.data.url ? String(j.data.url) : "";
+                if (rawUrl) {
+                    const url = rawUrl.replace(/^http:\/\//i, "https://").replace("tmpfiles.org/", "tmpfiles.org/dl/");
+                    finish({ ok: true, url, fileName: file.name });
+                    return;
+                }
+                finish({ ok: false, error: "Upload server returned no URL" });
+            } catch (err) {
+                finish({ ok: false, error: (err && err.message) || "Upload failed" });
+            }
+        });
+        inp.addEventListener("cancel", () => finish({ ok: false, canceled: true }));
+        inp.click();
     }
 
     function dispatchMobileCommand(cmd) {
@@ -300,11 +606,30 @@
             if (cmd.startsWith("cmd:bc:handle-check:")) { const p = safeJson(cmd.slice(20).trim(), null); if (p) handleHandleCheck(p); return true; }
             if (cmd.startsWith("cmd:bc:chess:")) { const p = safeJson(cmd.slice(13).trim(), null); if (p) handleWorkerProxy("skycord-chess-res", "/chess/", p); return true; }
             if (cmd.startsWith("cmd:bc:social:")) { const p = safeJson(cmd.slice(14).trim(), null); if (p) handleWorkerProxy("skycord-social-res", "/social/", p); return true; }
+            if (cmd.startsWith("cmd:bc:rpc-upload:")) { const p = safeJson(cmd.slice(18).trim(), null); if (p) handleRpcUpload(p); return true; }
             if (cmd.startsWith("cmd:ranks:seen:")) { handleRanksSeen(cmd.slice(15).trim()); return true; }
             if (cmd.startsWith("cmd:bc:vote:")) { const p = safeJson(cmd.slice(12).trim(), null); if (p) nativeHttp(RANKS_API + "/poll/vote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) }); return true; }
             if (cmd.startsWith("cmd:bc:join:")) { const p = safeJson(cmd.slice(12).trim(), null); if (p) nativeHttp(RANKS_API + "/giveaway/join", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) }); return true; }
-            if (cmd.startsWith("cmd:save-config:")) { const raw = cmd.slice(16).trim(); const parsed = safeJson(raw, null); if (parsed) { window.__skycordDiskConfig = parsed; safeSet(CFG_KEY, raw); } return true; }
-            if (cmd.startsWith("cmd:save-folders:")) { const raw = cmd.slice(17).trim(); const parsed = safeJson(raw, null); if (parsed) { window.__skycordDiskFolders = parsed; safeSet(FLD_KEY, raw); } return true; }
+            if (cmd.startsWith("cmd:save-config:")) {
+                const raw = cmd.slice(16).trim();
+                const parsed = safeJson(raw, null);
+                if (parsed) {
+                    window.__skycordDiskConfig = parsed;
+                    safeSet(CFG_KEY, raw);
+                    scheduleMobilePush();
+                }
+                return true;
+            }
+            if (cmd.startsWith("cmd:save-folders:")) {
+                const raw = cmd.slice(17).trim();
+                const parsed = safeJson(raw, null);
+                if (parsed) {
+                    window.__skycordDiskFolders = parsed;
+                    safeSet(FLD_KEY, raw);
+                    scheduleMobilePush();
+                }
+                return true;
+            }
             if (cmd.startsWith("cmd:log-entry:")) {
                 const entry = safeJson(cmd.slice(14).trim(), null);
                 if (entry && entry.id) {
@@ -316,6 +641,7 @@
                         if (logs[cat].length > 300) logs[cat] = logs[cat].slice(-300);
                         window.__skycordDiskLogs = logs;
                         safeSet(LOG_KEY, JSON.stringify(logs));
+                        scheduleMobilePush();
                     }
                 }
                 return true;
@@ -327,6 +653,7 @@
                         if (Array.isArray(window.__skycordDiskLogs[k])) window.__skycordDiskLogs[k] = window.__skycordDiskLogs[k].filter(x => String(x && x.id) !== String(p.id));
                     }
                     safeSet(LOG_KEY, JSON.stringify(window.__skycordDiskLogs));
+                    scheduleMobilePush({ removeLogId: String(p.id) });
                 }
                 return true;
             }
@@ -337,6 +664,7 @@
                 else if (logs[cat]) logs[cat] = [];
                 window.__skycordDiskLogs = logs;
                 safeSet(LOG_KEY, JSON.stringify(logs));
+                scheduleMobilePush({ clearLogCat: cat || "all" });
                 return true;
             }
         } catch { }
@@ -401,7 +729,7 @@ body.sc-mob-kb #app-mount {
     bottom: 0px !important;
 }
 
-/* Kill Discord's desktop top titlebar completely (fixes Direct Messages/Friends overlapping RPC, Cloud, Inbox, ?) */
+/* Kill Discord's desktop top titlebar completely */
 div[class*="base_"] > div[class*="bar_"],
 div[class*="bar_"][class*="systemBar_"],
 div[class*="titleBar_"],
@@ -435,7 +763,7 @@ div[class*="base_"] {
         overflow: hidden !important;
     }
 
-    /* ================= MODE 1: BROWSE (Full-screen Servers + Channels/DMs, ZERO chat bleed!) ================= */
+    /* ================= MODE 1: MAIN / BROWSE (Full-screen Servers + Channels/DMs) ================= */
     body.sc-mob-browse div[class*="base_"] > div[class*="content_"] > :not([class*="sidebar_"]):not(nav[class*="guilds_"]),
     body.sc-mob-browse div[class*="page_"],
     body.sc-mob-browse div[class*="chat_"],
@@ -548,7 +876,7 @@ div[class*="base_"] {
         box-sizing: border-box !important;
     }
 
-    /* ================= MODE 2: CHAT / FRIENDS (Full-screen Content, ZERO sidebar clutter!) ================= */
+    /* ================= MODE 2: CHAT / FRIENDS (Full-screen Content) ================= */
     body.sc-mob-chat div[class*="sidebar_"],
     body.sc-mob-chat nav[class*="guilds_"],
     body.sc-mob-chat div[class*="sidebarList_"],
@@ -586,7 +914,7 @@ div[class*="base_"] {
         min-width: 0 !important;
     }
 
-    /* Clean compact chat header: hide squished desktop search input & desktop help/inbox clutter */
+    /* Clean compact chat header */
     section[class*="title_"] div[class*="search_"],
     header[class*="header_"] div[class*="search_"],
     section[class*="title_"] [aria-label="Help"],
@@ -611,7 +939,7 @@ div[class*="base_"] {
         display: none !important;
     }
 
-    /* Clean spacious mobile message composer (hide desktop Gift / Sticker / App-Launcher clutter) */
+    /* Clean spacious mobile message composer */
     form[class*="form_"] {
         padding-left: 8px !important;
         padding-right: 8px !important;
@@ -664,7 +992,6 @@ div[class*="base_"] {
         padding: 0 !important;
         z-index: 95000 !important;
     }
-    /* Override desktop 2-column (218px 1fr) .ig-window into a clean 1-column mobile layout */
     #skycord-panel .ig-window {
         display: flex !important;
         flex-direction: column !important;
@@ -676,7 +1003,6 @@ div[class*="base_"] {
     #skycord-panel .ig-stars {
         display: none !important;
     }
-    /* Top horizontal scrollable section tabs */
     #skycord-panel .ig-side {
         display: flex !important;
         flex-direction: row !important;
@@ -714,7 +1040,6 @@ div[class*="base_"] {
         margin-left: 2px !important;
         font-size: 10.5px !important;
     }
-    /* Close button docked cleanly in top-right of the tab strip */
     #skycord-panel .fc-close {
         position: absolute !important;
         top: 10px !important;
@@ -724,7 +1049,6 @@ div[class*="base_"] {
         height: 32px !important;
         background: rgba(255,255,255,.08) !important;
     }
-    /* Full-width content workspace */
     #skycord-panel .ig-content {
         flex: 1 1 0% !important;
         width: 100% !important;
@@ -746,13 +1070,8 @@ div[class*="base_"] {
         width: 100% !important;
         gap: 8px !important;
     }
-    #skycord-panel .fc-top h1 {
-        font-size: 20px !important;
-    }
-    #skycord-panel .fc-top .fc-sub {
-        font-size: 11.5px !important;
-        white-space: nowrap !important;
-    }
+    #skycord-panel .fc-top h1 { font-size: 20px !important; }
+    #skycord-panel .fc-top .fc-sub { font-size: 11.5px !important; white-space: nowrap !important; }
     #skycord-panel .fc-top-right {
         display: flex !important;
         align-items: center !important;
@@ -761,20 +1080,9 @@ div[class*="base_"] {
         gap: 8px !important;
         flex-wrap: wrap !important;
     }
-    #skycord-panel .fc-searchwrap {
-        flex: 1 1 160px !important;
-        min-width: 0 !important;
-    }
-    #skycord-panel .fc-search {
-        min-width: 0 !important;
-        width: 100% !important;
-        height: 36px !important;
-    }
-    #skycord-panel .sc-dd {
-        min-width: 106px !important;
-        max-width: 132px !important;
-    }
-    /* Single-row horizontally scrollable category pills */
+    #skycord-panel .fc-searchwrap { flex: 1 1 160px !important; min-width: 0 !important; }
+    #skycord-panel .fc-search { min-width: 0 !important; width: 100% !important; height: 36px !important; }
+    #skycord-panel .sc-dd { min-width: 106px !important; max-width: 132px !important; }
     #skycord-panel .fc-cats {
         flex-wrap: nowrap !important;
         overflow-x: auto !important;
@@ -786,63 +1094,21 @@ div[class*="base_"] {
         -webkit-overflow-scrolling: touch !important;
     }
     #skycord-panel .fc-cats::-webkit-scrollbar { display: none !important; }
-    #skycord-panel .fc-cat {
-        flex: 0 0 auto !important;
-        white-space: nowrap !important;
-        height: 34px !important;
-        font-size: 13px !important;
-    }
-    /* Clean 2-column full-width plugin tile grid */
-    #skycord-panel .sc-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-        gap: 10px !important;
-    }
-    #skycord-panel .sc-tile {
-        border-radius: 14px !important;
-    }
-    #skycord-panel .sc-tile-body {
-        height: 76px !important;
-        padding: 10px !important;
-    }
-    #skycord-panel .sc-tile-ico {
-        width: 28px !important;
-        height: 28px !important;
-    }
-    /* Always show settings gear cleanly on touchscreens */
-    #skycord-panel .sc-tile-gear {
-        opacity: .9 !important;
-        width: 28px !important;
-        height: 28px !important;
-        border-radius: 8px !important;
-    }
-    #skycord-panel .sc-tile-star {
-        opacity: .75 !important;
-        width: 26px !important;
-        height: 26px !important;
-        right: 26px !important;
-    }
-    #skycord-panel .sc-tile-bar {
-        height: 36px !important;
-        padding: 0 8px !important;
-        font-size: 12.5px !important;
-    }
-    #skycord-panel .sc-detail-hero {
-        flex-wrap: wrap !important;
-        padding: 13px !important;
-    }
-    #skycord-panel .sc-detail-card {
-        padding: 10px 13px 14px !important;
-    }
-    #skycord-panel .fc-row {
-        flex-wrap: wrap !important;
-        gap: 8px !important;
-    }
+    #skycord-panel .fc-cat { flex: 0 0 auto !important; white-space: nowrap !important; height: 34px !important; font-size: 13px !important; }
+    #skycord-panel .sc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px !important; }
+    #skycord-panel .sc-tile { border-radius: 14px !important; }
+    #skycord-panel .sc-tile-body { height: 76px !important; padding: 10px !important; }
+    #skycord-panel .sc-tile-ico { width: 28px !important; height: 28px !important; }
+    #skycord-panel .sc-tile-gear { opacity: .9 !important; width: 28px !important; height: 28px !important; border-radius: 8px !important; }
+    #skycord-panel .sc-tile-star { opacity: .75 !important; width: 26px !important; height: 26px !important; right: 26px !important; }
+    #skycord-panel .sc-tile-bar { height: 36px !important; padding: 0 8px !important; font-size: 12.5px !important; }
+    #skycord-panel .sc-detail-hero { flex-wrap: wrap !important; padding: 13px !important; }
+    #skycord-panel .sc-detail-card { padding: 10px 13px 14px !important; }
+    #skycord-panel .fc-row { flex-wrap: wrap !important; gap: 8px !important; }
     #skycord-panel .sc-prof-grid,
-    #skycord-panel .st-grid {
-        grid-template-columns: 1fr !important;
-    }
+    #skycord-panel .st-grid { grid-template-columns: 1fr !important; }
 
-    /* Auto-Translator Popover as sleek mobile bottom sheet */
+    /* ================= MOBILE PLUGIN MODALS (Chess, RPC Studio, DM Folders, Image Tools, Translator) ================= */
     #bc-at-popover {
         left: 10px !important;
         right: 10px !important;
@@ -852,6 +1118,74 @@ div[class*="base_"] {
         max-width: none !important;
         max-height: 76vh !important;
         z-index: 97000 !important;
+    }
+
+    /* Sky Chess responsive vertical layout */
+    #sc-chess-overlay {
+        padding: 6px !important;
+        align-items: stretch !important;
+        justify-content: stretch !important;
+    }
+    #sc-chess-app {
+        width: 100% !important;
+        height: 100% !important;
+        max-height: calc(100vh - var(--sc-safe-top) - var(--sc-safe-bot) - 12px) !important;
+        display: flex !important;
+        flex-direction: column !important;
+        grid-template-columns: none !important;
+        border-radius: 12px !important;
+    }
+    #sc-chess-app .sc-ch-left {
+        flex: 0 0 auto !important;
+        padding: 8px 10px !important;
+        gap: 5px !important;
+    }
+    #sc-chess-app .sc-ch-board-wrap {
+        width: min(calc(100vw - 32px), 44vh) !important;
+        max-width: 390px !important;
+    }
+    #sc-chess-app .sc-ch-pbar {
+        padding: 4px 6px !important;
+    }
+    #sc-chess-app .sc-ch-right {
+        flex: 1 1 0% !important;
+        min-height: 0 !important;
+        border-left: 0 !important;
+        border-top: 1px solid rgba(255,255,255,.08) !important;
+    }
+
+    /* Rich Presence Studio responsive single-column */
+    .sc-rpc-bg { padding: 8px !important; }
+    .sc-rpc-box {
+        width: 100% !important;
+        max-height: 92vh !important;
+        border-radius: 14px !important;
+    }
+    .sc-rpc-grid { grid-template-columns: 1fr !important; }
+    .sc-rpc-head { padding: 12px 14px !important; flex-wrap: wrap !important; }
+    .sc-rpc-body { padding: 12px 14px !important; }
+
+    /* DM Folders touch-friendly menus & always-accessible folder actions */
+    .bdf-folder-header .bdf-actions { opacity: .68 !important; }
+    .bdf-ctxmenu {
+        max-width: calc(100vw - 20px) !important;
+        max-height: 68vh !important;
+        overflow-y: auto !important;
+        z-index: 100080 !important;
+    }
+    .bdf-ctx-item { min-height: 38px !important; padding: 8px 12px !important; }
+    .bdf-modal { width: min(360px, calc(100vw - 24px)) !important; }
+
+    /* Image Tools touch-friendly context menu */
+    #sc-it-fallback {
+        min-width: 215px !important;
+        padding: 8px !important;
+        border-radius: 12px !important;
+    }
+    #sc-it-fallback .sc-it-item {
+        min-height: 42px !important;
+        padding: 10px 12px !important;
+        font-size: 14.5px !important;
     }
 }
 
@@ -872,11 +1206,10 @@ div[class*="base_"] {
     user-select: none;
     box-shadow: 0 -8px 28px rgba(0, 0, 0, .55);
 }
-body.sc-mob-kb #sc-mob-tabbar {
-    display: none !important;
-}
+body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
 .sc-mtab {
     all: unset;
+    position: relative;
     box-sizing: border-box;
     height: 48px;
     border-radius: 12px;
@@ -893,18 +1226,21 @@ body.sc-mob-kb #sc-mob-tabbar {
     cursor: pointer;
     transition: color .14s ease, background .14s ease, transform .1s ease;
 }
-.sc-mtab:active {
-    transform: scale(.93);
+.sc-mtab:active { transform: scale(.93); }
+.sc-mtab svg { width: 21px; height: 21px; display: block; }
+.sc-mtab.on { color: #9dbfea; background: rgba(157, 191, 234, .1); }
+.sc-mtab-dot {
+    position: absolute;
+    top: 6px;
+    right: calc(50% - 16px);
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #60a5fa;
+    box-shadow: 0 0 8px #60a5fa;
+    display: none;
 }
-.sc-mtab svg {
-    width: 21px;
-    height: 21px;
-    display: block;
-}
-.sc-mtab.on {
-    color: #9dbfea;
-    background: rgba(157, 191, 234, .1);
-}
+.sc-mtab.has-badge .sc-mtab-dot { display: block; }
 
 /* ================= QUICK TOOLS BOTTOM SHEET (#sc-mob-tools) ================= */
 #sc-mob-tools-bg {
@@ -929,6 +1265,8 @@ body.sc-mob-kb #sc-mob-tabbar {
     font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     color: #eef3fa;
     display: none;
+    max-height: 78vh;
+    overflow-y: auto;
 }
 #sc-mob-tools.open { display: block; }
 .sc-mt-hdr {
@@ -976,15 +1314,94 @@ body.sc-mob-kb #sc-mob-tabbar {
     background: rgba(74, 222, 128, .12);
     border-color: rgba(74, 222, 128, .42);
 }
-.sc-mt-card b {
+.sc-mt-card.accent {
+    grid-column: 1 / -1;
+    background: linear-gradient(135deg, rgba(96, 165, 250, .18), rgba(157, 191, 234, .08));
+    border-color: rgba(157, 191, 234, .44);
+}
+.sc-mt-card b { font-size: 13px; font-weight: 700; color: #f3f7fc; }
+.sc-mt-card span { font-size: 11px; color: #8b99b0; }
+
+/* ================= CLOUD SYNC / PAIR PC MODAL (#sc-mob-sync-bg) ================= */
+#sc-mob-sync-bg {
+    position: fixed;
+    inset: 0;
+    z-index: 100100;
+    background: rgba(4, 6, 12, .78);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+#sc-mob-sync-box {
+    width: min(370px, 100%);
+    background: #0e121b;
+    border: 1px solid rgba(157, 191, 234, .26);
+    border-radius: 18px;
+    padding: 18px;
+    color: #eef3fa;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, .82);
+}
+#sc-mob-sync-box h3 {
+    margin: 0 0 6px;
+    font-size: 16px;
+    font-weight: 800;
+    color: #fff;
+}
+#sc-mob-sync-box p {
+    margin: 0 0 14px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: #9ba8be;
+}
+.sc-ms-inp {
+    width: 100%;
+    box-sizing: border-box;
+    height: 50px;
+    border-radius: 12px;
+    border: 1px solid rgba(157, 191, 234, .34);
+    background: #080a10;
+    color: #fff;
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: .28em;
+    text-align: center;
+    outline: none;
+    margin-bottom: 10px;
+}
+.sc-ms-inp:focus { border-color: #9dbfea; }
+.sc-ms-status {
+    min-height: 18px;
+    font-size: 12px;
+    margin-bottom: 12px;
+    color: #9dbfea;
+    text-align: center;
+}
+.sc-ms-status.err { color: #f87171; }
+.sc-ms-status.ok { color: #4ade80; }
+.sc-ms-row {
+    display: flex;
+    gap: 8px;
+}
+.sc-ms-btn {
+    flex: 1;
+    height: 42px;
+    border-radius: 11px;
+    border: 1px solid rgba(255, 255, 255, .12);
+    background: rgba(255, 255, 255, .06);
+    color: #eef3fa;
     font-size: 13px;
     font-weight: 700;
-    color: #f3f7fc;
+    cursor: pointer;
 }
-.sc-mt-card span {
-    font-size: 11px;
-    color: #8b99b0;
+.sc-ms-btn.primary {
+    background: #9dbfea;
+    color: #080a0f;
+    border-color: transparent;
 }
+.sc-ms-btn:disabled { opacity: .5; }
 `;
         (document.head || document.documentElement).appendChild(st);
     }
@@ -994,6 +1411,12 @@ body.sc-mob-kb #sc-mob-tabbar {
     let tabBtns = null;
     let toolsSheet = null;
     let toolsBg = null;
+
+    function updateToolsBadge() {
+        if (!tabBtns || !tabBtns.tools) return;
+        const show = needsPair || (activeUserId && !isPaired(activeUserId));
+        tabBtns.tools.classList.toggle("has-badge", !!show);
+    }
 
     function isSkycordPanelOpen() {
         const p = document.getElementById("skycord-panel");
@@ -1020,7 +1443,6 @@ body.sc-mob-kb #sc-mob-tabbar {
     function openFriendsView() {
         if (isSkycordPanelOpen() && window.Skycord && window.Skycord.close) window.Skycord.close();
         closeToolsSheet();
-        // Click Discord's native Friends nav item if mounted, otherwise navigate to /channels/@me
         const friendsLink = document.querySelector('a[href="/channels/@me"], [data-list-item-id="private-channels___friends"]');
         if (friendsLink) {
             friendsLink.click();
@@ -1055,6 +1477,18 @@ body.sc-mob-kb #sc-mob-tabbar {
 
     window.__scMobSetMode = setMobileMode;
     window.__scMobHandleBack = () => {
+        const syncModal = document.getElementById("sc-mob-sync-bg");
+        if (syncModal && syncModal.isConnected) { syncModal.remove(); return true; }
+        const chessOv = document.getElementById("sc-chess-overlay");
+        if (chessOv && chessOv.isConnected) { chessOv.click(); return true; }
+        const rpcOv = document.querySelector(".sc-rpc-bg");
+        if (rpcOv && rpcOv.isConnected) { rpcOv.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); return true; }
+        const bdfMod = document.querySelector(".bdf-modal-backdrop");
+        if (bdfMod && bdfMod.isConnected) { bdfMod.remove(); return true; }
+        const bdfCtx = document.querySelector(".bdf-ctxmenu");
+        if (bdfCtx && bdfCtx.isConnected) { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); return true; }
+        const itMenu = document.getElementById("sc-it-fallback");
+        if (itMenu && itMenu.isConnected) { itMenu.remove(); return true; }
         if (toolsSheet && toolsSheet.classList.contains("open")) { closeToolsSheet(); return true; }
         const atPop = document.getElementById("bc-at-popover");
         if (atPop && atPop.isConnected) { atPop.remove(); return true; }
@@ -1089,6 +1523,97 @@ body.sc-mob-kb #sc-mob-tabbar {
         headerChildren.prepend(btn);
     }
 
+    // ---------- 6-Digit PC Cloud Sync Pairing Modal ----------
+    function openSyncWithPcModal() {
+        const prev = document.getElementById("sc-mob-sync-bg");
+        if (prev) prev.remove();
+
+        const bg = document.createElement("div");
+        bg.id = "sc-mob-sync-bg";
+        bg.addEventListener("click", e => { if (e.target === bg) bg.remove(); });
+
+        const linked = activeUserId && isPaired(activeUserId) && !needsPair;
+        const box = document.createElement("div");
+        box.id = "sc-mob-sync-box";
+        box.innerHTML = `
+            <h3>Cloud Sync with PC</h3>
+            <p>${linked
+                ? "Twoje konto jest połączone z PC! Foldery DM, włączone pluginy i logi synchronizują się automatycznie w obie strony. Możesz też wymusić synchronizację albo wpisać nowy kod z PC."
+                : "Na komputerze otwórz <b>Skycord → Link Mobile (Sync)</b>, a potem wpisz 6-cyfrowy kod poniżej. Przeniesie to Twoje foldery DM, włączone pluginy, ustawienia i logi!"
+            }</p>
+            <input class="sc-ms-inp" type="tel" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code" />
+            <div class="sc-ms-status">${linked && lastCloudSyncAt ? "Ostatni sync: " + new Date(lastCloudSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</div>
+            <div class="sc-ms-row">
+                <button type="button" class="sc-ms-btn" data-act="cancel">Close</button>
+                ${linked ? `<button type="button" class="sc-ms-btn" data-act="pull">Pull Now</button>` : ""}
+                <button type="button" class="sc-ms-btn primary" data-act="claim">Link & Sync</button>
+            </div>
+        `;
+        bg.appendChild(box);
+        document.body.appendChild(bg);
+
+        const inp = box.querySelector(".sc-ms-inp");
+        const statusEl = box.querySelector(".sc-ms-status");
+        const claimBtn = box.querySelector('[data-act="claim"]');
+        const pullBtn = box.querySelector('[data-act="pull"]');
+        box.querySelector('[data-act="cancel"]').addEventListener("click", () => bg.remove());
+
+        const setStatus = (msg, cls) => {
+            statusEl.textContent = msg;
+            statusEl.className = "sc-ms-status" + (cls ? " " + cls : "");
+        };
+
+        if (pullBtn) {
+            pullBtn.addEventListener("click", async () => {
+                pullBtn.disabled = true;
+                setStatus("Pobieranie folderów i logów z chmury...", "");
+                const r = await pullCloudSync(activeUserId, { reload: true });
+                if (r.ok) {
+                    setStatus("Zsynchronizowano! Odświeżanie...", "ok");
+                } else {
+                    pullBtn.disabled = false;
+                    setStatus(r.error || "Sync failed", "err");
+                }
+            });
+        }
+
+        claimBtn.addEventListener("click", async () => {
+            const code = String(inp.value || "").replace(/\D/g, "").slice(0, 6);
+            if (code.length !== 6) {
+                setStatus("Wpisz pełny 6-cyfrowy kod z Skycord na PC.", "err");
+                return;
+            }
+            claimBtn.disabled = true;
+            setStatus("Łączenie z Twoim Skycord PC...", "");
+            const body = { code };
+            if (activeUserId) body.userId = activeUserId;
+            const res = await nativeHttp(RANKS_API + "/sync/pair-claim", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(body),
+                timeoutMs: 9000
+            });
+            const d = safeJson(res.text, {});
+            if (res.ok && d && d.ok && d.userId && d.authToken) {
+                saveAuthToken(d.userId, d.authToken, true);
+                activeUserId = String(d.userId);
+                setStatus("Połączono! Przenoszenie folderów, pluginów i logów...", "ok");
+                if (d.sync) {
+                    applyCloudSync(d.sync, { reload: true });
+                } else {
+                    await pullCloudSync(activeUserId, { reload: true });
+                }
+            } else {
+                claimBtn.disabled = false;
+                if (res.status === 404) {
+                    setStatus("Endpoint Cloud Sync wymaga jednorazowego deployu server/ranks-worker.js w Cloudflare.", "err");
+                } else {
+                    setStatus((d && d.error) || ("Nieprawidłowy lub wygasły kod (HTTP " + res.status + ")"), "err");
+                }
+            }
+        });
+    }
+
     function openToolsSheet() {
         if (!toolsSheet) return;
         if (isSkycordPanelOpen() && window.Skycord && window.Skycord.close) window.Skycord.close();
@@ -1100,19 +1625,26 @@ body.sc-mob-kb #sc-mob-tabbar {
 
         const cfg = safeJson(safeGet("skycord_config_v1"), { settings: {} });
         const atOn = !!(cfg && cfg.settings && cfg.settings["auto-translator"] && cfg.settings["auto-translator"].enabled);
-        const rpcOn = !!(cfg && cfg.settings && cfg.settings["rich-presence"] && cfg.settings["rich-presence"].active);
+        const rpcOn = !!(cfg && cfg.settings && cfg.settings["rich-presence"] && cfg.settings["rich-presence"].rpc && cfg.settings["rich-presence"].rpc.active);
+        const linked = activeUserId && isPaired(activeUserId) && !needsPair;
 
-        const mkCard = (title, sub, active, onClick) => {
+        const mkCard = (title, sub, cls, onClick) => {
             const b = document.createElement("button");
             b.type = "button";
-            b.className = "sc-mt-card" + (active ? " on" : "");
+            b.className = "sc-mt-card" + (cls ? " " + cls : "");
             b.innerHTML = `<b>${title}</b><span>${sub}</span>`;
             b.addEventListener("click", () => { closeToolsSheet(); onClick(); });
             return b;
         };
 
         grid.append(
-            mkCard("Auto-Translator", atOn ? "Active · Tap for options" : "Off · Languages & Tagalog", atOn, () => {
+            mkCard(
+                linked ? "PC Cloud Sync · Connected" : "Link PC (Sync Folders & Logs)",
+                linked ? "Foldery DM, pluginy i logi zsynchronizowane · Kliknij aby odświeżyć" : "Wpisz 6-cyfrowy kod z PC, żeby przenieść foldery, pluginy i logi",
+                linked ? "on" : "accent",
+                () => openSyncWithPcModal()
+            ),
+            mkCard("Auto-Translator", atOn ? "Active · Tap for options" : "Off · Languages & Tagalog", atOn ? "on" : "", () => {
                 setMobileMode("chat");
                 setTimeout(() => {
                     const btn = document.querySelector(".bc-at-chatbtn");
@@ -1120,23 +1652,23 @@ body.sc-mob-kb #sc-mob-tabbar {
                     else if (window.Skycord && window.Skycord.open) window.Skycord.open("plugins");
                 }, 120);
             }),
-            mkCard("Rich Presence", rpcOn ? "Active · Open Studio" : "Custom Status & GIF RPC", rpcOn, () => {
-                const rpc = window.Skycord && window.Skycord._plugins && window.Skycord._plugins.get && window.Skycord._plugins.get("rich-presence");
-                if (rpc && rpc.def && typeof rpc.def.__openStudio === "function") rpc.def.__openStudio();
-                else if (window.Skycord && window.Skycord.open) window.Skycord.open("plugins");
+            mkCard("Rich Presence", rpcOn ? "LIVE · Open Studio" : "Custom Status & GIF RPC", rpcOn ? "on" : "", () => {
+                if (!(window.Skycord && window.Skycord.openPluginModal && window.Skycord.openPluginModal("rich-presence"))) {
+                    if (window.Skycord && window.Skycord.open) window.Skycord.open("plugins");
+                }
             }),
-            mkCard("Sky Chess", "Play friends or bots + ELO", false, () => {
-                const ch = document.querySelector("[data-sky-chess-btn], #sky-chess-btn");
-                if (ch) ch.click();
-                else if (window.Skycord && window.Skycord.open) window.Skycord.open("plugins");
+            mkCard("Sky Chess", "Play friends or bots + ELO", "", () => {
+                if (!(window.Skycord && window.Skycord.openPluginModal && window.Skycord.openPluginModal("chess"))) {
+                    if (window.Skycord && window.Skycord.open) window.Skycord.open("plugins");
+                }
             }),
-            mkCard("Custom Profile", "Badges, Decos & @Handle", false, () => {
+            mkCard("Custom Profile", "Badges, Decos & @Handle", "", () => {
                 if (window.Skycord && window.Skycord.open) window.Skycord.open("profile");
             }),
-            mkCard("Deleted Logs", "View saved deleted messages", false, () => {
+            mkCard("Logs", "Deleted Messages & Friends", "", () => {
                 if (window.Skycord && window.Skycord.open) window.Skycord.open("logs");
             }),
-            mkCard("Sync Updates", "Pull latest Skycord plugins", false, () => {
+            mkCard("Update Plugins", "Pull latest Skycord code", "", () => {
                 safeSet(META_KEY, "0");
                 for (const f of MOBILE_PLUGINS) { try { localStorage.removeItem(CACHE_PREFIX + "plugins/" + f); } catch { } }
                 try { localStorage.removeItem(CACHE_PREFIX + "data/renderer.js"); } catch { }
@@ -1152,11 +1684,9 @@ body.sc-mob-kb #sc-mob-tabbar {
     function mountMobileShell() {
         if (!document.body || document.getElementById("sc-mob-tabbar")) return;
 
-        // Pick initial view based on URL: if already inside a specific DM/channel, show Chat; otherwise show Browse
         const inChannel = /^\/channels\/(?:@me\/\d+|\d+\/\d+)/.test(location.pathname || "");
         setMobileMode(inChannel ? "chat" : "browse");
 
-        // Build bottom tab bar
         const bar = document.createElement("nav");
         bar.id = "sc-mob-tabbar";
         bar.setAttribute("aria-label", "Skycord Mobile Navigation");
@@ -1165,7 +1695,7 @@ body.sc-mob-kb #sc-mob-tabbar {
             const b = document.createElement("button");
             b.type = "button";
             b.className = "sc-mtab";
-            b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${svgPath}</svg><span>${label}</span>`;
+            b.innerHTML = `<span class="sc-mtab-dot"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${svgPath}</svg><span>${label}</span>`;
             return b;
         };
 
@@ -1187,7 +1717,7 @@ body.sc-mob-kb #sc-mob-tabbar {
             if (isSkycordPanelOpen()) {
                 if (window.Skycord && window.Skycord.close) window.Skycord.close();
             } else if (window.Skycord && window.Skycord.open) {
-                window.Skycord.open();
+                window.Skycord.open("plugins");
             }
             setTimeout(syncTabHighlights, 40);
         });
@@ -1195,7 +1725,6 @@ body.sc-mob-kb #sc-mob-tabbar {
         bar.append(bBrowse, bFriends, bTools, bSky);
         document.body.appendChild(bar);
 
-        // Quick Tools bottom sheet
         toolsBg = document.createElement("div");
         toolsBg.id = "sc-mob-tools-bg";
         toolsBg.addEventListener("click", closeToolsSheet);
@@ -1205,19 +1734,18 @@ body.sc-mob-kb #sc-mob-tabbar {
         toolsSheet.innerHTML = `<div class="sc-mt-hdr"><b>Skycord Quick Tools</b><small>v${MOBILE_VERSION}</small></div><div class="sc-mt-grid"></div>`;
         document.body.append(toolsBg, toolsSheet);
 
-        // Clicking any DM row, channel link, or Friends link inside Browse smoothly enters Chat view!
+        // Clicking any DM row, channel link, or Friends link inside Main enters Chat view smoothly
         document.addEventListener("click", e => {
             if (currentMode !== "browse") return;
             const t = e.target;
             if (!t || !t.closest) return;
-            // Tapping a guild icon keeps you in Browse so you can pick a channel in that server
-            if (t.closest('nav[class*="guilds_"]')) return;
+            if (t.closest('nav[class*="guilds_"], .bdf-folder-header, .bdf-ctxmenu, .bdf-modal-backdrop, button')) return;
             if (t.closest('a[href^="/channels/"], .bdf-dm-item, [data-list-item-id^="channels___"], [data-list-item-id^="private-channels-"]')) {
                 setTimeout(() => setMobileMode("chat"), 70);
             }
         }, true);
 
-        // Edge swipe right from left edge in Chat -> go back to Servers/DMs; swipe left in Browse -> go to Chat
+        // Edge swipe right from left edge in Chat -> Main; swipe left in Main -> Chat
         let sx = -1, sy = -1;
         document.addEventListener("touchstart", e => {
             if (!e.touches || e.touches.length !== 1 || isSkycordPanelOpen()) { sx = -1; return; }
@@ -1239,7 +1767,7 @@ body.sc-mob-kb #sc-mob-tabbar {
             else if (currentMode === "browse" && dx < -60) setMobileMode("chat");
         }, { passive: true });
 
-        // Hide bottom tab bar when virtual keyboard opens (clean typing!)
+        // Hide bottom tab bar when virtual keyboard opens
         const isTypingTarget = el => !!(el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.getAttribute("role") === "textbox" || el.isContentEditable));
         document.addEventListener("focusin", e => {
             if (isTypingTarget(e.target) && document.body) document.body.classList.add("sc-mob-kb");
@@ -1252,7 +1780,6 @@ body.sc-mob-kb #sc-mob-tabbar {
             }, 120);
         }, true);
 
-        // Keep Back button mounted + keep --sc-panels-h flush to actual user bar height + sync tabs
         let uiTimer = 0;
         let lastPanelsH = 58;
         const syncPanelsHeight = () => {
@@ -1278,6 +1805,7 @@ body.sc-mob-kb #sc-mob-tabbar {
         setTimeout(syncPanelsHeight, 400);
 
         syncTabHighlights();
+        updateToolsBadge();
     }
 
     // ---------- Fetch, Cache & Execute Real Skycord Renderer + Mobile Plugins ----------
@@ -1296,6 +1824,7 @@ body.sc-mob-kb #sc-mob-tabbar {
     function runScript(code, label) {
         if (!code) return false;
         try {
+            if (window.Skycord) window.Skycord.__file = label;
             (0, eval)(code + `\n//# sourceURL=skycord-mobile/${label}`);
             return true;
         } catch (e) {
@@ -1326,12 +1855,17 @@ body.sc-mob-kb #sc-mob-tabbar {
         }
         if (!(window.Skycord && window.Skycord.definePlugin)) return;
 
+        const loadedFiles = [];
         for (let i = 0; i < MOBILE_PLUGINS.length; i += 6) {
             const batch = MOBILE_PLUGINS.slice(i, i + 6);
             const codes = await Promise.all(batch.map(f => fetchTextCached("plugins/" + f, false)));
             codes.forEach((code, idx) => {
-                if (code) runScript(code, batch[idx]);
+                if (code && runScript(code, batch[idx])) loadedFiles.push(batch[idx]);
             });
+        }
+
+        if (window.Skycord && typeof window.Skycord.__finishScan === "function") {
+            try { window.Skycord.__finishScan(loadedFiles, "mobile"); } catch { }
         }
 
         if (stale) {
