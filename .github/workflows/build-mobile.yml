@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   build-android:
-    name: Build Android APK
+    name: Build & Publish Android APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -65,6 +65,22 @@ jobs:
       - name: Stage APK
         run: cp mobile/android/app/build/outputs/apk/release/app-release.apk Skycord-Android.apk
 
+      - name: Publish Android APK to mobile-latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER="1.0.${{ github.run_number }}"
+          NOTES="Skycord Mobile v${VER} — Android APK & iOS IPA. Download with one tap at https://loy-123.github.io/Skycord/"
+          if gh release view mobile-latest >/dev/null 2>&1; then
+            gh release edit mobile-latest --title "Skycord Mobile v${VER}" --notes "${NOTES}" || true
+            gh release upload mobile-latest Skycord-Android.apk --clobber
+          else
+            gh release create mobile-latest Skycord-Android.apk \
+              --title "Skycord Mobile v${VER}" \
+              --notes "${NOTES}" \
+              --latest || gh release upload mobile-latest Skycord-Android.apk --clobber
+          fi
+
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -72,8 +88,8 @@ jobs:
           path: Skycord-Android.apk
 
   build-ios:
-    name: Build iOS IPA
-    runs-on: macos-latest
+    name: Build & Publish iOS IPA
+    runs-on: macos-14
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -108,44 +124,23 @@ jobs:
           cp -R build/Build/Products/Release-iphoneos/Skycord.app Payload/Skycord.app
           zip -qry Skycord-iOS.ipa Payload
 
+      - name: Publish iOS IPA to mobile-latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER="1.0.${{ github.run_number }}"
+          NOTES="Skycord Mobile v${VER} — Android APK & iOS IPA. Download with one tap at https://loy-123.github.io/Skycord/"
+          if gh release view mobile-latest >/dev/null 2>&1; then
+            gh release upload mobile-latest mobile/ios/Skycord-iOS.ipa --clobber
+          else
+            gh release create mobile-latest mobile/ios/Skycord-iOS.ipa \
+              --title "Skycord Mobile v${VER}" \
+              --notes "${NOTES}" \
+              --latest || gh release upload mobile-latest mobile/ios/Skycord-iOS.ipa --clobber
+          fi
+
       - name: Upload iOS IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: Skycord-iOS
           path: mobile/ios/Skycord-iOS.ipa
-
-  publish-release:
-    name: Publish Mobile Release (mobile-latest)
-    needs: [ build-android, build-ios ]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Download Android APK
-        uses: actions/download-artifact@v4
-        with:
-          name: Skycord-Android
-          path: dist
-
-      - name: Download iOS IPA
-        uses: actions/download-artifact@v4
-        with:
-          name: Skycord-iOS
-          path: dist
-
-      - name: Publish to mobile-latest release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          VER="1.0.${{ github.run_number }}"
-          NOTES="Skycord Mobile v${VER} — Android APK & iOS IPA. Auto-built from main. Download with one tap at https://loy-123.github.io/Skycord/"
-          if gh release view mobile-latest >/dev/null 2>&1; then
-            gh release edit mobile-latest --title "Skycord Mobile v${VER}" --notes "${NOTES}"
-            gh release upload mobile-latest dist/Skycord-Android.apk dist/Skycord-iOS.ipa --clobber
-          else
-            gh release create mobile-latest dist/Skycord-Android.apk dist/Skycord-iOS.ipa \
-              --title "Skycord Mobile v${VER}" \
-              --notes "${NOTES}" \
-              --latest
-          fi
