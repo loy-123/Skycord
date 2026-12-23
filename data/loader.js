@@ -1083,6 +1083,13 @@ function saveSyncMeta(meta) {
 }
 const syncMeta = loadSyncMeta();
 
+function getPcDeviceName() {
+    try {
+        const hn = String(os.hostname() || "").trim();
+        return hn ? ("Windows PC (" + hn.slice(0, 28) + ")") : "Windows PC";
+    } catch { return "Windows PC"; }
+}
+
 function buildCloudSyncPayload(uid, sections) {
     const tok = clientAuthTokenFor(uid);
     if (!tok) return null;
@@ -1091,6 +1098,8 @@ function buildCloudSyncPayload(uid, sections) {
         userId: uid,
         authToken: tok,
         deviceId: syncMeta.deviceId,
+        deviceName: getPcDeviceName(),
+        platform: "windows",
         isMobile: false
     };
     if (sec.config) {
@@ -1362,9 +1371,43 @@ function skycordPairCreate(payload, targetWc) {
             }));
             let d = {};
             try { d = await res.json(); } catch { }
-            emit(Object.assign({ reqId, ok: res.ok && !!(d && d.ok) }, d));
+            emit(Object.assign({ reqId, ok: res.ok && !!(d && d.ok), currentDeviceId: syncMeta.deviceId }, d));
         } catch (e) {
             emit({ reqId, ok: false, error: (e && e.message) || "Network error" });
+        }
+    })();
+}
+
+function skycordSyncDevices(payload, targetWc) {
+    const base = ranksServerUrl();
+    const wc = (targetWc && !targetWc.isDestroyed()) ? targetWc : ([...livePages()][0] || null);
+    const reqId = payload && payload.reqId ? String(payload.reqId) : "";
+    const uid = String((payload && payload.userId) || cloudSyncUid || "").trim();
+    const emit = detail => {
+        if (wc && !wc.isDestroyed()) {
+            wc.executeJavaScript(`window.dispatchEvent(new CustomEvent("skycord-sync-devices-res",{detail:${JSON.stringify(detail)}}));`).catch(() => { });
+        }
+    };
+    if (!base || !/^\d{15,22}$/.test(uid) || typeof fetch !== "function") {
+        emit({ reqId, ok: false, error: "Sign in to Discord first", devices: [] });
+        return;
+    }
+    const tok = clientAuthTokenFor(uid);
+    if (!tok) { emit({ reqId, ok: false, error: "Auth token unavailable", devices: [] }); return; }
+    (async () => {
+        try {
+            const body = { userId: uid, authToken: tok };
+            if (payload && payload.removeDeviceId) body.removeDeviceId = String(payload.removeDeviceId);
+            const res = await fetch(base + "/sync/devices", fetchOpts({
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(body)
+            }));
+            let d = {};
+            try { d = await res.json(); } catch { }
+            emit(Object.assign({ reqId, ok: res.ok && !!(d && d.ok), currentDeviceId: syncMeta.deviceId, devices: Array.isArray(d.devices) ? d.devices : [] }, d));
+        } catch (e) {
+            emit({ reqId, ok: false, error: (e && e.message) || "Network error", devices: [] });
         }
     })();
 }
@@ -2754,6 +2797,10 @@ app.on("browser-window-created", (_event, win) => {
         }
         if (cmd.startsWith("cmd:sync:pair-create:")) {
             try { skycordPairCreate(JSON.parse(cmd.slice(21).trim() || "{}"), wc); } catch { skycordPairCreate({}, wc); }
+            return;
+        }
+        if (cmd.startsWith("cmd:sync:devices:")) {
+            try { skycordSyncDevices(JSON.parse(cmd.slice(17).trim() || "{}"), wc); } catch { skycordSyncDevices({}, wc); }
             return;
         }
         if (cmd === "cmd:sync:now") {

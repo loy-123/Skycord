@@ -295,6 +295,24 @@ class MainActivity : Activity() {
 
     inner class SkycordNativeBridge {
         @JavascriptInterface
+        fun getDeviceName(): String {
+            return try {
+                val mfg = (Build.MANUFACTURER ?: "").trim()
+                val mod = (Build.MODEL ?: "").trim()
+                val raw = when {
+                    mod.isEmpty() && mfg.isEmpty() -> "Android Phone"
+                    mfg.isEmpty() -> mod
+                    mod.isEmpty() -> mfg
+                    mod.lowercase().startsWith(mfg.lowercase()) -> mod
+                    else -> "${mfg.replaceFirstChar { it.uppercase() }} $mod"
+                }
+                raw.replace(Regex("[\\r\\n\\t]+"), " ").take(48)
+            } catch (_: Exception) {
+                "Android Phone"
+            }
+        }
+
+        @JavascriptInterface
         fun downloadFile(urlStr: String, filename: String) {
             runOnUiThread {
                 try {

@@ -14,7 +14,7 @@
 
     const RANKS_API = "https://beecord-ranks.stxrdy123.workers.dev";
     const RAW_BASE = "https://raw.githubusercontent.com/loy-123/Skycord/main";
-    const MOBILE_VERSION = "2.4.0";
+    const MOBILE_VERSION = "2.4.1";
     const PLATFORM = /iPhone|iPad|iPod/i.test(navigator.userAgent || "") || !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.skycord)
         ? "ios"
         : "android";
@@ -251,6 +251,16 @@
         safeSet(SYNC_META_KEY, JSON.stringify(fresh));
         return fresh;
     };
+    let lastLinkedDevices = [];
+    const getMobileDeviceName = () => {
+        try {
+            if (window.SkycordNative && typeof window.SkycordNative.getDeviceName === "function") {
+                const n = String(window.SkycordNative.getDeviceName() || "").trim();
+                if (n) return n.slice(0, 48);
+            }
+        } catch { }
+        return PLATFORM === "ios" ? (/iPad/i.test(navigator.userAgent || "") ? "iPad" : "iPhone") : "Android Phone";
+    };
     const mobSyncMeta = loadMobSyncMeta();
     const saveMobSyncMeta = () => safeSet(SYNC_META_KEY, JSON.stringify(mobSyncMeta));
 
@@ -390,6 +400,7 @@
             mobSyncMeta.logsAt = remoteLogsAt;
         }
 
+        if (Array.isArray(syncData.devices)) lastLinkedDevices = syncData.devices;
         saveMobSyncMeta();
         lastCloudSyncAt = Date.now();
 
@@ -451,6 +462,8 @@
             userId: uid,
             authToken: tok,
             deviceId: mobSyncMeta.deviceId,
+            deviceName: getMobileDeviceName(),
+            platform: PLATFORM,
             isMobile: true
         };
         if (sections.config) {
@@ -495,7 +508,8 @@
             if (d.logsAt && (payload.logs !== undefined || payload.removeLogId || payload.removeLogIds || payload.clearLogCat)) {
                 mobSyncMeta.logsAt = Math.max(mobSyncMeta.logsAt || 0, Number(d.logsAt));
             }
-            saveMobSyncMeta();
+            if (Array.isArray(syncData.devices)) lastLinkedDevices = syncData.devices;
+        saveMobSyncMeta();
             lastCloudSyncAt = Date.now();
             return true;
         }
@@ -1711,14 +1725,26 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
         bg.addEventListener("click", e => { if (e.target === bg) bg.remove(); });
 
         const linked = activeUserId && isPaired(activeUserId) && !needsPair;
+        const devHtml = lastLinkedDevices.length
+            ? `<div style="margin:0 0 12px;padding:8px 10px;border-radius:10px;background:#070a10;border:1px solid rgba(255,255,255,.07);text-align:left">` +
+              `<div style="font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.07em;color:#7f8fa8;margin-bottom:5px">Linked Devices (${lastLinkedDevices.length})</div>` +
+              lastLinkedDevices.slice(0, 6).map(d => {
+                  const isMe = String(d.id || "") === String(mobSyncMeta.deviceId);
+                  const nm = String(d.name || "Device").replace(/[<>&"]/g, "");
+                  const pl = d.platform === "android" ? "Android" : (d.platform === "ios" ? "iOS" : "PC");
+                  return `<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;padding:3px 0;color:#dce6f7"><span>${nm}</span><span style="font-size:10.5px;color:${isMe ? "#86efac" : "#7c8aa3"}">${isMe ? "This phone" : pl}</span></div>`;
+              }).join("") +
+              `</div>`
+            : "";
         const box = document.createElement("div");
         box.id = "sc-mob-sync-box";
         box.innerHTML = `
             <h3>Cloud Sync with PC</h3>
             <p>${linked
-                ? "Your account is linked with PC! DM folders, enabled plugins, settings & logs stay synced two-way automatically. You can force a sync now or enter a new code from PC."
+                ? "Your account is linked with PC! DM folders, enabled plugins, settings & logs stay synced two-way automatically — even when your PC is turned off."
                 : "On your PC, open <b>Skycord → Link Mobile</b> (top of Plugins or System tab) and enter the 6-digit code below. Your DM folders, plugins, settings & logs will sync both ways!"
             }</p>
+            ${devHtml}
             <input class="sc-ms-inp" type="tel" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code" />
             <div class="sc-ms-status">${linked && lastCloudSyncAt ? "Last synced: " + new Date(lastCloudSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</div>
             <div class="sc-ms-row">
@@ -1764,7 +1790,12 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
             }
             claimBtn.disabled = true;
             setStatus("Connecting to your PC Skycord...", "");
-            const body = { code };
+            const body = {
+                code,
+                deviceId: mobSyncMeta.deviceId,
+                deviceName: getMobileDeviceName(),
+                platform: PLATFORM
+            };
             if (activeUserId) body.userId = activeUserId;
             const res = await nativeHttp(RANKS_API + "/sync/pair-claim", {
                 method: "POST",

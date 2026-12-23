@@ -2568,6 +2568,8 @@
 
     const PHONE_ICON_PATH = "M17 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-5 18a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm5-5H7V5h10v10z";
 
+    const DESKTOP_ICON_PATH = "M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-5v2h3a1 1 0 1 1 0 2H8a1 1 0 1 1 0-2h3v-2H6a2 2 0 0 1-2-2V5zm2 0v9h12V5H6z";
+
     function openLinkMobileModal() {
         const old = document.getElementById("sc-pair-modal");
         if (old) old.remove();
@@ -2579,17 +2581,48 @@
         } catch { }
         const reqId = "pr_" + Date.now();
         let rawCode = "";
+        let linkedDevices = [];
+        let currentDevId = "";
+        let activeTab = "code";
+
+        const fmtAgo = ts => {
+            const diff = Math.max(0, Date.now() - Number(ts || 0));
+            if (!ts) return "Never";
+            if (diff < 60000) return "Just now";
+            if (diff < 3600000) return Math.floor(diff / 60000) + "m ago";
+            if (diff < 86400000) return Math.floor(diff / 3600000) + "h ago";
+            return Math.floor(diff / 86400000) + "d ago";
+        };
+
         const bg = h("div", {
             id: "sc-pair-modal",
             style: "position:fixed;inset:0;z-index:100200;background:rgba(0,0,0,.74);display:flex;align-items:center;justify-content:center;padding:16px"
         });
         const box = h("div", {
-            style: "width:400px;max-width:94vw;background:#0e121b;border:1px solid rgba(157,191,234,.28);border-radius:16px;padding:22px;color:#eef3fa;font-family:var(--ig-font,Inter,sans-serif);box-shadow:0 24px 64px rgba(0,0,0,.78);text-align:center"
+            style: "width:420px;max-width:94vw;background:#0e121b;border:1px solid rgba(157,191,234,.28);border-radius:16px;padding:20px;color:#eef3fa;font-family:var(--ig-font,Inter,sans-serif);box-shadow:0 24px 64px rgba(0,0,0,.78);text-align:center"
         });
+
+        // Two clean tabs: Pair Code | Linked Devices
+        const tabRow = h("div", {
+            style: "display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:12px 0 14px;padding:4px;border-radius:11px;background:#070a10;border:1px solid rgba(255,255,255,.07)"
+        });
+        const mkTabBtn = (key, label) => {
+            const b = h("button", {
+                type: "button",
+                style: "height:32px;border-radius:8px;border:0;font-size:12.5px;font-weight:700;cursor:pointer;transition:all .14s"
+            }, label);
+            b.addEventListener("click", () => switchTab(key));
+            return b;
+        };
+        const tabCodeBtn = mkTabBtn("code", "Pair Code");
+        const tabDevBtn = mkTabBtn("devices", "Linked Devices");
+        tabRow.append(tabCodeBtn, tabDevBtn);
+
+        // Tab 1: Pair Code pane
         const codeEl = h("div", {
-            style: "margin:14px 0 10px;padding:16px;border-radius:12px;background:#070a10;border:1px solid rgba(157,191,234,.32);font:800 32px/1 var(--ig-mono,Consolas,monospace);letter-spacing:.22em;color:#9dbfea;user-select:text"
+            style: "margin:4px 0 10px;padding:16px;border-radius:12px;background:#070a10;border:1px solid rgba(157,191,234,.32);font:800 32px/1 var(--ig-mono,Consolas,monospace);letter-spacing:.22em;color:#9dbfea;user-select:text"
         }, "······");
-        const msgEl = h("div", { style: "font-size:12.5px;color:#8a97ad;margin-bottom:16px;line-height:1.5" },
+        const msgEl = h("div", { style: "font-size:12.5px;color:#8a97ad;margin-bottom:14px;line-height:1.5" },
             "Syncing your DM folders, enabled plugins & logs to the cloud and generating a 6-digit code...");
         const copyBtn = h("button", {
             type: "button",
@@ -2599,14 +2632,104 @@
             if (!rawCode) return;
             try { navigator.clipboard.writeText(rawCode); copyBtn.textContent = "Copied!"; setTimeout(() => { if (copyBtn.isConnected) copyBtn.textContent = "Copy Code"; }, 1600); } catch { }
         });
+        const codePane = h("div", null, codeEl, msgEl);
+
+        // Tab 2: Linked Devices pane (Device name + platform + last active — ZERO IP!)
+        const devListEl = h("div", {
+            style: "display:flex;flex-direction:column;gap:8px;max-height:230px;overflow-y:auto;text-align:left;margin-bottom:12px"
+        });
+        const devNoteEl = h("div", { style: "font-size:11.5px;color:#728098;margin-bottom:12px" },
+            "Linked devices stay connected permanently, even when your PC is turned off.");
+        const refreshDevBtn = h("button", {
+            type: "button",
+            style: "display:none;padding:9px 16px;border-radius:10px;border:1px solid rgba(157,191,234,.3);background:rgba(157,191,234,.12);color:#dceaff;font-weight:700;font-size:12.5px;cursor:pointer"
+        }, "Refresh");
+        const devPane = h("div", { style: "display:none" }, devListEl, devNoteEl);
+
+        const renderDevices = () => {
+            const phones = linkedDevices.filter(d => d && d.id);
+            tabDevBtn.textContent = "Linked Devices" + (phones.length ? " (" + phones.length + ")" : "");
+            devListEl.replaceChildren();
+            if (!phones.length) {
+                devListEl.append(h("div", {
+                    style: "padding:18px 12px;border-radius:11px;background:#070a10;border:1px solid rgba(255,255,255,.06);color:#808ea6;font-size:12.5px;text-align:center"
+                }, "No linked devices yet. Pair your phone with the 6-digit code to see it here."));
+                return;
+            }
+            for (const d of phones) {
+                const isMob = d.platform === "android" || d.platform === "ios";
+                const isThis = currentDevId && String(d.id) === String(currentDevId);
+                const platLabel = d.platform === "android" ? "Android" : (d.platform === "ios" ? "iOS" : "Desktop");
+                const rmBtn = !isThis ? h("button", {
+                    type: "button",
+                    title: "Remove from linked devices list",
+                    style: "flex:none;padding:5px 9px;border-radius:7px;border:1px solid rgba(242,95,102,.32);background:rgba(242,95,102,.1);color:#f89095;font-size:11px;font-weight:700;cursor:pointer"
+                }, "Remove") : h("span", {
+                    style: "flex:none;padding:4px 8px;border-radius:7px;background:rgba(74,222,128,.12);color:#86efac;font-size:10.5px;font-weight:700"
+                }, "This PC");
+                if (!isThis) {
+                    rmBtn.addEventListener("click", () => {
+                        rmBtn.disabled = true;
+                        rmBtn.textContent = "…";
+                        const rid = "dr_" + Date.now();
+                        emitIpc("cmd:sync:devices:" + JSON.stringify({ reqId: rid, userId: uid, removeDeviceId: d.id }));
+                    });
+                }
+                const row = h("div", {
+                    style: "display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:11px;background:#070a10;border:1px solid rgba(255,255,255,.08)"
+                },
+                    h("div", {
+                        style: "width:32px;height:32px;border-radius:9px;background:rgba(157,191,234,.12);color:#9dbfea;display:flex;align-items:center;justify-content:center;flex:none"
+                    }, svgIcon(isMob ? PHONE_ICON_PATH : DESKTOP_ICON_PATH)),
+                    h("div", { style: "min-width:0;flex:1" },
+                        h("div", { style: "font-size:13px;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" }, d.name || "Device"),
+                        h("div", { style: "font-size:11px;color:#808ea6" }, platLabel + " · Active " + fmtAgo(d.lastSeen))),
+                    rmBtn
+                );
+                devListEl.append(row);
+            }
+        };
+
+        const switchTab = key => {
+            activeTab = key;
+            const isCode = key === "code";
+            tabCodeBtn.style.background = isCode ? "rgba(157,191,234,.18)" : "transparent";
+            tabCodeBtn.style.color = isCode ? "#fff" : "#808ea6";
+            tabDevBtn.style.background = !isCode ? "rgba(157,191,234,.18)" : "transparent";
+            tabDevBtn.style.color = !isCode ? "#fff" : "#808ea6";
+            codePane.style.display = isCode ? "" : "none";
+            devPane.style.display = isCode ? "none" : "";
+            copyBtn.style.display = (isCode && rawCode) ? "" : "none";
+            refreshDevBtn.style.display = !isCode ? "" : "none";
+            if (!isCode) {
+                renderDevices();
+                emitIpc("cmd:sync:devices:" + JSON.stringify({ reqId: "dl_" + Date.now(), userId: uid }));
+            }
+        };
+
+        refreshDevBtn.addEventListener("click", () => {
+            emitIpc("cmd:sync:devices:" + JSON.stringify({ reqId: "dl_" + Date.now(), userId: uid }));
+        });
+
         const closeBtn = h("button", {
             type: "button",
             style: "padding:9px 18px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.07);color:#fff;font-weight:700;font-size:13px;cursor:pointer"
         }, "Close");
+
         let respTimer = 0;
+        const onDevRes = ev => {
+            const d = ev && ev.detail;
+            if (!d || !d.ok) return;
+            if (d.currentDeviceId) currentDevId = String(d.currentDeviceId);
+            if (Array.isArray(d.devices)) {
+                linkedDevices = d.devices;
+                renderDevices();
+            }
+        };
         const cleanup = () => {
             if (respTimer) { clearTimeout(respTimer); respTimer = 0; }
             window.removeEventListener("skycord-pair-res", onRes);
+            window.removeEventListener("skycord-sync-devices-res", onDevRes);
             bg.remove();
         };
         closeBtn.addEventListener("click", cleanup);
@@ -2616,11 +2739,16 @@
             if (!d || d.reqId !== reqId) return;
             if (respTimer) { clearTimeout(respTimer); respTimer = 0; }
             window.removeEventListener("skycord-pair-res", onRes);
+            if (d.currentDeviceId) currentDevId = String(d.currentDeviceId);
+            if (Array.isArray(d.devices)) {
+                linkedDevices = d.devices;
+                renderDevices();
+            }
             if (d.ok && d.code) {
                 rawCode = String(d.code);
                 codeEl.textContent = rawCode.replace(/^(\d{3})(\d{3})$/, "$1 $2");
                 codeEl.style.color = "#86efac";
-                copyBtn.style.display = "";
+                if (activeTab === "code") copyBtn.style.display = "";
                 msgEl.innerHTML = "Open <b>Skycord Mobile &rarr; Tools &rarr; Link PC</b> and enter this code (valid for 10 min). Changes on either PC or Mobile will stay synced automatically!";
             } else {
                 codeEl.textContent = "ERROR";
@@ -2632,6 +2760,7 @@
             }
         };
         window.addEventListener("skycord-pair-res", onRes);
+        window.addEventListener("skycord-sync-devices-res", onDevRes);
         respTimer = setTimeout(() => {
             respTimer = 0;
             window.removeEventListener("skycord-pair-res", onRes);
@@ -2641,9 +2770,12 @@
         }, 6000);
         box.append(
             h("div", { style: "font-size:17px;font-weight:800;color:#fff" }, "Link Skycord Mobile"),
-            codeEl, msgEl,
-            h("div", { style: "display:flex;justify-content:center;gap:8px" }, copyBtn, closeBtn)
+            tabRow,
+            codePane,
+            devPane,
+            h("div", { style: "display:flex;justify-content:center;gap:8px" }, copyBtn, refreshDevBtn, closeBtn)
         );
+        switchTab("code");
         bg.append(box);
         document.body.append(bg);
         emitIpc("cmd:sync:pair-create:" + JSON.stringify({ reqId, userId: uid }));

@@ -1411,6 +1411,28 @@ export default {
             const devId = String(b.deviceId || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48);
             const isMobile = !!b.isMobile;
             const next = Object.assign({}, cur);
+            const upsertDevice = (recObj, id, rawName, rawPlatform) => {
+                const cid = String(id || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48);
+                if (!cid) return;
+                const cleanName = String(rawName || "")
+                    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "")
+                    .replace(/[\r\n\t]+/g, " ")
+                    .trim()
+                    .slice(0, 48) || (rawPlatform === "ios" ? "iPhone" : rawPlatform === "android" ? "Android Phone" : "Desktop PC");
+                const plat = ["android", "ios", "windows", "macos", "linux"].includes(String(rawPlatform || "").toLowerCase())
+                    ? String(rawPlatform).toLowerCase()
+                    : (isMobile ? "android" : "windows");
+                const list = Array.isArray(recObj.devices) ? recObj.devices.filter(x => x && x.id).slice(0, 20) : [];
+                const idx = list.findIndex(x => String(x.id) === cid);
+                if (idx >= 0) {
+                    list[idx] = { id: cid, name: cleanName, platform: plat, linkedAt: Number(list[idx].linkedAt || now), lastSeen: now };
+                } else {
+                    list.unshift({ id: cid, name: cleanName, platform: plat, linkedAt: now, lastSeen: now });
+                }
+                list.sort((a, b) => Number(b.lastSeen || 0) - Number(a.lastSeen || 0));
+                recObj.devices = list.slice(0, 12);
+            };
+            if (devId) upsertDevice(next, devId, b.deviceName, b.platform || (isMobile ? "android" : "windows"));
 
             if (b.config !== undefined) {
                 const cleanCfg = sanitizeSyncConfig(b.config, cur.config, isMobile);
@@ -1518,7 +1540,42 @@ export default {
                 configBy: String((cur && cur.configBy) || ""),
                 foldersBy: String((cur && cur.foldersBy) || ""),
                 logsBy: String((cur && cur.logsBy) || ""),
+                devices: Array.isArray(cur && cur.devices) ? cur.devices.map(d => ({
+                    id: String(d.id || ""),
+                    name: String(d.name || "Device"),
+                    platform: String(d.platform || "unknown"),
+                    linkedAt: Number(d.linkedAt || 0),
+                    lastSeen: Number(d.lastSeen || 0)
+                })) : [],
                 updatedAt: Number((cur && cur.updatedAt) || 0)
+            });
+        }
+
+        if (req.method === "POST" && url.pathname === "/sync/devices") {
+            if (!checkRate(clientIp, "sync_dev", 40, 60000)) return json({ error: "rate limited" }, 429);
+            let b; try { b = await readJsonBody(req, 4096); } catch { return json({ error: "bad json" }, 400); }
+            const uid = String(b.userId || "").trim();
+            if (!/^\d{15,22}$/.test(uid)) return json({ error: "invalid userId" }, 400);
+            const auth = await verifyOrClaimUser(env, uid, b.authToken);
+            if (!auth.ok) return json({ error: auth.error }, auth.status);
+            let cur = {};
+            try { const raw = await env.RANKS.get("sync:" + uid); if (raw) cur = JSON.parse(raw) || {}; } catch { }
+            let devices = Array.isArray(cur.devices) ? cur.devices.filter(x => x && x.id) : [];
+            if (b.removeDeviceId) {
+                const rid = String(b.removeDeviceId).trim();
+                devices = devices.filter(x => String(x.id) !== rid);
+                cur.devices = devices;
+                try { await env.RANKS.put("sync:" + uid, JSON.stringify(cur), { expirationTtl: 15552000 }); } catch { }
+            }
+            return json({
+                ok: true,
+                devices: devices.map(d => ({
+                    id: String(d.id || ""),
+                    name: String(d.name || "Device"),
+                    platform: String(d.platform || "unknown"),
+                    linkedAt: Number(d.linkedAt || 0),
+                    lastSeen: Number(d.lastSeen || 0)
+                }))
             });
         }
 
@@ -1536,7 +1593,21 @@ export default {
             try {
                 await env.RANKS.put("pair:" + code, JSON.stringify({ userId: uid, authToken: tok, at: Date.now() }), { expirationTtl: 600 });
             } catch { return json({ error: "Failed to generate code" }, 500); }
-            return json({ ok: true, code, expiresIn: 600 });
+            let devices = [];
+            try {
+                const raw = await env.RANKS.get("sync:" + uid);
+                const cur = raw ? JSON.parse(raw) : null;
+                if (cur && Array.isArray(cur.devices)) {
+                    devices = cur.devices.map(d => ({
+                        id: String(d.id || ""),
+                        name: String(d.name || "Device"),
+                        platform: String(d.platform || "unknown"),
+                        linkedAt: Number(d.linkedAt || 0),
+                        lastSeen: Number(d.lastSeen || 0)
+                    }));
+                }
+            } catch { }
+            return json({ ok: true, code, expiresIn: 600, devices });
         }
 
         if (req.method === "POST" && url.pathname === "/sync/pair-claim") {
@@ -1554,6 +1625,25 @@ export default {
             try { await env.RANKS.delete("pair:" + code); } catch { }
             let sync = null;
             try { const raw = await env.RANKS.get("sync:" + rec.userId); if (raw) sync = JSON.parse(raw); } catch { }
+            // Register this linked phone immediately by model/device name (strictly NO IP stored)
+            const devId = String(b.deviceId || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48);
+            if (devId) {
+                const now = Date.now();
+                const plat = ["android", "ios"].includes(String(b.platform || "").toLowerCase()) ? String(b.platform).toLowerCase() : "android";
+                const devName = String(b.deviceName || "")
+                    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "")
+                    .replace(/[\r\n\t]+/g, " ")
+                    .trim()
+                    .slice(0, 48) || (plat === "ios" ? "iPhone" : "Android Phone");
+                const nextSync = Object.assign({}, sync || {});
+                const list = Array.isArray(nextSync.devices) ? nextSync.devices.filter(x => x && x.id) : [];
+                const idx = list.findIndex(x => String(x.id) === devId);
+                if (idx >= 0) list[idx] = { id: devId, name: devName, platform: plat, linkedAt: Number(list[idx].linkedAt || now), lastSeen: now };
+                else list.unshift({ id: devId, name: devName, platform: plat, linkedAt: now, lastSeen: now });
+                nextSync.devices = list.slice(0, 12);
+                sync = nextSync;
+                try { await env.RANKS.put("sync:" + rec.userId, JSON.stringify(nextSync), { expirationTtl: 15552000 }); } catch { }
+            }
             return json({ ok: true, userId: rec.userId, authToken: rec.authToken, sync: sync || null });
         }
 
