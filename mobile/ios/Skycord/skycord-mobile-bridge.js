@@ -12,7 +12,7 @@
 
     const RANKS_API = "https://beecord-ranks.stxrdy123.workers.dev";
     const RAW_BASE = "https://raw.githubusercontent.com/loy-123/Skycord/main";
-    const MOBILE_VERSION = "2.0.0";
+    const MOBILE_VERSION = "2.1.0";
     const PLATFORM = /iPhone|iPad|iPod/i.test(navigator.userAgent || "") || !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.skycord)
         ? "ios"
         : "android";
@@ -375,7 +375,9 @@
     --sc-safe-top: env(safe-area-inset-top, 0px);
     --sc-safe-bot: env(safe-area-inset-bottom, 0px);
     --sc-tabbar-h: 56px;
+    --sc-panels-h: 58px;
     --custom-app-top-bar-height: 0px !important;
+    --custom-app-panels-height: 0px !important;
 }
 html, body {
     overscroll-behavior: none !important;
@@ -466,41 +468,69 @@ div[class*="base_"] {
         position: relative !important;
         inset: auto !important;
         top: 0 !important;
-        align-self: stretch !important;
+        align-self: flex-start !important;
         width: 68px !important;
         min-width: 68px !important;
         max-width: 68px !important;
         flex: 0 0 68px !important;
-        height: 100% !important;
+        height: calc(100% - var(--sc-panels-h)) !important;
         box-sizing: border-box !important;
-        padding-bottom: 64px !important;
+        padding-bottom: 0 !important;
+        margin-bottom: 0 !important;
         background: var(--background-base-lowest, #06080d) !important;
         border-right: 1px solid rgba(255,255,255,.06) !important;
     }
-    body.sc-mob-browse div[class*="sidebarList_"],
+    body.sc-mob-browse div[class*="sidebarList_"] {
+        display: flex !important;
+        flex-direction: column !important;
+        justify-content: flex-start !important;
+        align-items: stretch !important;
+        align-self: flex-start !important;
+        position: relative !important;
+        inset: auto !important;
+        top: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        flex: 1 1 0% !important;
+        width: auto !important;
+        min-width: 0 !important;
+        min-height: 0 !important;
+        max-width: none !important;
+        height: calc(100% - var(--sc-panels-h)) !important;
+        box-sizing: border-box !important;
+        background: var(--background-base-lower, #090c12) !important;
+        overflow: hidden !important;
+    }
     body.sc-mob-browse div[class*="sidebar_"] > div[class*="container_"],
     body.sc-mob-browse nav[class*="privateChannels_"] {
         display: flex !important;
         flex-direction: column !important;
         justify-content: flex-start !important;
         align-items: stretch !important;
-        align-self: stretch !important;
         position: relative !important;
         inset: auto !important;
         top: 0 !important;
-        margin-top: 0 !important;
-        padding-top: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
         flex: 1 1 0% !important;
-        width: auto !important;
+        width: 100% !important;
         min-width: 0 !important;
         min-height: 0 !important;
         max-width: none !important;
         height: 100% !important;
         box-sizing: border-box !important;
-        padding-bottom: 64px !important;
         background: var(--background-base-lower, #090c12) !important;
     }
-    /* Dock Discord's bottom user/voice bar cleanly at the bottom of Browse view (above our bottom nav) */
+    body.sc-mob-browse div[class*="sidebarList_"]::after,
+    body.sc-mob-browse nav[class*="privateChannels_"]::after {
+        display: none !important;
+    }
+    body.sc-mob-browse div[class*="sidebarList_"] [class*="scroller_"],
+    body.sc-mob-browse nav[class*="privateChannels_"] [class*="scroller_"] {
+        padding-bottom: 16px !important;
+        margin-bottom: 0 !important;
+    }
+    /* Dock Discord's bottom user/voice bar cleanly at the bottom of Main view (above our bottom nav) */
     body.sc-mob-browse section[class*="panels_"] {
         position: fixed !important;
         left: 0 !important;
@@ -508,12 +538,14 @@ div[class*="base_"] {
         bottom: calc(var(--sc-tabbar-h) + var(--sc-safe-bot)) !important;
         width: 100vw !important;
         max-width: 100vw !important;
+        min-height: var(--sc-panels-h) !important;
         border-radius: 0 !important;
         margin: 0 !important;
         padding: 4px 10px !important;
         background: rgba(10, 13, 20, .98) !important;
         border-top: 1px solid rgba(255,255,255,.08) !important;
         z-index: 50 !important;
+        box-sizing: border-box !important;
     }
 
     /* ================= MODE 2: CHAT / FRIENDS (Full-screen Content, ZERO sidebar clutter!) ================= */
@@ -632,19 +664,33 @@ div[class*="base_"] {
         padding: 0 !important;
         z-index: 95000 !important;
     }
-    #skycord-panel .ig-shell {
-        grid-template-columns: 1fr !important;
-        grid-template-rows: auto 1fr !important;
+    /* Override desktop 2-column (218px 1fr) .ig-window into a clean 1-column mobile layout */
+    #skycord-panel .ig-window {
+        display: flex !important;
+        flex-direction: column !important;
+        width: 100% !important;
         height: 100% !important;
+        border: 0 !important;
+        background: #090b10 !important;
     }
+    #skycord-panel .ig-stars {
+        display: none !important;
+    }
+    /* Top horizontal scrollable section tabs */
     #skycord-panel .ig-side {
+        display: flex !important;
         flex-direction: row !important;
         align-items: center !important;
+        flex: 0 0 auto !important;
+        width: 100% !important;
+        height: 52px !important;
         gap: 6px !important;
-        padding: 10px 48px 10px 12px !important;
+        padding: 8px 48px 8px 12px !important;
         border-right: 0 !important;
         border-bottom: 1px solid rgba(255,255,255,.09) !important;
+        background: #0c0f17 !important;
         overflow-x: auto !important;
+        overflow-y: hidden !important;
         scrollbar-width: none !important;
     }
     #skycord-panel .ig-side::-webkit-scrollbar { display: none !important; }
@@ -656,29 +702,144 @@ div[class*="base_"] {
         display: none !important;
     }
     #skycord-panel .ig-tab {
-        height: 32px !important;
-        padding: 0 11px !important;
+        height: 34px !important;
+        padding: 0 12px !important;
         margin: 0 !important;
-        flex: none !important;
+        flex: 0 0 auto !important;
         font-size: 12.5px !important;
         gap: 6px !important;
+        border-radius: 999px !important;
     }
-    #skycord-panel .ig-content {
-        padding: 14px 12px 24px !important;
+    #skycord-panel .ig-tab .ig-count {
+        margin-left: 2px !important;
+        font-size: 10.5px !important;
     }
+    /* Close button docked cleanly in top-right of the tab strip */
     #skycord-panel .fc-close {
+        position: absolute !important;
         top: 10px !important;
         right: 10px !important;
+        z-index: 20 !important;
+        width: 32px !important;
+        height: 32px !important;
+        background: rgba(255,255,255,.08) !important;
     }
+    /* Full-width content workspace */
+    #skycord-panel .ig-content {
+        flex: 1 1 0% !important;
+        width: 100% !important;
+        min-height: 0 !important;
+        padding: 14px 12px 24px !important;
+        scrollbar-gutter: auto !important;
+    }
+    #skycord-panel .fc-top {
+        padding: 0 !important;
+        margin: 0 0 12px !important;
+        flex-direction: column !important;
+        align-items: stretch !important;
+        gap: 10px !important;
+    }
+    #skycord-panel .fc-top-left {
+        display: flex !important;
+        align-items: baseline !important;
+        justify-content: space-between !important;
+        width: 100% !important;
+        gap: 8px !important;
+    }
+    #skycord-panel .fc-top h1 {
+        font-size: 20px !important;
+    }
+    #skycord-panel .fc-top .fc-sub {
+        font-size: 11.5px !important;
+        white-space: nowrap !important;
+    }
+    #skycord-panel .fc-top-right {
+        display: flex !important;
+        align-items: center !important;
+        width: 100% !important;
+        margin-left: 0 !important;
+        gap: 8px !important;
+        flex-wrap: wrap !important;
+    }
+    #skycord-panel .fc-searchwrap {
+        flex: 1 1 160px !important;
+        min-width: 0 !important;
+    }
+    #skycord-panel .fc-search {
+        min-width: 0 !important;
+        width: 100% !important;
+        height: 36px !important;
+    }
+    #skycord-panel .sc-dd {
+        min-width: 106px !important;
+        max-width: 132px !important;
+    }
+    /* Single-row horizontally scrollable category pills */
+    #skycord-panel .fc-cats {
+        flex-wrap: nowrap !important;
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+        gap: 14px !important;
+        padding: 0 2px !important;
+        margin: 2px 0 14px !important;
+        scrollbar-width: none !important;
+        -webkit-overflow-scrolling: touch !important;
+    }
+    #skycord-panel .fc-cats::-webkit-scrollbar { display: none !important; }
+    #skycord-panel .fc-cat {
+        flex: 0 0 auto !important;
+        white-space: nowrap !important;
+        height: 34px !important;
+        font-size: 13px !important;
+    }
+    /* Clean 2-column full-width plugin tile grid */
     #skycord-panel .sc-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
         gap: 10px !important;
     }
-    #skycord-panel .sc-tile-body {
-        height: 82px !important;
+    #skycord-panel .sc-tile {
+        border-radius: 14px !important;
     }
-    #skycord-panel .fc-top {
-        padding-right: 0 !important;
+    #skycord-panel .sc-tile-body {
+        height: 76px !important;
+        padding: 10px !important;
+    }
+    #skycord-panel .sc-tile-ico {
+        width: 28px !important;
+        height: 28px !important;
+    }
+    /* Always show settings gear cleanly on touchscreens */
+    #skycord-panel .sc-tile-gear {
+        opacity: .9 !important;
+        width: 28px !important;
+        height: 28px !important;
+        border-radius: 8px !important;
+    }
+    #skycord-panel .sc-tile-star {
+        opacity: .75 !important;
+        width: 26px !important;
+        height: 26px !important;
+        right: 26px !important;
+    }
+    #skycord-panel .sc-tile-bar {
+        height: 36px !important;
+        padding: 0 8px !important;
+        font-size: 12.5px !important;
+    }
+    #skycord-panel .sc-detail-hero {
+        flex-wrap: wrap !important;
+        padding: 13px !important;
+    }
+    #skycord-panel .sc-detail-card {
+        padding: 10px 13px 14px !important;
+    }
+    #skycord-panel .fc-row {
+        flex-wrap: wrap !important;
+        gap: 8px !important;
+    }
+    #skycord-panel .sc-prof-grid,
+    #skycord-panel .st-grid {
+        grid-template-columns: 1fr !important;
     }
 
     /* Auto-Translator Popover as sleek mobile bottom sheet */
@@ -849,10 +1010,36 @@ body.sc-mob-kb #sc-mob-tabbar {
         if (!tabBtns) return;
         const panelOpen = isSkycordPanelOpen();
         const toolsOpen = !!(toolsSheet && toolsSheet.classList.contains("open"));
+        const onFriends = /^\/channels\/@me\/?$/.test(location.pathname || "");
         tabBtns.browse.classList.toggle("on", !panelOpen && !toolsOpen && currentMode === "browse");
-        tabBtns.chat.classList.toggle("on", !panelOpen && !toolsOpen && currentMode === "chat");
+        tabBtns.friends.classList.toggle("on", !panelOpen && !toolsOpen && currentMode === "chat" && onFriends);
         tabBtns.tools.classList.toggle("on", !panelOpen && toolsOpen);
         tabBtns.skycord.classList.toggle("on", panelOpen);
+    }
+
+    function openFriendsView() {
+        if (isSkycordPanelOpen() && window.Skycord && window.Skycord.close) window.Skycord.close();
+        closeToolsSheet();
+        // Click Discord's native Friends nav item if mounted, otherwise navigate to /channels/@me
+        const friendsLink = document.querySelector('a[href="/channels/@me"], [data-list-item-id="private-channels___friends"]');
+        if (friendsLink) {
+            friendsLink.click();
+        } else {
+            const homeBtn = document.querySelector('[data-list-item-id="guildsnav___home"]');
+            if (homeBtn) homeBtn.click();
+            if (!/^\/channels\/@me\/?$/.test(location.pathname || "")) {
+                try {
+                    history.pushState(null, "", "/channels/@me");
+                    window.dispatchEvent(new PopStateEvent("popstate"));
+                } catch { }
+            }
+        }
+        setMobileMode("chat");
+        setTimeout(() => {
+            const fl = document.querySelector('a[href="/channels/@me"], [data-list-item-id="private-channels___friends"]');
+            if (fl && !/^\/channels\/@me\/?$/.test(location.pathname || "")) fl.click();
+            syncTabHighlights();
+        }, 120);
     }
 
     function setMobileMode(mode) {
@@ -982,21 +1169,18 @@ body.sc-mob-kb #sc-mob-tabbar {
             return b;
         };
 
-        const bBrowse = mkTab("Servers", `<rect x="3" y="4" width="5" height="16" rx="1.5"/><path d="M12 6h9M12 12h9M12 18h6"/>`);
-        const bChat = mkTab("Chat", `<path d="M21 12a8.5 8.5 0 0 1-8.5 8.5c-1.4 0-2.7-.3-3.9-.9L3 21l1.4-5.1A8.5 8.5 0 1 1 21 12Z"/>`);
+        const bBrowse = mkTab("Main", `<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1v-9.5Z"/>`);
+        const bFriends = mkTab("Friends", `<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>`);
         const bTools = mkTab("Tools", `<path d="M12 3l1.9 4.6L19 9.5l-4.2 3.2 1.3 5L12 15l-4.1 2.7 1.3-5L5 9.5l5.1-1.9L12 3Z"/>`);
         const bSky = mkTab("Skycord", `<path d="M7.2 18.2h9.8a4.2 4.2 0 0 0 .8-8.32A5.6 5.6 0 0 0 7.1 7.6a4.4 4.4 0 0 0 .1 10.6Z" fill="currentColor" stroke="none"/>`);
 
-        tabBtns = { browse: bBrowse, chat: bChat, tools: bTools, skycord: bSky };
+        tabBtns = { browse: bBrowse, friends: bFriends, tools: bTools, skycord: bSky };
 
         bBrowse.addEventListener("click", () => {
             if (isSkycordPanelOpen() && window.Skycord && window.Skycord.close) window.Skycord.close();
             setMobileMode("browse");
         });
-        bChat.addEventListener("click", () => {
-            if (isSkycordPanelOpen() && window.Skycord && window.Skycord.close) window.Skycord.close();
-            setMobileMode("chat");
-        });
+        bFriends.addEventListener("click", () => openFriendsView());
         bTools.addEventListener("click", () => openToolsSheet());
         bSky.addEventListener("click", () => {
             closeToolsSheet();
@@ -1008,7 +1192,7 @@ body.sc-mob-kb #sc-mob-tabbar {
             setTimeout(syncTabHighlights, 40);
         });
 
-        bar.append(bBrowse, bChat, bTools, bSky);
+        bar.append(bBrowse, bFriends, bTools, bSky);
         document.body.appendChild(bar);
 
         // Quick Tools bottom sheet
@@ -1068,17 +1252,30 @@ body.sc-mob-kb #sc-mob-tabbar {
             }, 120);
         }, true);
 
-        // Keep Back button mounted when Discord re-renders the chat header + keep tab highlight synced
+        // Keep Back button mounted + keep --sc-panels-h flush to actual user bar height + sync tabs
         let uiTimer = 0;
+        let lastPanelsH = 58;
+        const syncPanelsHeight = () => {
+            if (currentMode !== "browse") return;
+            const p = document.querySelector('section[class*="panels_"]');
+            if (!p) return;
+            const h = Math.round(p.getBoundingClientRect().height);
+            if (h >= 44 && h <= 220 && h !== lastPanelsH) {
+                lastPanelsH = h;
+                document.documentElement.style.setProperty("--sc-panels-h", h + "px");
+            }
+        };
         const obs = new MutationObserver(() => {
             if (uiTimer) return;
             uiTimer = setTimeout(() => {
                 uiTimer = 0;
                 if (currentMode === "chat") ensureHeaderBackBtn();
+                else syncPanelsHeight();
                 syncTabHighlights();
             }, 180);
         });
         obs.observe(document.body, { childList: true, subtree: true });
+        setTimeout(syncPanelsHeight, 400);
 
         syncTabHighlights();
     }
