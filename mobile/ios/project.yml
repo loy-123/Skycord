@@ -1,0 +1,31 @@
+name: Skycord
+options:
+  bundleIdPrefix: com.skycord
+  deploymentTarget:
+    iOS: "15.0"
+targets:
+  Skycord:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: Skycord
+        excludes:
+          - "Info.plist"
+          - "skycord-mobile-bridge.js"
+      - path: Skycord/skycord-mobile-bridge.js
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.skycord.mobile
+        PRODUCT_NAME: Skycord
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_FILE: Skycord/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""

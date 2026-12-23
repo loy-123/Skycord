@@ -1,0 +1,45 @@
+{
+  "name": "Skycord Official",
+  "subtitle": "Skycord Mobile for iOS",
+  "description": "Official Skycord source for SideStore and AltStore. Discord + Skycord plugins (Auto-Translator, Read Receipts, Message Logger, Custom Profile, Sky Chess, DM Folders, Ranks & Badges).",
+  "identifier": "com.skycord.source",
+  "sourceURL": "https://loy-123.github.io/Skycord/altstore-source.json",
+  "iconURL": "https://loy-123.github.io/Skycord/skycord.png",
+  "website": "https://loy-123.github.io/Skycord/",
+  "tintColor": "#9dbfea",
+  "featuredApps": [
+    "com.skycord.mobile"
+  ],
+  "apps": [
+    {
+      "name": "Skycord",
+      "bundleIdentifier": "com.skycord.mobile",
+      "developerName": "Skycord",
+      "subtitle": "Discord enhanced with Skycord plugins",
+      "localizedDescription": "Skycord Mobile brings Skycord's live plugins straight to iOS: Auto-Translator (with Tagalog & Auto-Detect), Read Receipts, Deleted Message Logger, Custom Profile & Cosmetics, Sky Chess, DM Folders, Ranks & Badges, and live auto-sync from GitHub.",
+      "iconURL": "https://loy-123.github.io/Skycord/skycord.png",
+      "tintColor": "#9dbfea",
+      "category": "social",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "buildVersion": "1",
+          "date": "2026-12-23T00:00:00Z",
+          "localizedDescription": "Initial Skycord Mobile release with live plugin sync, Auto-Translator, Read Receipts, Message Logger, Custom Profile, Sky Chess, and DM Folders.",
+          "downloadURL": "https://github.com/loy-123/Skycord/releases/download/mobile-latest/Skycord-iOS.ipa",
+          "size": 1500000,
+          "minOSVersion": "15.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSMicrophoneUsageDescription": "Voice channels and calls in Discord.",
+          "NSCameraUsageDescription": "Video calls and photo uploads.",
+          "NSPhotoLibraryUsageDescription": "Uploading images and GIFs in Discord."
+        }
+      }
+    }
+  ],
+  "news": []
+}

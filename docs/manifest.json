@@ -1,0 +1,17 @@
+{
+  "name": "Skycord",
+  "short_name": "Skycord",
+  "description": "Download Skycord for Android, iOS, and Windows.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#080a0f",
+  "theme_color": "#080a0f",
+  "icons": [
+    {
+      "src": "skycord.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

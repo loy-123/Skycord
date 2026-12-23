@@ -1,0 +1,151 @@
+name: Build Skycord Mobile (Android APK & iOS IPA)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'mobile/**'
+      - 'assets/skycord.png'
+      - '.github/workflows/build-mobile.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Sync mobile bridge & icon
+        run: |
+          mkdir -p mobile/android/app/src/main/assets mobile/android/app/src/main/res/mipmap-xxxhdpi
+          cp -f mobile/shared/skycord-mobile-bridge.js mobile/android/app/src/main/assets/skycord-mobile-bridge.js
+          cp -f assets/skycord.png mobile/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+
+      - name: Prepare signing keystore
+        run: |
+          if [ -n "${{ secrets.SKYCORD_KEYSTORE_B64 }}" ]; then
+            echo "${{ secrets.SKYCORD_KEYSTORE_B64 }}" | base64 -d > "$RUNNER_TEMP/skycord.keystore"
+          else
+            keytool -genkeypair -v \
+              -keystore "$RUNNER_TEMP/skycord.keystore" \
+              -storepass skycord123 \
+              -keypass skycord123 \
+              -alias skycord \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Skycord, OU=Mobile, O=Skycord, L=Internet, S=Cloud, C=US"
+          fi
+
+      - name: Build release APK
+        working-directory: mobile/android
+        env:
+          SKYCORD_KEYSTORE_PATH: ${{ runner.temp }}/skycord.keystore
+          SKYCORD_KEYSTORE_PASS: ${{ secrets.SKYCORD_KEYSTORE_PASS || 'skycord123' }}
+          SKYCORD_KEY_ALIAS: ${{ secrets.SKYCORD_KEY_ALIAS || 'skycord' }}
+          SKYCORD_KEY_PASS: ${{ secrets.SKYCORD_KEY_PASS || 'skycord123' }}
+          SKYCORD_VERSION_CODE: ${{ github.run_number }}
+          SKYCORD_VERSION_NAME: 1.0.${{ github.run_number }}
+        run: gradle assembleRelease --no-daemon
+
+      - name: Stage APK
+        run: cp mobile/android/app/build/outputs/apk/release/app-release.apk Skycord-Android.apk
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Skycord-Android
+          path: Skycord-Android.apk
+
+  build-ios:
+    name: Build iOS IPA
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Sync mobile bridge & 1024x1024 AppIcon
+        run: |
+          cp -f mobile/shared/skycord-mobile-bridge.js mobile/ios/Skycord/skycord-mobile-bridge.js
+          mkdir -p mobile/ios/Skycord/Assets.xcassets/AppIcon.appiconset
+          sips -z 1024 1024 assets/skycord.png --out mobile/ios/Skycord/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+
+      - name: Generate Xcode project & build unsigned IPA
+        working-directory: mobile/ios
+        run: |
+          xcodegen generate
+          xcodebuild \
+            -project Skycord.xcodeproj \
+            -scheme Skycord \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            MARKETING_VERSION="1.0.${{ github.run_number }}" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+          rm -rf Payload Skycord-iOS.ipa
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Skycord.app Payload/Skycord.app
+          zip -qry Skycord-iOS.ipa Payload
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Skycord-iOS
+          path: mobile/ios/Skycord-iOS.ipa
+
+  publish-release:
+    name: Publish Mobile Release (mobile-latest)
+    needs: [ build-android, build-ios ]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Android APK
+        uses: actions/download-artifact@v4
+        with:
+          name: Skycord-Android
+          path: dist
+
+      - name: Download iOS IPA
+        uses: actions/download-artifact@v4
+        with:
+          name: Skycord-iOS
+          path: dist
+
+      - name: Publish to mobile-latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER="1.0.${{ github.run_number }}"
+          NOTES="Skycord Mobile v${VER} — Android APK & iOS IPA. Auto-built from main. Download with one tap at https://loy-123.github.io/Skycord/"
+          if gh release view mobile-latest >/dev/null 2>&1; then
+            gh release edit mobile-latest --title "Skycord Mobile v${VER}" --notes "${NOTES}"
+            gh release upload mobile-latest dist/Skycord-Android.apk dist/Skycord-iOS.ipa --clobber
+          else
+            gh release create mobile-latest dist/Skycord-Android.apk dist/Skycord-iOS.ipa \
+              --title "Skycord Mobile v${VER}" \
+              --notes "${NOTES}" \
+              --latest
+          fi

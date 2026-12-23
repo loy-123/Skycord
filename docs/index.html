@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#080a0f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Skycord — Download for Android, iOS & Windows</title>
+<link rel="icon" type="image/png" href="skycord.png">
+<link rel="apple-touch-icon" href="skycord.png">
+<link rel="manifest" href="manifest.json">
+<style>
+:root{
+  --bg:#07090e;
+  --card:#0e121b;
+  --card2:#121825;
+  --line:rgba(157,191,234,.14);
+  --line-strong:rgba(157,191,234,.32);
+  --acc:#9dbfea;
+  --acc2:#6ea5f2;
+  --ok:#4ade80;
+  --warn:#f0b232;
+  --txt:#f2f6fc;
+  --muted:#8a97ad;
+  --dim:#5e6c82;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{
+  min-height:100%;
+  background:radial-gradient(1200px 680px at 50% -140px,rgba(110,165,242,.18),transparent 62%),var(--bg);
+  color:var(--txt);
+  font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  line-height:1.45;
+  overflow-x:hidden;
+}
+.wrap{
+  width:100%;
+  max-width:560px;
+  margin:0 auto;
+  padding:max(28px,env(safe-area-inset-top)) 18px max(34px,env(safe-area-inset-bottom));
+}
+.hero{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  text-align:center;
+  padding:22px 18px 20px;
+  border-radius:22px;
+  background:linear-gradient(180deg,rgba(18,24,37,.92),rgba(12,16,25,.95));
+  border:1px solid var(--line);
+  box-shadow:0 24px 70px rgba(0,0,0,.62),inset 0 1px 0 rgba(255,255,255,.06);
+  position:relative;
+  overflow:hidden;
+}
+.hero::before{
+  content:"";
+  position:absolute;
+  top:-90px;left:50%;transform:translateX(-50%);
+  width:280px;height:180px;
+  background:radial-gradient(circle,rgba(157,191,234,.22),transparent 70%);
+  pointer-events:none;
+}
+.logo-box{
+  width:76px;height:76px;
+  border-radius:22px;
+  background:#0e1522;
+  border:1px solid var(--line-strong);
+  box-shadow:0 0 34px rgba(157,191,234,.24);
+  display:flex;align-items:center;justify-content:center;
+  margin-bottom:14px;
+  position:relative;
+}
+.logo-box img{width:54px;height:54px;object-fit:contain;border-radius:12px}
+h1{
+  font-size:30px;font-weight:800;letter-spacing:.08em;
+  color:#fff;margin-bottom:6px;
+}
+h1 span{color:var(--acc)}
+.sub{
+  font-size:14px;color:var(--muted);max-width:400px;margin-bottom:16px;
+}
+.status-pill{
+  display:inline-flex;align-items:center;gap:7px;
+  padding:5px 12px;border-radius:999px;
+  background:rgba(255,255,255,.04);border:1px solid var(--line);
+  font-size:12px;color:#cfd9ea;margin-bottom:18px;
+  font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 10px var(--ok)}
+.dot.wait{background:var(--warn);box-shadow:0 0 10px var(--warn)}
+
+/* Primary 1-Button Download CTA */
+.dl-btn{
+  width:100%;
+  display:flex;align-items:center;justify-content:center;gap:12px;
+  padding:16px 20px;
+  border-radius:15px;border:0;
+  background:linear-gradient(135deg,#9dbfea 0%,#6ea5f2 100%);
+  color:#060a12;
+  font-size:16px;font-weight:800;letter-spacing:.01em;
+  text-decoration:none;cursor:pointer;
+  box-shadow:0 12px 34px rgba(110,165,242,.34),inset 0 1px 0 rgba(255,255,255,.55);
+  transition:transform .12s ease,filter .15s ease,box-shadow .15s ease;
+}
+.dl-btn:hover{filter:brightness(1.06);box-shadow:0 16px 40px rgba(110,165,242,.44)}
+.dl-btn:active{transform:scale(.98)}
+.dl-btn svg{width:22px;height:22px;flex:none}
+.dl-meta{
+  margin-top:9px;font-size:12px;color:var(--muted);
+  font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+
+/* iOS 1-Tap SideStore / AltStore Row */
+.ios-row{
+  width:100%;display:none;gap:8px;margin-top:12px;
+}
+.ios-row.show{display:grid;grid-template-columns:1fr 1fr}
+.sec-btn{
+  display:flex;align-items:center;justify-content:center;gap:7px;
+  padding:11px 12px;border-radius:12px;
+  background:rgba(157,191,234,.09);border:1px solid var(--line-strong);
+  color:#e4eefc;font-size:13px;font-weight:700;text-decoration:none;cursor:pointer;
+  transition:background .14s ease,transform .1s ease;
+}
+.sec-btn:hover{background:rgba(157,191,234,.17)}
+.sec-btn:active{transform:scale(.97)}
+
+/* Platform Switcher Tabs */
+.tabs{
+  width:100%;
+  display:grid;grid-template-columns:repeat(3,1fr);gap:6px;
+  margin-top:18px;padding:5px;border-radius:14px;
+  background:#090c13;border:1px solid var(--line);
+}
+.tab{
+  padding:9px 8px;border-radius:10px;border:1px solid transparent;
+  background:transparent;color:var(--muted);
+  font-size:13px;font-weight:700;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;gap:6px;
+  transition:all .14s ease;
+}
+.tab:hover{color:#fff}
+.tab.active{
+  background:rgba(157,191,234,.14);
+  border-color:var(--line-strong);
+  color:#fff;
+}
+.tab svg{width:15px;height:15px}
+
+/* Cards below */
+.card{
+  margin-top:14px;padding:16px 18px;border-radius:18px;
+  background:var(--card);border:1px solid var(--line);
+}
+.card-h{
+  display:flex;align-items:center;justify-content:space-between;
+  font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--acc);margin-bottom:12px;
+}
+.steps{display:flex;flex-direction:column;gap:10px}
+.step{display:flex;gap:11px;align-items:flex-start;font-size:13.5px;color:#d6e0f0}
+.num{
+  width:22px;height:22px;border-radius:7px;flex:none;
+  background:rgba(157,191,234,.14);border:1px solid var(--line-strong);
+  color:var(--acc);font-size:12px;font-weight:800;
+  display:flex;align-items:center;justify-content:center;
+  font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+.step b{color:#fff}
+
+.grid{
+  display:grid;grid-template-columns:1fr 1fr;gap:8px;
+}
+@media (max-width:420px){.grid{grid-template-columns:1fr}}
+.feat{
+  padding:11px 12px;border-radius:12px;
+  background:rgba(255,255,255,.025);border:1px solid rgba(255,255,255,.06);
+}
+.feat-t{font-size:13px;font-weight:700;color:#eef3fa;margin-bottom:2px}
+.feat-d{font-size:11.5px;color:var(--muted)}
+
+.actions-bar{
+  margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;
+}
+.actions-bar .sec-btn{flex:1;min-width:140px;font-size:12.5px;padding:10px 12px}
+
+.foot{
+  margin-top:18px;text-align:center;font-size:12px;color:var(--dim);
+}
+.foot a{color:var(--muted);text-decoration:none}
+.foot a:hover{color:var(--acc)}
+
+.toast{
+  position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(16px);
+  padding:10px 16px;border-radius:12px;
+  background:#111827;border:1px solid var(--line-strong);
+  color:#eef3fa;font-size:13px;font-weight:600;
+  box-shadow:0 12px 32px rgba(0,0,0,.6);
+  opacity:0;pointer-events:none;transition:all .18s ease;z-index:99;
+}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="hero">
+    <div class="logo-box">
+      <img src="skycord.png" alt="Skycord">
+    </div>
+    <h1>SKY<span>CORD</span></h1>
+    <p class="sub">One-tap download for Android, iOS &amp; Windows. Live plugins, Auto-Translator, Read Receipts, Message Logger, Custom Profile &amp; Sky Chess.</p>
+
+    <div class="status-pill" id="status-pill">
+      <span class="dot" id="status-dot"></span>
+      <span id="status-txt">Detecting device...</span>
+    </div>
+
+    <a class="dl-btn" id="main-dl" href="https://github.com/loy-123/Skycord/releases/download/mobile-latest/Skycord-Android.apk">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5M4 19h16"/>
+      </svg>
+      <span id="main-dl-label">Download Skycord</span>
+    </a>
+    <div class="dl-meta" id="dl-meta">Direct download · Free · Auto-syncs latest plugins</div>
+
+    <div class="ios-row" id="ios-row">
+      <a class="sec-btn" href="sidestore://source?url=https://loy-123.github.io/Skycord/altstore-source.json">1-Tap SideStore</a>
+      <a class="sec-btn" href="altstore://source?url=https://loy-123.github.io/Skycord/altstore-source.json">1-Tap AltStore</a>
+    </div>
+
+    <div class="tabs" role="tablist">
+      <button type="button" class="tab" data-plat="android" id="tab-android">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M17.6 9.48l1.84-3.18a.38.38 0 0 0-.14-.52.38.38 0 0 0-.52.14l-1.87 3.23a11.4 11.4 0 0 0-9.82 0L5.22 5.92a.38.38 0 0 0-.52-.14.38.38 0 0 0-.14.52L6.4 9.48C3.3 11.18 1.24 14.32 1 18h22c-.24-3.68-2.3-6.82-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"/></svg>
+        Android
+      </button>
+      <button type="button" class="tab" data-plat="ios" id="tab-ios">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.79-.96 2.84 1.04.08 2.09-.52 2.72-1.3z"/></svg>
+        iOS
+      </button>
+      <button type="button" class="tab" data-plat="windows" id="tab-windows">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.55 10.35 4.5v7.1H3V5.55zm0 12.9 7.35 1.05v-7.05H3v6zm8.25 1.18L21 21v-8.55h-9.75v7.18zm0-15.26v7.23H21V3l-9.75 1.37z"/></svg>
+        Windows
+      </button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-h">
+      <span id="guide-title">Quick Install</span>
+      <span id="guide-badge">30 sec</span>
+    </div>
+    <div class="steps" id="steps-list"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-h">
+      <span>Included in Skycord Mobile</span>
+      <span>Auto-Sync</span>
+    </div>
+    <div class="grid">
+      <div class="feat"><div class="feat-t">Auto-Translator</div><div class="feat-d">Two-way live translation incl. Tagalog, Polish &amp; Auto-Detect</div></div>
+      <div class="feat"><div class="feat-t">Read Receipts</div><div class="feat-d">Instant [read] timestamps synced with Skycord users</div></div>
+      <div class="feat"><div class="feat-t">Message Logger</div><div class="feat-d">Keeps deleted messages visible right in chat &amp; logs</div></div>
+      <div class="feat"><div class="feat-t">Custom Profile</div><div class="feat-d">Free decorations, badges, effects, themes &amp; @handles</div></div>
+      <div class="feat"><div class="feat-t">Sky Chess &amp; ELO</div><div class="feat-d">Play friends or bots right inside Discord</div></div>
+      <div class="feat"><div class="feat-t">DM Folders &amp; Ranks</div><div class="feat-d">Organize DMs + live Skycord rank badges everywhere</div></div>
+    </div>
+  </section>
+
+  <div class="actions-bar">
+    <button type="button" class="sec-btn" id="copy-link-btn">Copy Download Link</button>
+    <a class="sec-btn" href="https://discord.gg/23BuUMgxtP" target="_blank" rel="noopener">Join Skycord Discord</a>
+  </div>
+
+  <footer class="foot">
+    Skycord · <a href="https://github.com/loy-123/Skycord" target="_blank" rel="noopener">GitHub</a> · <a href="https://github.com/loy-123/Skycord/releases/tag/mobile-latest" target="_blank" rel="noopener">All Releases</a>
+  </footer>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const RELEASE_BASE = "https://github.com/loy-123/Skycord/releases/download/mobile-latest";
+  const PLATFORMS = {
+    android: {
+      name: "Android",
+      btn: "Download Skycord for Android",
+      file: "Skycord-Android.apk",
+      url: RELEASE_BASE + "/Skycord-Android.apk",
+      meta: "Skycord-Android.apk · Android 7.0+ · Live plugin sync",
+      badge: "1-Tap APK",
+      steps: [
+        "Tap <b>Download Skycord for Android</b> above to save <b>Skycord-Android.apk</b>.",
+        "Open the downloaded APK and allow <b>Install unknown apps</b> if Android asks.",
+        "Open <b>Skycord</b>, sign in to Discord, and tap the floating <b>Cloud</b> button for all plugins."
+      ]
+    },
+    ios: {
+      name: "iOS (iPhone & iPad)",
+      btn: "Download Skycord for iOS (.IPA)",
+      file: "Skycord-iOS.ipa",
+      url: RELEASE_BASE + "/Skycord-iOS.ipa",
+      meta: "Skycord-iOS.ipa · iOS 15+ · SideStore / AltStore / Sideloadly",
+      badge: "IPA + Source",
+      steps: [
+        "Using <b>SideStore</b> or <b>AltStore</b>? Tap <b>1-Tap SideStore</b> or <b>1-Tap AltStore</b> above to install with auto-updates.",
+        "Or tap <b>Download Skycord for iOS (.IPA)</b> and install with <b>Sideloadly / ESign / TrollStore</b>.",
+        "Open <b>Skycord</b>, sign in to Discord, and tap the floating <b>Cloud</b> button for all plugins."
+      ]
+    },
+    windows: {
+      name: "Windows PC",
+      btn: "Download Skycord for Windows",
+      file: "skycord-installer.exe",
+      url: "https://github.com/loy-123/Skycord/raw/main/skycord-installer.exe",
+      meta: "skycord-installer.exe · Windows 10/11 · Full Desktop Suite",
+      badge: "1-Click EXE",
+      steps: [
+        "Click <b>Download Skycord for Windows</b> above to save <b>skycord-installer.exe</b>.",
+        "Run the installer, pick your language, and click <b>Install Skycord</b>.",
+        "Discord restarts automatically with all Skycord plugins, themes &amp; voice tools ready."
+      ]
+    }
+  };
+
+  const ua = navigator.userAgent || "";
+  const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(ua);
+  let active = isIOS ? "ios" : (isAndroid ? "android" : "windows");
+
+  const dlBtn = document.getElementById("main-dl");
+  const dlLabel = document.getElementById("main-dl-label");
+  const dlMeta = document.getElementById("dl-meta");
+  const iosRow = document.getElementById("ios-row");
+  const stepsList = document.getElementById("steps-list");
+  const guideTitle = document.getElementById("guide-title");
+  const guideBadge = document.getElementById("guide-badge");
+  const statusTxt = document.getElementById("status-txt");
+  const statusDot = document.getElementById("status-dot");
+  const toastEl = document.getElementById("toast");
+
+  const releaseAssets = {};
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => toastEl.classList.remove("show"), 2200);
+  }
+
+  function fmtSize(bytes) {
+    if (!bytes) return "";
+    return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+  }
+
+  function selectPlatform(p) {
+    active = PLATFORMS[p] ? p : "android";
+    const info = PLATFORMS[active];
+    document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.plat === active));
+    dlBtn.href = info.url;
+    dlBtn.setAttribute("download", info.file);
+    dlLabel.textContent = info.btn;
+    const asset = releaseAssets[info.file];
+    dlMeta.textContent = asset
+      ? `${info.file} · ${fmtSize(asset.size)} · Ready to download`
+      : info.meta;
+    iosRow.classList.toggle("show", active === "ios");
+    guideTitle.textContent = `Install on ${info.name}`;
+    guideBadge.textContent = info.badge;
+    stepsList.innerHTML = info.steps.map((s, i) =>
+      `<div class="step"><span class="num">${i + 1}</span><div>${s}</div></div>`
+    ).join("");
+  }
+
+  document.querySelectorAll(".tab").forEach(btn => {
+    btn.addEventListener("click", () => selectPlatform(btn.dataset.plat));
+  });
+
+  document.getElementById("copy-link-btn").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(location.href);
+      showToast("Website link copied!");
+    } catch {
+      showToast(location.href);
+    }
+  });
+
+  statusTxt.textContent = `Detected: ${PLATFORMS[active].name}`;
+  selectPlatform(active);
+
+  // Live check GitHub Releases for exact APK/IPA sizes and build status
+  fetch("https://api.github.com/repos/loy-123/Skycord/releases/tags/mobile-latest", { cache: "no-store" })
+    .then(r => r.ok ? r.json() : null)
+    .then(rel => {
+      if (!rel || !Array.isArray(rel.assets)) {
+        statusDot.classList.add("wait");
+        statusTxt.textContent = `${PLATFORMS[active].name} · Mobile build starting on GitHub...`;
+        return;
+      }
+      for (const a of rel.assets) {
+        if (a && a.name) releaseAssets[a.name] = a;
+      }
+      const hasApk = !!releaseAssets["Skycord-Android.apk"];
+      const hasIpa = !!releaseAssets["Skycord-iOS.ipa"];
+      if (hasApk || hasIpa) {
+        statusDot.classList.remove("wait");
+        const ver = (rel.name || "Mobile Ready").replace(/^Skycord\s+/i, "");
+        statusTxt.textContent = `${ver} · Detected ${PLATFORMS[active].name}`;
+      }
+      selectPlatform(active);
+    })
+    .catch(() => {});
+})();
+</script>
+</body>
+</html>
