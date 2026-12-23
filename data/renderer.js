@@ -2505,6 +2505,89 @@
     window.addEventListener("skycord-profile-updated", updateSidebarUser);
     window.addEventListener("skycord-state", updateSidebarUser);
 
+    const PHONE_ICON_PATH = "M17 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-5 18a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm5-5H7V5h10v10z";
+
+    function openLinkMobileModal() {
+        const old = document.getElementById("sc-pair-modal");
+        if (old) old.remove();
+        let uid = "";
+        try {
+            const US = getStore("UserStore");
+            const me = US && US.getCurrentUser && US.getCurrentUser();
+            if (me && me.id) uid = String(me.id);
+        } catch { }
+        const reqId = "pr_" + Date.now();
+        let rawCode = "";
+        const bg = h("div", {
+            id: "sc-pair-modal",
+            style: "position:fixed;inset:0;z-index:100200;background:rgba(0,0,0,.74);display:flex;align-items:center;justify-content:center;padding:16px"
+        });
+        const box = h("div", {
+            style: "width:400px;max-width:94vw;background:#0e121b;border:1px solid rgba(157,191,234,.28);border-radius:16px;padding:22px;color:#eef3fa;font-family:var(--ig-font,Inter,sans-serif);box-shadow:0 24px 64px rgba(0,0,0,.78);text-align:center"
+        });
+        const codeEl = h("div", {
+            style: "margin:14px 0 10px;padding:16px;border-radius:12px;background:#070a10;border:1px solid rgba(157,191,234,.32);font:800 32px/1 var(--ig-mono,Consolas,monospace);letter-spacing:.22em;color:#9dbfea;user-select:text"
+        }, "······");
+        const msgEl = h("div", { style: "font-size:12.5px;color:#8a97ad;margin-bottom:16px;line-height:1.5" },
+            "Wysyłanie folderów DM, włączonych pluginów i logów do chmury oraz generowanie 6-cyfrowego kodu...");
+        const copyBtn = h("button", {
+            type: "button",
+            style: "display:none;padding:9px 18px;border-radius:10px;border:0;background:#9dbfea;color:#080a0f;font-weight:800;font-size:13px;cursor:pointer"
+        }, "Copy Code");
+        copyBtn.addEventListener("click", () => {
+            if (!rawCode) return;
+            try { navigator.clipboard.writeText(rawCode); copyBtn.textContent = "Copied!"; setTimeout(() => { if (copyBtn.isConnected) copyBtn.textContent = "Copy Code"; }, 1600); } catch { }
+        });
+        const closeBtn = h("button", {
+            type: "button",
+            style: "padding:9px 18px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.07);color:#fff;font-weight:700;font-size:13px;cursor:pointer"
+        }, "Close");
+        let respTimer = 0;
+        const cleanup = () => {
+            if (respTimer) { clearTimeout(respTimer); respTimer = 0; }
+            window.removeEventListener("skycord-pair-res", onRes);
+            bg.remove();
+        };
+        closeBtn.addEventListener("click", cleanup);
+        bg.addEventListener("click", e => { if (e.target === bg) cleanup(); });
+        const onRes = ev => {
+            const d = ev && ev.detail;
+            if (!d || d.reqId !== reqId) return;
+            if (respTimer) { clearTimeout(respTimer); respTimer = 0; }
+            window.removeEventListener("skycord-pair-res", onRes);
+            if (d.ok && d.code) {
+                rawCode = String(d.code);
+                codeEl.textContent = rawCode.replace(/^(\d{3})(\d{3})$/, "$1 $2");
+                codeEl.style.color = "#86efac";
+                copyBtn.style.display = "";
+                msgEl.innerHTML = "Otwórz na telefonie <b>Skycord Mobile &rarr; Tools &rarr; Link PC</b> i wpisz ten kod (ważny 10 min). Twoje foldery DM, pluginy i logi przeniosą się od razu!";
+            } else {
+                codeEl.textContent = "ERROR";
+                codeEl.style.color = "#f25f66";
+                const errStr = String((d && d.error) || "");
+                msgEl.textContent = /401|404|unauthorized/i.test(errStr)
+                    ? "Wklej zaktualizowany plik server/ranks-worker.js w Cloudflare Workers Dashboard (Edit code → Deploy) i spróbuj ponownie."
+                    : (errStr || "Nie udało się wygenerować kodu. Zrestartuj Discorda całkowicie (wyjdź z ikony w trayu obok zegara).");
+            }
+        };
+        window.addEventListener("skycord-pair-res", onRes);
+        respTimer = setTimeout(() => {
+            respTimer = 0;
+            window.removeEventListener("skycord-pair-res", onRes);
+            codeEl.textContent = "RESTART";
+            codeEl.style.color = "#f0b232";
+            msgEl.textContent = "Zrestartuj Discorda całkowicie (prawy przycisk na ikonę Discorda w trayu obok zegara → Quit Discord, i uruchom ponownie), żeby aktywować Cloud Sync.";
+        }, 6000);
+        box.append(
+            h("div", { style: "font-size:17px;font-weight:800;color:#fff" }, "Link Skycord Mobile"),
+            codeEl, msgEl,
+            h("div", { style: "display:flex;justify-content:center;gap:8px" }, copyBtn, closeBtn)
+        );
+        bg.append(box);
+        document.body.append(bg);
+        emitIpc("cmd:sync:pair-create:" + JSON.stringify({ reqId, userId: uid }));
+    }
+
     function updateSidebarCounts() {
         if (!panel || !panel.isConnected) return;
         for (const [, view, , , count] of IG_TABS) {
@@ -2572,68 +2655,7 @@
             title: "Join the official Skycord Discord server"
         }, svgIcon(DISCORD_LOGO_PATH), h("span", null, "Join Skycord Server"));
 
-        const openLinkMobileModal = () => {
-            const old = document.getElementById("sc-pair-modal");
-            if (old) old.remove();
-            let uid = "";
-            try {
-                const US = getStore("UserStore");
-                const me = US && US.getCurrentUser && US.getCurrentUser();
-                if (me && me.id) uid = String(me.id);
-            } catch { }
-            const reqId = "pr_" + Date.now();
-            const bg = h("div", {
-                id: "sc-pair-modal",
-                style: "position:fixed;inset:0;z-index:100200;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:16px"
-            });
-            const box = h("div", {
-                style: "width:380px;max-width:94vw;background:#0e121b;border:1px solid rgba(157,191,234,.25);border-radius:16px;padding:20px;color:#eef3fa;font-family:var(--ig-font,Inter,sans-serif);box-shadow:0 24px 64px rgba(0,0,0,.75);text-align:center"
-            });
-            const codeEl = h("div", {
-                style: "margin:14px 0 8px;padding:14px;border-radius:12px;background:#070a10;border:1px solid rgba(157,191,234,.28);font:800 30px/1 var(--ig-mono,Consolas,monospace);letter-spacing:.22em;color:#9dbfea;user-select:text"
-            }, "······");
-            const msgEl = h("div", { style: "font-size:12.5px;color:#8a97ad;margin-bottom:14px;line-height:1.45" },
-                "Syncing your DM folders, enabled plugins & logs to the cloud and generating a 6-digit code...");
-            const closeBtn = h("button", {
-                type: "button",
-                style: "padding:8px 18px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.07);color:#fff;font-weight:700;font-size:13px;cursor:pointer"
-            }, "Close");
-            const cleanup = () => { window.removeEventListener("skycord-pair-res", onRes); bg.remove(); };
-            closeBtn.addEventListener("click", cleanup);
-            bg.addEventListener("click", e => { if (e.target === bg) cleanup(); });
-            const onRes = ev => {
-                const d = ev && ev.detail;
-                if (!d || d.reqId !== reqId) return;
-                window.removeEventListener("skycord-pair-res", onRes);
-                if (d.ok && d.code) {
-                    const fmt = String(d.code).replace(/^(\d{3})(\d{3})$/, "$1 $2");
-                    codeEl.textContent = fmt;
-                    msgEl.innerHTML = "Open <b>Skycord Mobile &rarr; Tools &rarr; Sync with PC</b> and type this code once (valid 10 min). Your DM folders, plugins &amp; logs will stay synced automatically!";
-                } else {
-                    codeEl.textContent = "ERROR";
-                    codeEl.style.color = "#f25f66";
-                    msgEl.textContent = (d && d.error) || "Could not generate code. Make sure Discord was restarted once after updating.";
-                }
-            };
-            window.addEventListener("skycord-pair-res", onRes);
-            box.append(
-                h("div", { style: "font-size:16px;font-weight:800;color:#fff" }, "Link Skycord Mobile"),
-                codeEl, msgEl, closeBtn
-            );
-            bg.append(box);
-            document.body.append(bg);
-            emitIpc("cmd:sync:pair-create:" + JSON.stringify({ reqId, userId: uid }));
-        };
-
-        const linkMobileBtn = !INFO.mobile ? h("button", {
-            type: "button",
-            class: "ig-discord-btn",
-            style: "background:rgba(157,191,234,.12);border-color:rgba(157,191,234,.32);color:#dceaff",
-            title: "Sync DM Folders, Settings & Logs with Skycord Mobile"
-        }, svgIcon("M17 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-5 18a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm5-5H7V5h10v10z"), h("span", null, "Link Mobile (Sync)")) : null;
-        if (linkMobileBtn) linkMobileBtn.addEventListener("click", openLinkMobileModal);
-
-        side.append(h("div", { class: "ig-side-foot" }, linkMobileBtn, joinServerBtn, userChip, buildVersionBadge()));
+        side.append(h("div", { class: "ig-side-foot" }, joinServerBtn, userChip, buildVersionBadge()));
 
         const stars = h("canvas", { class: "ig-stars" });
         const kids = [stars, side, h("div", { class: "ig-content" }, content)];
@@ -4204,12 +4226,21 @@
             banners.push(b);
         }
 
+        const linkMobTopBtn = !INFO.mobile ? h("button", {
+            type: "button",
+            class: "fc-btn",
+            style: "display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:9px;background:rgba(157,191,234,.14);border:1px solid rgba(157,191,234,.36);color:#dceaff;font-weight:700;font-size:12.5px;cursor:pointer",
+            title: "Sync DM Folders, Enabled Plugins & Logs with Skycord Mobile"
+        }, svgIcon(PHONE_ICON_PATH), h("span", null, "Link Mobile")) : null;
+        if (linkMobTopBtn) linkMobTopBtn.addEventListener("click", openLinkMobileModal);
+
         const wrapEl = h("div", { class: "fc-wrap" },
             h("div", { class: "fc-top" },
                 h("div", { class: "fc-top-left" },
                     h("h1", null, "Plugins"),
                     h("p", { class: "fc-sub" }, list.length ? running + " active · click any tile to toggle" : "Empty")),
                 h("div", { class: "fc-top-right" },
+                    linkMobTopBtn,
                     h("div", { class: "fc-searchwrap" }, svgIcon(ICO.search), search),
                     sortSel)),
             ...banners,
@@ -5388,6 +5419,20 @@
             h("span", null, h("b", null, "Skycord"), " · Made by ", h("b", null, "otw"), " · build ", h("b", null, sha)),
             h("span", null, "Discord ", INFO.discord || "?", " · Electron ", INFO.electron || "?"));
 
+        const sysMobileCard = !INFO.mobile ? h("div", {
+            class: "sc-card",
+            style: "display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;margin-bottom:12px;border-radius:12px;background:linear-gradient(135deg,rgba(157,191,234,.12),rgba(157,191,234,.04));border:1px solid rgba(157,191,234,.28)"
+        },
+            h("div", { style: "min-width:0" },
+                h("div", { style: "font-size:14px;font-weight:800;color:#fff;margin-bottom:2px" }, "Skycord Mobile Cloud Sync"),
+                h("div", { style: "font-size:12px;color:#95a3ba" }, "Przenieś swoje foldery DM, włączone pluginy i logi na telefon za pomocą 6-cyfrowego kodu.")),
+            h("button", {
+                type: "button",
+                class: "fc-btn",
+                style: "flex:none;display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 14px;border-radius:10px;background:#9dbfea;color:#080a0f;border:0;font-weight:800;font-size:12.5px;cursor:pointer",
+                onclick: openLinkMobileModal
+            }, svgIcon(PHONE_ICON_PATH), h("span", null, "Link Mobile"))) : null;
+
         return h("div", panelAttrs(), closeBtn(),
             h("div", { class: "fc-wrap" },
                 h("div", { class: "fc-top" },
@@ -5397,6 +5442,7 @@
                 SAFE_MODE ? h("div", { class: "fc-banner warn" }, h("b", null, "Safe mode"),
                     h("span", null, SAFE_MODE === "crash" ? "Plugins were paused after 3 startup crashes." : "Plugins and themes are paused."),
                     btn("Leave Safe Mode", ICO.refresh, () => log("cmd:safe-mode:off"))) : null,
+                sysMobileCard,
                 hero,
                 quickCard,
                 aboutStrip,
@@ -6704,6 +6750,7 @@
         enable(id, value = true) { const p = plugins.get(id); if (p) { setEnabled(p, value); refreshPanel(); } return !!p; },
         open: (view = "plugins") => openPanel(0, view || "plugins"),
         close: () => closePanel(),
+        openLinkMobile: () => openLinkMobileModal(),
         openPluginModal(id) {
             const p = plugins.get(id);
             if (!p) return false;
