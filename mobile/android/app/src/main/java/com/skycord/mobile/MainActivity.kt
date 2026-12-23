@@ -67,6 +67,7 @@ class MainActivity : Activity() {
 
         val root = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#080A0F"))
+            fitsSystemWindows = true
         }
 
         webView = WebView(this).apply {
@@ -262,7 +263,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         webView.evaluateJavascript(
-            "(function(){var p=document.getElementById('skycord-panel');if(p&&p.isConnected){if(window.Skycord&&window.Skycord.close)window.Skycord.close();else p.remove();return '1';}if(document.body&&document.body.classList.contains('sc-mob-nav-open')){document.body.classList.remove('sc-mob-nav-open');return '1';}return '0';})()"
+            "(function(){return (window.__scMobHandleBack && window.__scMobHandleBack()) ? '1' : '0';})()"
         ) { handled ->
             if (handled != "\"1\"") {
                 if (webView.canGoBack()) webView.goBack()

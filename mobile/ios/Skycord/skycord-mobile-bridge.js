@@ -1,7 +1,10 @@
-// Skycord Mobile Bridge & Runtime (Android + iOS WebView)
-// Runs inside https://discord.com/app before Discord finishes booting.
-// Replaces Electron's loader.js with a CORS-free native HTTP bridge (Kotlin/Swift),
-// injects real Skycord renderer.js + mobile-compatible plugins, and adapts Discord's UI for phones.
+// Skycord Mobile Bridge & Native-Style Shell v2 (Android + iOS WebView)
+// Runs inside https://discord.com/app:
+// - Native CORS-free HTTP bridge (Kotlin / Swift) replacing Electron loader.js
+// - Loads real Skycord renderer.js + mobile-compatible plugins (auto-synced from GitHub)
+// - Native mobile UX: full-screen Browse (Servers + Channels/DMs) <-> full-screen Chat,
+//   clean 4-tab Bottom Navigation Bar, Quick Tools sheet, header Back button, edge swipe,
+//   keyboard-aware layout, and mobile-optimized Skycord Settings panel (zero floating clutter).
 
 (() => {
     if (window.__skycordMobileInit) return;
@@ -9,7 +12,7 @@
 
     const RANKS_API = "https://beecord-ranks.stxrdy123.workers.dev";
     const RAW_BASE = "https://raw.githubusercontent.com/loy-123/Skycord/main";
-    const MOBILE_VERSION = "1.0.0";
+    const MOBILE_VERSION = "2.0.0";
     const PLATFORM = /iPhone|iPad|iPod/i.test(navigator.userAgent || "") || !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.skycord)
         ? "ios"
         : "android";
@@ -47,11 +50,24 @@
     const TOK_KEY = "skycord_mobile_auth_tokens_v1";
     const CACHE_PREFIX = "skycord_mobile_code_v1:";
     const META_KEY = "skycord_mobile_sync_ts";
-    const FAB_POS_KEY = "skycord_mobile_fab_pos";
 
     const safeGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
     const safeSet = (k, v) => { try { localStorage.setItem(k, v); } catch { } };
     const safeJson = (s, fb) => { try { const v = s ? JSON.parse(s) : null; return v !== null && v !== undefined ? v : fb; } catch { return fb; } };
+
+    // Ensure proper mobile viewport scaling
+    function ensureViewport() {
+        try {
+            let vp = document.querySelector('meta[name="viewport"]');
+            if (!vp) {
+                vp = document.createElement("meta");
+                vp.name = "viewport";
+                (document.head || document.documentElement).appendChild(vp);
+            }
+            vp.content = "width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover";
+        } catch { }
+    }
+    ensureViewport();
 
     // ---------- Native CORS-free HTTP Bridge (Android Kotlin + iOS Swift) ----------
     let httpSeq = 0;
@@ -76,7 +92,6 @@
         const body = typeof opts.body === "string" ? opts.body : (opts.body ? JSON.stringify(opts.body) : "");
         const timeoutMs = Number(opts.timeoutMs) || 8000;
 
-        // Android WebView JavascriptInterface
         if (window.SkycordNative && typeof window.SkycordNative.httpRequest === "function") {
             return new Promise(resolve => {
                 const reqId = "m_" + (++httpSeq) + "_" + Date.now();
@@ -95,7 +110,6 @@
             });
         }
 
-        // iOS WKWebView WKScriptMessageHandler
         if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.skycord) {
             return new Promise(resolve => {
                 const reqId = "m_" + (++httpSeq) + "_" + Date.now();
@@ -106,12 +120,7 @@
                 httpPending.set(reqId, { resolve, timer });
                 try {
                     window.webkit.messageHandlers.skycord.postMessage({
-                        type: "http",
-                        reqId,
-                        url: String(url),
-                        method,
-                        headers,
-                        body
+                        type: "http", reqId, url: String(url), method, headers, body
                     });
                 } catch (e) {
                     clearTimeout(timer);
@@ -121,7 +130,6 @@
             });
         }
 
-        // Fallback to standard fetch
         const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
         const t = ac ? setTimeout(() => ac.abort(), timeoutMs) : null;
         return fetch(url, {
@@ -135,7 +143,7 @@
             .finally(() => { if (t) clearTimeout(t); });
     }
 
-    // ---------- Auth Tokens per Discord User ----------
+    // ---------- Auth Tokens & Device HWID ----------
     const authTokens = safeJson(safeGet(TOK_KEY), {});
     const getAuthToken = uid => (uid && authTokens[String(uid)]) || "";
     const saveAuthToken = (uid, tok) => {
@@ -143,8 +151,6 @@
         authTokens[String(uid)] = String(tok);
         safeSet(TOK_KEY, JSON.stringify(authTokens));
     };
-
-    // Stable mobile device HWID (anonymous hash stored in localStorage)
     const getMobileHwid = () => {
         let id = safeGet("skycord_mobile_hwid");
         if (!id) {
@@ -156,13 +162,8 @@
         return id;
     };
 
-    // ---------- Preload Globals Expected by renderer.js & Plugins ----------
-    window.__skycordInfo = {
-        version: "Mobile " + MOBILE_VERSION,
-        mobile: true,
-        platform: PLATFORM,
-        safeMode: null
-    };
+    // ---------- Globals Expected by renderer.js & Plugins ----------
+    window.__skycordInfo = { version: "Mobile " + MOBILE_VERSION, mobile: true, platform: PLATFORM, safeMode: null };
     window.__skycordDiskConfig = safeJson(safeGet(CFG_KEY), null);
     window.__skycordDiskFolders = safeJson(safeGet(FLD_KEY), null);
     window.__skycordDiskLogs = safeJson(safeGet(LOG_KEY), { servers: [], dms: [], friends: [] });
@@ -180,21 +181,14 @@
         users: {},
         customProfiles: {}
     };
-
-    // Default Lite mode ON for buttery mobile performance (unless user explicitly changed it)
     if (!safeGet("skycord_lite_mode")) safeSet("skycord_lite_mode", "on");
 
-    const emitEvent = (name, detail) => {
-        try { window.dispatchEvent(new CustomEvent(name, { detail })); } catch { }
-    };
+    const emitEvent = (name, detail) => { try { window.dispatchEvent(new CustomEvent(name, { detail })); } catch { } };
 
-    // ---------- Skycord Cloud Bridge Handlers (replaces Electron loader.js) ----------
+    // ---------- Cloud Bridge Handlers (replaces Electron loader.js) ----------
     async function handleTranslate(payload) {
         const reqId = payload && payload.reqId ? String(payload.reqId) : "";
-        if (payload && payload.ping) {
-            emitEvent("skycord-translate-res", { reqId, ok: true, pong: true });
-            return;
-        }
+        if (payload && payload.ping) { emitEvent("skycord-translate-res", { reqId, ok: true, pong: true }); return; }
         const q = String((payload && payload.q) || "");
         const sl = String((payload && payload.sl) || "auto").toLowerCase().replace(/[^a-z-]/g, "") || "auto";
         const tl = String((payload && payload.tl) || "en").toLowerCase().replace(/[^a-z-]/g, "") || "en";
@@ -239,9 +233,7 @@
         const tok = getAuthToken(body.userId);
         if (tok) body.authToken = tok;
         const res = await nativeHttp(RANKS_API + "/profile/save", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body)
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
         });
         const d = safeJson(res.text, {});
         if (res.ok && d && d.ok) {
@@ -259,36 +251,26 @@
         const reqId = payload && payload.reqId ? String(payload.reqId) : "";
         const qs = "handle=" + encodeURIComponent(String(payload.handle || "")) + "&userId=" + encodeURIComponent(String(payload.userId || ""));
         const res = await nativeHttp(RANKS_API + "/handle/check?" + qs, { timeoutMs: 5000 });
-        const d = safeJson(res.text, {});
-        emitEvent("skycord-handle-check-res", Object.assign({ reqId, ok: res.ok, status: res.status }, d));
+        emitEvent("skycord-handle-check-res", Object.assign({ reqId, ok: res.ok, status: res.status }, safeJson(res.text, {})));
     }
 
     async function handleWorkerProxy(eventName, prefix, payload) {
         const reqId = payload && payload.reqId ? String(payload.reqId) : "";
         const p = String((payload && payload.path) || "");
         const method = String((payload && payload.method) || "GET").toUpperCase() === "POST" ? "POST" : "GET";
-        if (!p.startsWith(prefix)) {
-            emitEvent(eventName, { reqId, ok: false, error: "Invalid path" });
-            return;
-        }
+        if (!p.startsWith(prefix)) { emitEvent(eventName, { reqId, ok: false, error: "Invalid path" }); return; }
         const opts = { method, timeoutMs: 7000 };
         if (method === "POST") {
             const bodyObj = Object.assign({}, (payload && payload.body && typeof payload.body === "object") ? payload.body : {});
-            if (bodyObj.userId) {
-                const tok = getAuthToken(bodyObj.userId);
-                if (tok) bodyObj.authToken = tok;
-            }
+            if (bodyObj.userId) { const tok = getAuthToken(bodyObj.userId); if (tok) bodyObj.authToken = tok; }
             opts.headers = { "Content-Type": "application/json" };
             opts.body = JSON.stringify(bodyObj);
         }
         const res = await nativeHttp(RANKS_API + p, opts);
         const data = safeJson(res.text, {});
         emitEvent(eventName, {
-            reqId,
-            ok: res.ok && !!(data && data.ok !== false),
-            status: res.status,
-            data: data || {},
-            error: (data && data.error) || (res.ok ? "" : ("HTTP " + res.status))
+            reqId, ok: res.ok && !!(data && data.ok !== false), status: res.status,
+            data: data || {}, error: (data && data.error) || (res.ok ? "" : ("HTTP " + res.status))
         });
     }
 
@@ -301,10 +283,7 @@
             authToken: getAuthToken(info.userId) || undefined
         });
         const res = await nativeHttp(RANKS_API + "/seen", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-            timeoutMs: 6000
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), timeoutMs: 6000
         });
         const d = safeJson(res.text, {});
         if (d && d.authToken) saveAuthToken(info.userId, d.authToken);
@@ -316,63 +295,16 @@
 
     function dispatchMobileCommand(cmd) {
         try {
-            if (cmd.startsWith("cmd:bc:translate:")) {
-                const p = safeJson(cmd.slice(17).trim(), null);
-                if (p) handleTranslate(p);
-                return true;
-            }
-            if (cmd.startsWith("cmd:bc:profile-save:")) {
-                const p = safeJson(cmd.slice(20).trim(), null);
-                if (p) handleProfileSave(p);
-                return true;
-            }
-            if (cmd.startsWith("cmd:bc:handle-check:")) {
-                const p = safeJson(cmd.slice(20).trim(), null);
-                if (p) handleHandleCheck(p);
-                return true;
-            }
-            if (cmd.startsWith("cmd:bc:chess:")) {
-                const p = safeJson(cmd.slice(13).trim(), null);
-                if (p) handleWorkerProxy("skycord-chess-res", "/chess/", p);
-                return true;
-            }
-            if (cmd.startsWith("cmd:bc:social:")) {
-                const p = safeJson(cmd.slice(14).trim(), null);
-                if (p) handleWorkerProxy("skycord-social-res", "/social/", p);
-                return true;
-            }
-            if (cmd.startsWith("cmd:ranks:seen:")) {
-                handleRanksSeen(cmd.slice(15).trim());
-                return true;
-            }
-            if (cmd.startsWith("cmd:bc:vote:")) {
-                const p = safeJson(cmd.slice(12).trim(), null);
-                if (p) nativeHttp(RANKS_API + "/poll/vote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) });
-                return true;
-            }
-            if (cmd.startsWith("cmd:bc:join:")) {
-                const p = safeJson(cmd.slice(12).trim(), null);
-                if (p) nativeHttp(RANKS_API + "/giveaway/join", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) });
-                return true;
-            }
-            if (cmd.startsWith("cmd:save-config:")) {
-                const raw = cmd.slice(16).trim();
-                const parsed = safeJson(raw, null);
-                if (parsed) {
-                    window.__skycordDiskConfig = parsed;
-                    safeSet(CFG_KEY, raw);
-                }
-                return true;
-            }
-            if (cmd.startsWith("cmd:save-folders:")) {
-                const raw = cmd.slice(17).trim();
-                const parsed = safeJson(raw, null);
-                if (parsed) {
-                    window.__skycordDiskFolders = parsed;
-                    safeSet(FLD_KEY, raw);
-                }
-                return true;
-            }
+            if (cmd.startsWith("cmd:bc:translate:")) { const p = safeJson(cmd.slice(17).trim(), null); if (p) handleTranslate(p); return true; }
+            if (cmd.startsWith("cmd:bc:profile-save:")) { const p = safeJson(cmd.slice(20).trim(), null); if (p) handleProfileSave(p); return true; }
+            if (cmd.startsWith("cmd:bc:handle-check:")) { const p = safeJson(cmd.slice(20).trim(), null); if (p) handleHandleCheck(p); return true; }
+            if (cmd.startsWith("cmd:bc:chess:")) { const p = safeJson(cmd.slice(13).trim(), null); if (p) handleWorkerProxy("skycord-chess-res", "/chess/", p); return true; }
+            if (cmd.startsWith("cmd:bc:social:")) { const p = safeJson(cmd.slice(14).trim(), null); if (p) handleWorkerProxy("skycord-social-res", "/social/", p); return true; }
+            if (cmd.startsWith("cmd:ranks:seen:")) { handleRanksSeen(cmd.slice(15).trim()); return true; }
+            if (cmd.startsWith("cmd:bc:vote:")) { const p = safeJson(cmd.slice(12).trim(), null); if (p) nativeHttp(RANKS_API + "/poll/vote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) }); return true; }
+            if (cmd.startsWith("cmd:bc:join:")) { const p = safeJson(cmd.slice(12).trim(), null); if (p) nativeHttp(RANKS_API + "/giveaway/join", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) }); return true; }
+            if (cmd.startsWith("cmd:save-config:")) { const raw = cmd.slice(16).trim(); const parsed = safeJson(raw, null); if (parsed) { window.__skycordDiskConfig = parsed; safeSet(CFG_KEY, raw); } return true; }
+            if (cmd.startsWith("cmd:save-folders:")) { const raw = cmd.slice(17).trim(); const parsed = safeJson(raw, null); if (parsed) { window.__skycordDiskFolders = parsed; safeSet(FLD_KEY, raw); } return true; }
             if (cmd.startsWith("cmd:log-entry:")) {
                 const entry = safeJson(cmd.slice(14).trim(), null);
                 if (entry && entry.id) {
@@ -392,9 +324,7 @@
                 const p = safeJson(cmd.slice(15).trim(), null);
                 if (p && p.id && window.__skycordDiskLogs) {
                     for (const k of ["servers", "dms", "friends"]) {
-                        if (Array.isArray(window.__skycordDiskLogs[k])) {
-                            window.__skycordDiskLogs[k] = window.__skycordDiskLogs[k].filter(x => String(x && x.id) !== String(p.id));
-                        }
+                        if (Array.isArray(window.__skycordDiskLogs[k])) window.__skycordDiskLogs[k] = window.__skycordDiskLogs[k].filter(x => String(x && x.id) !== String(p.id));
                     }
                     safeSet(LOG_KEY, JSON.stringify(window.__skycordDiskLogs));
                 }
@@ -413,7 +343,6 @@
         return false;
     }
 
-    // Hook console.log so every [skycord] cmd:... from renderer.js or plugins routes directly to mobile bridge
     const origConsoleLog = console.log;
     console.log = function (...args) {
         if (args.length && typeof args[0] === "string") {
@@ -423,7 +352,7 @@
         return origConsoleLog.apply(this, args);
     };
 
-    // ---------- Sync Ranks from Worker ----------
+    // ---------- Sync Ranks ----------
     let lastRanksStr = "";
     async function syncRanks() {
         const res = await nativeHttp(RANKS_API + "/ranks", { timeoutMs: 6000 });
@@ -436,7 +365,7 @@
         }
     }
 
-    // ---------- Mobile Responsive CSS & 1-Tap Controls ----------
+    // ---------- Native-Style Mobile Shell CSS ----------
     function injectMobileStyles() {
         if (document.getElementById("skycord-mobile-css")) return;
         const st = document.createElement("style");
@@ -445,237 +374,713 @@
 :root {
     --sc-safe-top: env(safe-area-inset-top, 0px);
     --sc-safe-bot: env(safe-area-inset-bottom, 0px);
+    --sc-tabbar-h: 56px;
+    --custom-app-top-bar-height: 0px !important;
 }
 html, body {
     overscroll-behavior: none !important;
     -webkit-tap-highlight-color: transparent !important;
-}
-#app-mount {
-    padding-top: var(--sc-safe-top) !important;
-    padding-bottom: var(--sc-safe-bot) !important;
-    box-sizing: border-box !important;
+    background: #080a0f !important;
+    overflow: hidden !important;
 }
 
-/* Mobile collapsible sidebar on phones (< 840px) */
-@media (max-width: 840px) {
-    /* Hide guilds + channels sidebar by default until toggled open */
-    body:not(.sc-mob-nav-open) nav[class*="guilds_"],
-    body:not(.sc-mob-nav-open) div[class*="sidebar_"],
-    body:not(.sc-mob-nav-open) div[class*="sidebarList_"] {
+/* Reserve exact space for top safe-area & bottom native tab bar */
+#app-mount {
+    position: fixed !important;
+    top: var(--sc-safe-top) !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: calc(var(--sc-tabbar-h) + var(--sc-safe-bot)) !important;
+    height: auto !important;
+    width: 100vw !important;
+    overflow: hidden !important;
+}
+body.sc-mob-kb #app-mount {
+    bottom: 0px !important;
+}
+
+/* Kill Discord's desktop top titlebar completely (fixes Direct Messages/Friends overlapping RPC, Cloud, Inbox, ?) */
+div[class*="base_"] > div[class*="bar_"],
+div[class*="bar_"][class*="systemBar_"],
+div[class*="titleBar_"],
+#bc-topbar-plugins-btn,
+#sc-rpc-topbar-btn {
+    display: none !important;
+    height: 0 !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+}
+div[class*="base_"] {
+    grid-template-rows: 0px 1fr !important;
+}
+
+/* Always hide desktop-only right sidebars on phones */
+@media (max-width: 900px) {
+    div[class*="membersWrap_"],
+    div[class*="nowPlayingColumn_"],
+    div[class*="profilePanel_"],
+    aside[class*="profilePanel_"] {
         display: none !important;
     }
-    body.sc-mob-nav-open nav[class*="guilds_"] {
+
+    /* Clean layout container */
+    div[class*="base_"] > div[class*="content_"] {
+        display: flex !important;
+        width: 100vw !important;
+        max-width: 100vw !important;
+        height: 100% !important;
+        min-height: 0 !important;
+        overflow: hidden !important;
+    }
+
+    /* ================= MODE 1: BROWSE (Full-screen Servers + Channels/DMs, ZERO chat bleed!) ================= */
+    body.sc-mob-browse div[class*="base_"] > div[class*="content_"] > :not([class*="sidebar_"]):not(nav[class*="guilds_"]),
+    body.sc-mob-browse div[class*="page_"],
+    body.sc-mob-browse div[class*="chat_"],
+    body.sc-mob-browse main[class*="chatContent_"],
+    body.sc-mob-browse main[class*="container_"],
+    body.sc-mob-browse div[class*="sidebarResizeHandle_"] {
+        display: none !important;
+    }
+    body.sc-mob-browse div[class*="sidebar_"] {
+        display: flex !important;
+        flex-direction: row !important;
+        align-items: stretch !important;
+        justify-content: flex-start !important;
+        position: relative !important;
+        inset: auto !important;
+        top: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        flex: 1 1 0% !important;
+        width: auto !important;
+        max-width: none !important;
+        min-width: 0 !important;
+        height: 100% !important;
+        background: var(--background-base-lower, #090c12) !important;
+        z-index: 2 !important;
+        overflow: hidden !important;
+    }
+    body.sc-mob-browse nav[class*="guilds_"] {
+        display: flex !important;
+        position: relative !important;
+        inset: auto !important;
+        top: 0 !important;
+        align-self: stretch !important;
+        width: 68px !important;
+        min-width: 68px !important;
+        max-width: 68px !important;
+        flex: 0 0 68px !important;
+        height: 100% !important;
+        box-sizing: border-box !important;
+        padding-bottom: 64px !important;
+        background: var(--background-base-lowest, #06080d) !important;
+        border-right: 1px solid rgba(255,255,255,.06) !important;
+    }
+    body.sc-mob-browse div[class*="sidebarList_"],
+    body.sc-mob-browse div[class*="sidebar_"] > div[class*="container_"],
+    body.sc-mob-browse nav[class*="privateChannels_"] {
+        display: flex !important;
+        flex-direction: column !important;
+        justify-content: flex-start !important;
+        align-items: stretch !important;
+        align-self: stretch !important;
+        position: relative !important;
+        inset: auto !important;
+        top: 0 !important;
+        margin-top: 0 !important;
+        padding-top: 0 !important;
+        flex: 1 1 0% !important;
+        width: auto !important;
+        min-width: 0 !important;
+        min-height: 0 !important;
+        max-width: none !important;
+        height: 100% !important;
+        box-sizing: border-box !important;
+        padding-bottom: 64px !important;
+        background: var(--background-base-lower, #090c12) !important;
+    }
+    /* Dock Discord's bottom user/voice bar cleanly at the bottom of Browse view (above our bottom nav) */
+    body.sc-mob-browse section[class*="panels_"] {
         position: fixed !important;
         left: 0 !important;
-        top: var(--sc-safe-top) !important;
-        bottom: var(--sc-safe-bot) !important;
-        z-index: 9000 !important;
-        box-shadow: 0 0 36px rgba(0,0,0,.78) !important;
-    }
-    body.sc-mob-nav-open div[class*="sidebar_"] {
-        position: fixed !important;
-        left: 72px !important;
-        top: var(--sc-safe-top) !important;
-        bottom: var(--sc-safe-bot) !important;
-        width: min(268px, calc(100vw - 84px)) !important;
-        z-index: 9000 !important;
-        box-shadow: 12px 0 40px rgba(0,0,0,.72) !important;
-    }
-    div[class*="chat_"], main[class*="chatContent_"] {
-        min-width: 100vw !important;
+        right: 0 !important;
+        bottom: calc(var(--sc-tabbar-h) + var(--sc-safe-bot)) !important;
         width: 100vw !important;
+        max-width: 100vw !important;
+        border-radius: 0 !important;
+        margin: 0 !important;
+        padding: 4px 10px !important;
+        background: rgba(10, 13, 20, .98) !important;
+        border-top: 1px solid rgba(255,255,255,.08) !important;
+        z-index: 50 !important;
     }
-    /* Hide right member list on narrow phone screens unless explicitly open */
-    div[class*="membersWrap_"] {
+
+    /* ================= MODE 2: CHAT / FRIENDS (Full-screen Content, ZERO sidebar clutter!) ================= */
+    body.sc-mob-chat div[class*="sidebar_"],
+    body.sc-mob-chat nav[class*="guilds_"],
+    body.sc-mob-chat div[class*="sidebarList_"],
+    body.sc-mob-chat div[class*="sidebarResizeHandle_"],
+    body.sc-mob-chat section[class*="panels_"] {
         display: none !important;
     }
-    /* Fullscreen Skycord panel on mobile */
-    #skycord-panel {
+    body.sc-mob-chat div[class*="base_"] > div[class*="content_"] > :not([class*="sidebar_"]):not(nav[class*="guilds_"]) {
+        display: flex !important;
+        flex: 1 1 100% !important;
         width: 100vw !important;
-        height: 100dvh !important;
         max-width: 100vw !important;
-        max-height: 100dvh !important;
-        border-radius: 0 !important;
-        inset: 0 !important;
-        transform: none !important;
+        min-width: 0 !important;
+        height: 100% !important;
     }
-    #skycord-panel .sc-side {
-        width: 100% !important;
-        max-height: 52px !important;
-        flex-direction: row !important;
+    body.sc-mob-chat div[class*="page_"],
+    body.sc-mob-chat div[class*="chat_"],
+    body.sc-mob-chat main[class*="chatContent_"],
+    body.sc-mob-chat main[class*="container_"] {
+        width: 100vw !important;
+        max-width: 100vw !important;
+        min-width: 0 !important;
+    }
+    /* Make Discord's own Settings modal scrollable & single-column on phones */
+    div[class*="standardSidebarView_"] {
+        flex-direction: column !important;
+    }
+    div[class*="standardSidebarView_"] div[class*="sidebarRegion_"] {
+        flex: 0 0 auto !important;
+        max-height: 40vh !important;
+        border-bottom: 1px solid rgba(255,255,255,.08) !important;
+    }
+    div[class*="standardSidebarView_"] div[class*="contentRegion_"] {
+        flex: 1 1 auto !important;
+        min-width: 0 !important;
+    }
+
+    /* Clean compact chat header: hide squished desktop search input & desktop help/inbox clutter */
+    section[class*="title_"] div[class*="search_"],
+    header[class*="header_"] div[class*="search_"],
+    section[class*="title_"] [aria-label="Help"],
+    section[class*="title_"] [aria-label="Inbox"],
+    section[class*="title_"] [aria-label*="Member List" i],
+    section[class*="title_"] [aria-label*="User Profile" i],
+    section[class*="title_"] [aria-label*="Hide User Profile" i],
+    section[class*="title_"] [aria-label*="Show User Profile" i] {
+        display: none !important;
+    }
+    section[class*="title_"] [class*="children_"] {
+        min-width: 0 !important;
+        overflow: hidden !important;
+        gap: 6px !important;
+    }
+    section[class*="title_"] [class*="tabBar_"] {
         overflow-x: auto !important;
+        scrollbar-width: none !important;
+        flex-wrap: nowrap !important;
     }
+    section[class*="title_"] [class*="tabBar_"]::-webkit-scrollbar {
+        display: none !important;
+    }
+
+    /* Clean spacious mobile message composer (hide desktop Gift / Sticker / App-Launcher clutter) */
+    form[class*="form_"] {
+        padding-left: 8px !important;
+        padding-right: 8px !important;
+    }
+    form[class*="form_"] [aria-label*="Send a gift" i],
+    form[class*="form_"] [aria-label*="Wyślij prezent" i],
+    form[class*="form_"] [aria-label*="Open sticker picker" i],
+    form[class*="form_"] [aria-label*="Apps" i],
+    form[class*="form_"] [class*="appLauncher"] {
+        display: none !important;
+    }
+
+    /* Mobile Back Button inside Discord's header */
+    .sc-mob-back-btn {
+        all: unset;
+        box-sizing: border-box;
+        width: 34px;
+        height: 34px;
+        margin-right: 4px;
+        border-radius: 10px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+        color: #e4ebf7;
+        background: rgba(255,255,255,.06);
+        cursor: pointer;
+    }
+    .sc-mob-back-btn:active {
+        transform: scale(.92);
+        background: rgba(157,191,234,.18);
+    }
+    .sc-mob-back-btn svg {
+        width: 19px;
+        height: 19px;
+        display: block;
+    }
+
+    /* ================= MOBILE SKYCORD PANEL (#skycord-panel) ================= */
+    #skycord-panel {
+        position: fixed !important;
+        top: var(--sc-safe-top) !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: calc(var(--sc-tabbar-h) + var(--sc-safe-bot)) !important;
+        width: 100vw !important;
+        max-width: 100vw !important;
+        height: auto !important;
+        border-radius: 0 !important;
+        padding: 0 !important;
+        z-index: 95000 !important;
+    }
+    #skycord-panel .ig-shell {
+        grid-template-columns: 1fr !important;
+        grid-template-rows: auto 1fr !important;
+        height: 100% !important;
+    }
+    #skycord-panel .ig-side {
+        flex-direction: row !important;
+        align-items: center !important;
+        gap: 6px !important;
+        padding: 10px 48px 10px 12px !important;
+        border-right: 0 !important;
+        border-bottom: 1px solid rgba(255,255,255,.09) !important;
+        overflow-x: auto !important;
+        scrollbar-width: none !important;
+    }
+    #skycord-panel .ig-side::-webkit-scrollbar { display: none !important; }
+    #skycord-panel .ig-brand,
+    #skycord-panel .ig-side-search,
+    #skycord-panel .ig-sec,
+    #skycord-panel .ig-gap,
+    #skycord-panel .ig-side-foot {
+        display: none !important;
+    }
+    #skycord-panel .ig-tab {
+        height: 32px !important;
+        padding: 0 11px !important;
+        margin: 0 !important;
+        flex: none !important;
+        font-size: 12.5px !important;
+        gap: 6px !important;
+    }
+    #skycord-panel .ig-content {
+        padding: 14px 12px 24px !important;
+    }
+    #skycord-panel .fc-close {
+        top: 10px !important;
+        right: 10px !important;
+    }
+    #skycord-panel .sc-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 10px !important;
+    }
+    #skycord-panel .sc-tile-body {
+        height: 82px !important;
+    }
+    #skycord-panel .fc-top {
+        padding-right: 0 !important;
+    }
+
+    /* Auto-Translator Popover as sleek mobile bottom sheet */
     #bc-at-popover {
-        width: min(336px, calc(100vw - 16px)) !important;
-        left: 8px !important;
-        right: 8px !important;
+        left: 10px !important;
+        right: 10px !important;
+        top: auto !important;
+        bottom: calc(var(--sc-tabbar-h) + var(--sc-safe-bot) + 10px) !important;
+        width: auto !important;
+        max-width: none !important;
+        max-height: 76vh !important;
+        z-index: 97000 !important;
     }
 }
 
-/* Mobile backdrop when sidebar drawer is open */
-#sc-mob-backdrop {
+/* ================= NATIVE-STYLE BOTTOM TAB BAR (#sc-mob-tabbar) ================= */
+#sc-mob-tabbar {
     position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, .55);
-    z-index: 8990;
-    display: none;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: calc(var(--sc-tabbar-h) + var(--sc-safe-bot));
+    padding: 0 6px var(--sc-safe-bot);
+    background: #090c12;
+    border-top: 1px solid rgba(157, 191, 234, .14);
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    align-items: center;
+    z-index: 98500;
+    user-select: none;
+    box-shadow: 0 -8px 28px rgba(0, 0, 0, .55);
 }
-body.sc-mob-nav-open #sc-mob-backdrop {
-    display: block;
+body.sc-mob-kb #sc-mob-tabbar {
+    display: none !important;
 }
-
-/* One-tap floating controls */
-#sc-mob-dock {
-    position: fixed;
-    right: 14px;
-    bottom: calc(82px + var(--sc-safe-bot));
-    z-index: 98000;
+.sc-mtab {
+    all: unset;
+    box-sizing: border-box;
+    height: 48px;
+    border-radius: 12px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    touch-action: none;
-}
-.sc-mob-fab {
-    width: 46px;
-    height: 46px;
-    border-radius: 15px;
-    border: 1px solid rgba(157, 191, 234, .34);
-    background: rgba(11, 15, 24, .92);
-    color: #eef3fa;
-    box-shadow: 0 10px 28px rgba(0, 0, 0, .6), 0 0 18px rgba(157, 191, 234, .22);
-    display: flex;
     align-items: center;
     justify-content: center;
+    gap: 3px;
+    color: #7c8aa3;
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: .01em;
     cursor: pointer;
-    padding: 0;
-    font-family: system-ui, -apple-system, sans-serif;
-    transition: transform .12s ease, background .15s ease;
+    transition: color .14s ease, background .14s ease, transform .1s ease;
 }
-.sc-mob-fab:active {
-    transform: scale(.92);
+.sc-mtab:active {
+    transform: scale(.93);
 }
-.sc-mob-fab.nav-btn {
+.sc-mtab svg {
+    width: 21px;
+    height: 21px;
+    display: block;
+}
+.sc-mtab.on {
+    color: #9dbfea;
+    background: rgba(157, 191, 234, .1);
+}
+
+/* ================= QUICK TOOLS BOTTOM SHEET (#sc-mob-tools) ================= */
+#sc-mob-tools-bg {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, .56);
+    z-index: 98000;
     display: none;
-    width: 42px;
-    height: 42px;
-    border-radius: 13px;
-    border-color: rgba(255, 255, 255, .14);
-    font-size: 18px;
 }
-@media (max-width: 840px) {
-    .sc-mob-fab.nav-btn {
-        display: flex;
-    }
+#sc-mob-tools-bg.open { display: block; }
+#sc-mob-tools {
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    bottom: calc(var(--sc-tabbar-h) + var(--sc-safe-bot) + 10px);
+    z-index: 98100;
+    background: #0e121b;
+    border: 1px solid rgba(157, 191, 234, .22);
+    border-radius: 18px;
+    padding: 14px;
+    box-shadow: 0 20px 56px rgba(0, 0, 0, .78);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: #eef3fa;
+    display: none;
+}
+#sc-mob-tools.open { display: block; }
+.sc-mt-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 11px;
+    padding: 0 2px;
+}
+.sc-mt-hdr b {
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: #9dbfea;
+}
+.sc-mt-hdr small {
+    font-size: 11px;
+    color: #7c8aa3;
+    font-family: ui-monospace, Consolas, monospace;
+}
+.sc-mt-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+.sc-mt-card {
+    all: unset;
+    box-sizing: border-box;
+    padding: 12px;
+    border-radius: 13px;
+    background: rgba(255, 255, 255, .04);
+    border: 1px solid rgba(255, 255, 255, .09);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    cursor: pointer;
+    transition: background .12s ease, border-color .12s ease, transform .1s ease;
+}
+.sc-mt-card:active {
+    transform: scale(.96);
+    background: rgba(157, 191, 234, .14);
+}
+.sc-mt-card.on {
+    background: rgba(74, 222, 128, .12);
+    border-color: rgba(74, 222, 128, .42);
+}
+.sc-mt-card b {
+    font-size: 13px;
+    font-weight: 700;
+    color: #f3f7fc;
+}
+.sc-mt-card span {
+    font-size: 11px;
+    color: #8b99b0;
 }
 `;
         (document.head || document.documentElement).appendChild(st);
     }
 
-    function mountMobileControls() {
-        if (!document.body || document.getElementById("sc-mob-dock")) return;
+    // ---------- Mobile Shell State & Navigation ----------
+    let currentMode = "browse"; // "browse" | "chat"
+    let tabBtns = null;
+    let toolsSheet = null;
+    let toolsBg = null;
 
-        // Drawer backdrop
-        const backdrop = document.createElement("div");
-        backdrop.id = "sc-mob-backdrop";
-        backdrop.addEventListener("click", () => document.body.classList.remove("sc-mob-nav-open"));
-        document.body.appendChild(backdrop);
+    function isSkycordPanelOpen() {
+        const p = document.getElementById("skycord-panel");
+        return !!(p && p.isConnected);
+    }
 
-        // Close drawer automatically when user taps a channel link
+    function closeToolsSheet() {
+        if (toolsSheet) toolsSheet.classList.remove("open");
+        if (toolsBg) toolsBg.classList.remove("open");
+        syncTabHighlights();
+    }
+
+    function syncTabHighlights() {
+        if (!tabBtns) return;
+        const panelOpen = isSkycordPanelOpen();
+        const toolsOpen = !!(toolsSheet && toolsSheet.classList.contains("open"));
+        tabBtns.browse.classList.toggle("on", !panelOpen && !toolsOpen && currentMode === "browse");
+        tabBtns.chat.classList.toggle("on", !panelOpen && !toolsOpen && currentMode === "chat");
+        tabBtns.tools.classList.toggle("on", !panelOpen && toolsOpen);
+        tabBtns.skycord.classList.toggle("on", panelOpen);
+    }
+
+    function setMobileMode(mode) {
+        currentMode = mode === "chat" ? "chat" : "browse";
+        if (document.body) {
+            document.body.classList.toggle("sc-mob-browse", currentMode === "browse");
+            document.body.classList.toggle("sc-mob-chat", currentMode === "chat");
+        }
+        closeToolsSheet();
+        syncTabHighlights();
+        if (currentMode === "chat") ensureHeaderBackBtn();
+    }
+
+    window.__scMobSetMode = setMobileMode;
+    window.__scMobHandleBack = () => {
+        if (toolsSheet && toolsSheet.classList.contains("open")) { closeToolsSheet(); return true; }
+        const atPop = document.getElementById("bc-at-popover");
+        if (atPop && atPop.isConnected) { atPop.remove(); return true; }
+        if (isSkycordPanelOpen()) {
+            if (window.Skycord && typeof window.Skycord.close === "function") window.Skycord.close();
+            else { const p = document.getElementById("skycord-panel"); if (p) p.remove(); }
+            syncTabHighlights();
+            return true;
+        }
+        if (currentMode === "chat") {
+            setMobileMode("browse");
+            return true;
+        }
+        return false;
+    };
+
+    function ensureHeaderBackBtn() {
+        if (window.innerWidth > 900) return;
+        const headerChildren = document.querySelector('section[class*="title_"] [class*="children_"]')
+            || document.querySelector('header[class*="header_"] [class*="children_"]');
+        if (!headerChildren || headerChildren.querySelector(".sc-mob-back-btn")) return;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "sc-mob-back-btn";
+        btn.setAttribute("aria-label", "Back to Servers & DMs");
+        btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>`;
+        btn.addEventListener("click", e => {
+            e.preventDefault();
+            e.stopPropagation();
+            setMobileMode("browse");
+        });
+        headerChildren.prepend(btn);
+    }
+
+    function openToolsSheet() {
+        if (!toolsSheet) return;
+        if (isSkycordPanelOpen() && window.Skycord && window.Skycord.close) window.Skycord.close();
+        const willOpen = !toolsSheet.classList.contains("open");
+        if (!willOpen) { closeToolsSheet(); return; }
+
+        const grid = toolsSheet.querySelector(".sc-mt-grid");
+        grid.replaceChildren();
+
+        const cfg = safeJson(safeGet("skycord_config_v1"), { settings: {} });
+        const atOn = !!(cfg && cfg.settings && cfg.settings["auto-translator"] && cfg.settings["auto-translator"].enabled);
+        const rpcOn = !!(cfg && cfg.settings && cfg.settings["rich-presence"] && cfg.settings["rich-presence"].active);
+
+        const mkCard = (title, sub, active, onClick) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "sc-mt-card" + (active ? " on" : "");
+            b.innerHTML = `<b>${title}</b><span>${sub}</span>`;
+            b.addEventListener("click", () => { closeToolsSheet(); onClick(); });
+            return b;
+        };
+
+        grid.append(
+            mkCard("Auto-Translator", atOn ? "Active · Tap for options" : "Off · Languages & Tagalog", atOn, () => {
+                setMobileMode("chat");
+                setTimeout(() => {
+                    const btn = document.querySelector(".bc-at-chatbtn");
+                    if (btn) btn.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+                    else if (window.Skycord && window.Skycord.open) window.Skycord.open("plugins");
+                }, 120);
+            }),
+            mkCard("Rich Presence", rpcOn ? "Active · Open Studio" : "Custom Status & GIF RPC", rpcOn, () => {
+                const rpc = window.Skycord && window.Skycord._plugins && window.Skycord._plugins.get && window.Skycord._plugins.get("rich-presence");
+                if (rpc && rpc.def && typeof rpc.def.__openStudio === "function") rpc.def.__openStudio();
+                else if (window.Skycord && window.Skycord.open) window.Skycord.open("plugins");
+            }),
+            mkCard("Sky Chess", "Play friends or bots + ELO", false, () => {
+                const ch = document.querySelector("[data-sky-chess-btn], #sky-chess-btn");
+                if (ch) ch.click();
+                else if (window.Skycord && window.Skycord.open) window.Skycord.open("plugins");
+            }),
+            mkCard("Custom Profile", "Badges, Decos & @Handle", false, () => {
+                if (window.Skycord && window.Skycord.open) window.Skycord.open("profile");
+            }),
+            mkCard("Deleted Logs", "View saved deleted messages", false, () => {
+                if (window.Skycord && window.Skycord.open) window.Skycord.open("logs");
+            }),
+            mkCard("Sync Updates", "Pull latest Skycord plugins", false, () => {
+                safeSet(META_KEY, "0");
+                for (const f of MOBILE_PLUGINS) { try { localStorage.removeItem(CACHE_PREFIX + "plugins/" + f); } catch { } }
+                try { localStorage.removeItem(CACHE_PREFIX + "data/renderer.js"); } catch { }
+                location.reload();
+            })
+        );
+
+        toolsBg.classList.add("open");
+        toolsSheet.classList.add("open");
+        syncTabHighlights();
+    }
+
+    function mountMobileShell() {
+        if (!document.body || document.getElementById("sc-mob-tabbar")) return;
+
+        // Pick initial view based on URL: if already inside a specific DM/channel, show Chat; otherwise show Browse
+        const inChannel = /^\/channels\/(?:@me\/\d+|\d+\/\d+)/.test(location.pathname || "");
+        setMobileMode(inChannel ? "chat" : "browse");
+
+        // Build bottom tab bar
+        const bar = document.createElement("nav");
+        bar.id = "sc-mob-tabbar";
+        bar.setAttribute("aria-label", "Skycord Mobile Navigation");
+
+        const mkTab = (label, svgPath) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "sc-mtab";
+            b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${svgPath}</svg><span>${label}</span>`;
+            return b;
+        };
+
+        const bBrowse = mkTab("Servers", `<rect x="3" y="4" width="5" height="16" rx="1.5"/><path d="M12 6h9M12 12h9M12 18h6"/>`);
+        const bChat = mkTab("Chat", `<path d="M21 12a8.5 8.5 0 0 1-8.5 8.5c-1.4 0-2.7-.3-3.9-.9L3 21l1.4-5.1A8.5 8.5 0 1 1 21 12Z"/>`);
+        const bTools = mkTab("Tools", `<path d="M12 3l1.9 4.6L19 9.5l-4.2 3.2 1.3 5L12 15l-4.1 2.7 1.3-5L5 9.5l5.1-1.9L12 3Z"/>`);
+        const bSky = mkTab("Skycord", `<path d="M7.2 18.2h9.8a4.2 4.2 0 0 0 .8-8.32A5.6 5.6 0 0 0 7.1 7.6a4.4 4.4 0 0 0 .1 10.6Z" fill="currentColor" stroke="none"/>`);
+
+        tabBtns = { browse: bBrowse, chat: bChat, tools: bTools, skycord: bSky };
+
+        bBrowse.addEventListener("click", () => {
+            if (isSkycordPanelOpen() && window.Skycord && window.Skycord.close) window.Skycord.close();
+            setMobileMode("browse");
+        });
+        bChat.addEventListener("click", () => {
+            if (isSkycordPanelOpen() && window.Skycord && window.Skycord.close) window.Skycord.close();
+            setMobileMode("chat");
+        });
+        bTools.addEventListener("click", () => openToolsSheet());
+        bSky.addEventListener("click", () => {
+            closeToolsSheet();
+            if (isSkycordPanelOpen()) {
+                if (window.Skycord && window.Skycord.close) window.Skycord.close();
+            } else if (window.Skycord && window.Skycord.open) {
+                window.Skycord.open();
+            }
+            setTimeout(syncTabHighlights, 40);
+        });
+
+        bar.append(bBrowse, bChat, bTools, bSky);
+        document.body.appendChild(bar);
+
+        // Quick Tools bottom sheet
+        toolsBg = document.createElement("div");
+        toolsBg.id = "sc-mob-tools-bg";
+        toolsBg.addEventListener("click", closeToolsSheet);
+
+        toolsSheet = document.createElement("div");
+        toolsSheet.id = "sc-mob-tools";
+        toolsSheet.innerHTML = `<div class="sc-mt-hdr"><b>Skycord Quick Tools</b><small>v${MOBILE_VERSION}</small></div><div class="sc-mt-grid"></div>`;
+        document.body.append(toolsBg, toolsSheet);
+
+        // Clicking any DM row, channel link, or Friends link inside Browse smoothly enters Chat view!
         document.addEventListener("click", e => {
-            if (!document.body.classList.contains("sc-mob-nav-open")) return;
-            const a = e.target && e.target.closest && e.target.closest('a[href^="/channels/"]');
-            if (a) setTimeout(() => document.body.classList.remove("sc-mob-nav-open"), 90);
+            if (currentMode !== "browse") return;
+            const t = e.target;
+            if (!t || !t.closest) return;
+            // Tapping a guild icon keeps you in Browse so you can pick a channel in that server
+            if (t.closest('nav[class*="guilds_"]')) return;
+            if (t.closest('a[href^="/channels/"], .bdf-dm-item, [data-list-item-id^="channels___"], [data-list-item-id^="private-channels-"]')) {
+                setTimeout(() => setMobileMode("chat"), 70);
+            }
         }, true);
 
-        // Edge swipe gesture from left edge to open channels drawer
-        let swipeX = -1, swipeY = -1;
+        // Edge swipe right from left edge in Chat -> go back to Servers/DMs; swipe left in Browse -> go to Chat
+        let sx = -1, sy = -1;
         document.addEventListener("touchstart", e => {
-            if (!e.touches || e.touches.length !== 1) return;
+            if (!e.touches || e.touches.length !== 1 || isSkycordPanelOpen()) { sx = -1; return; }
             const t = e.touches[0];
-            if (t.clientX < 26 || document.body.classList.contains("sc-mob-nav-open")) {
-                swipeX = t.clientX;
-                swipeY = t.clientY;
+            if ((currentMode === "chat" && t.clientX < 34) || (currentMode === "browse" && t.clientX > window.innerWidth - 38)) {
+                sx = t.clientX;
+                sy = t.clientY;
             } else {
-                swipeX = -1;
+                sx = -1;
             }
         }, { passive: true });
         document.addEventListener("touchend", e => {
-            if (swipeX < 0 || !e.changedTouches || !e.changedTouches.length) return;
+            if (sx < 0 || !e.changedTouches || !e.changedTouches.length) return;
             const t = e.changedTouches[0];
-            const dx = t.clientX - swipeX;
-            const dy = Math.abs(t.clientY - swipeY);
-            swipeX = -1;
+            const dx = t.clientX - sx, dy = Math.abs(t.clientY - sy);
+            sx = -1;
             if (dy > 70) return;
-            if (dx > 55) document.body.classList.add("sc-mob-nav-open");
-            else if (dx < -55) document.body.classList.remove("sc-mob-nav-open");
+            if (currentMode === "chat" && dx > 60) setMobileMode("browse");
+            else if (currentMode === "browse" && dx < -60) setMobileMode("chat");
         }, { passive: true });
 
-        // Floating dock (Sidebar toggle + One-Tap Skycord Cloud button)
-        const dock = document.createElement("div");
-        dock.id = "sc-mob-dock";
+        // Hide bottom tab bar when virtual keyboard opens (clean typing!)
+        const isTypingTarget = el => !!(el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.getAttribute("role") === "textbox" || el.isContentEditable));
+        document.addEventListener("focusin", e => {
+            if (isTypingTarget(e.target) && document.body) document.body.classList.add("sc-mob-kb");
+        }, true);
+        document.addEventListener("focusout", () => {
+            setTimeout(() => {
+                if (document.body && !isTypingTarget(document.activeElement)) {
+                    document.body.classList.remove("sc-mob-kb");
+                }
+            }, 120);
+        }, true);
 
-        const savedPos = safeJson(safeGet(FAB_POS_KEY), null);
-        if (savedPos && typeof savedPos.x === "number" && typeof savedPos.y === "number") {
-            dock.style.left = Math.max(8, Math.min(window.innerWidth - 58, savedPos.x)) + "px";
-            dock.style.top = Math.max(48, Math.min(window.innerHeight - 110, savedPos.y)) + "px";
-            dock.style.right = "auto";
-            dock.style.bottom = "auto";
-        }
-
-        const navBtn = document.createElement("button");
-        navBtn.type = "button";
-        navBtn.className = "sc-mob-fab nav-btn";
-        navBtn.title = "Toggle Servers & Channels";
-        navBtn.setAttribute("aria-label", "Toggle Servers & Channels");
-        navBtn.textContent = "\u2630";
-        navBtn.addEventListener("click", () => {
-            document.body.classList.toggle("sc-mob-nav-open");
+        // Keep Back button mounted when Discord re-renders the chat header + keep tab highlight synced
+        let uiTimer = 0;
+        const obs = new MutationObserver(() => {
+            if (uiTimer) return;
+            uiTimer = setTimeout(() => {
+                uiTimer = 0;
+                if (currentMode === "chat") ensureHeaderBackBtn();
+                syncTabHighlights();
+            }, 180);
         });
+        obs.observe(document.body, { childList: true, subtree: true });
 
-        const skyBtn = document.createElement("button");
-        skyBtn.type = "button";
-        skyBtn.className = "sc-mob-fab";
-        skyBtn.title = "Open Skycord";
-        skyBtn.setAttribute("aria-label", "Open Skycord");
-        skyBtn.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M7.2 18.2h9.8a4.2 4.2 0 0 0 .8-8.32A5.6 5.6 0 0 0 7.1 7.6a4.4 4.4 0 0 0 .1 10.6Z" fill="#9dbfea"/></svg>`;
-
-        let drag = null, dragged = false;
-        dock.addEventListener("pointerdown", e => {
-            const r = dock.getBoundingClientRect();
-            drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, ol: r.left, ot: r.top };
-            dragged = false;
-        });
-        window.addEventListener("pointermove", e => {
-            if (!drag || e.pointerId !== drag.id) return;
-            const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
-            if (!dragged && Math.hypot(dx, dy) < 8) return;
-            dragged = true;
-            const nx = Math.max(8, Math.min(window.innerWidth - dock.offsetWidth - 8, drag.ol + dx));
-            const ny = Math.max(40, Math.min(window.innerHeight - dock.offsetHeight - 16, drag.ot + dy));
-            dock.style.left = nx + "px";
-            dock.style.top = ny + "px";
-            dock.style.right = "auto";
-            dock.style.bottom = "auto";
-        });
-        window.addEventListener("pointerup", e => {
-            if (!drag || e.pointerId !== drag.id) return;
-            if (dragged) {
-                const r = dock.getBoundingClientRect();
-                safeSet(FAB_POS_KEY, JSON.stringify({ x: Math.round(r.left), y: Math.round(r.top) }));
-            }
-            drag = null;
-            setTimeout(() => { dragged = false; }, 60);
-        });
-
-        skyBtn.addEventListener("click", () => {
-            if (dragged) return;
-            if (window.Skycord && typeof window.Skycord.open === "function") {
-                window.Skycord.open();
-            }
-        });
-
-        dock.append(navBtn, skyBtn);
-        document.body.appendChild(dock);
+        syncTabHighlights();
     }
 
     // ---------- Fetch, Cache & Execute Real Skycord Renderer + Mobile Plugins ----------
@@ -703,30 +1108,27 @@ body.sc-mob-nav-open #sc-mob-backdrop {
     }
 
     async function bootSkycordMobile() {
+        ensureViewport();
         injectMobileStyles();
-        if (document.body) mountMobileControls();
-        else document.addEventListener("DOMContentLoaded", mountMobileControls, { once: true });
+        if (document.body) mountMobileShell();
+        else document.addEventListener("DOMContentLoaded", mountMobileShell, { once: true });
 
-        // Sync live ranks right away
         syncRanks().catch(() => { });
         setInterval(() => { if (!document.hidden) syncRanks().catch(() => { }); }, 180000);
 
         const lastSync = Number(safeGet(META_KEY) || 0);
-        const stale = (Date.now() - lastSync) > 1000 * 60 * 30; // refresh cache in background every 30 min
+        const stale = (Date.now() - lastSync) > 1000 * 60 * 30;
 
-        // 1. Load & execute real Skycord core renderer.js
         const rendererCode = await fetchTextCached("data/renderer.js", false);
         if (rendererCode && !window.Skycord) {
             runScript(rendererCode, "renderer.js");
         }
 
-        // Wait briefly for window.Skycord.definePlugin
         for (let i = 0; i < 20 && !(window.Skycord && window.Skycord.definePlugin); i++) {
             await new Promise(r => setTimeout(r, 150));
         }
         if (!(window.Skycord && window.Skycord.definePlugin)) return;
 
-        // 2. Load mobile-compatible Skycord plugins in parallel batches of 6
         for (let i = 0; i < MOBILE_PLUGINS.length; i += 6) {
             const batch = MOBILE_PLUGINS.slice(i, i + 6);
             const codes = await Promise.all(batch.map(f => fetchTextCached("plugins/" + f, false)));
@@ -735,7 +1137,6 @@ body.sc-mob-nav-open #sc-mob-backdrop {
             });
         }
 
-        // 3. Silent background refresh so next open gets any new GitHub pushes automatically
         if (stale) {
             safeSet(META_KEY, String(Date.now()));
             (async () => {
@@ -747,7 +1148,6 @@ body.sc-mob-nav-open #sc-mob-backdrop {
         }
     }
 
-    // Boot only on Discord pages
     if (/discord\.com$/i.test(location.hostname || "")) {
         if (document.readyState === "loading") {
             document.addEventListener("DOMContentLoaded", () => { bootSkycordMobile().catch(() => { }); }, { once: true });
