@@ -1421,10 +1421,28 @@ export default {
                 }
             }
             if (b.folders !== undefined && b.folders && typeof b.folders === "object") {
+                const sanitizeMeta = rawMeta => {
+                    const out = {};
+                    if (!rawMeta || typeof rawMeta !== "object") return out;
+                    let n = 0;
+                    for (const [cid, info] of Object.entries(rawMeta)) {
+                        if (n >= 400) break;
+                        if (!/^\d{15,22}$/.test(cid) || !info || typeof info !== "object") continue;
+                        const name = String(info.name || "").trim().slice(0, 80);
+                        const avatar = /^https?:\/\//i.test(String(info.avatar || "")) ? String(info.avatar).slice(0, 260) : "";
+                        const recipientId = /^\d{15,22}$/.test(String(info.recipientId || "")) ? String(info.recipientId) : "";
+                        if (!name && !recipientId) continue;
+                        out[cid] = { name, avatar, recipientId, isGroup: !!info.isGroup };
+                        n++;
+                    }
+                    return out;
+                };
+                const prevMeta = (cur.folders && cur.folders.meta && typeof cur.folders.meta === "object") ? Object.assign({}, cur.folders.meta) : {};
+                const nextMeta = Object.assign(prevMeta, sanitizeMeta(b.folders.meta));
                 if (Array.isArray(b.folders)) {
                     const prevMap = (cur.folders && cur.folders.byAccount && typeof cur.folders.byAccount === "object") ? Object.assign({}, cur.folders.byAccount) : {};
                     prevMap[uid] = b.folders.slice(0, 60);
-                    next.folders = { version: 2, byAccount: prevMap };
+                    next.folders = { version: 2, byAccount: prevMap, meta: nextMeta };
                     next.foldersAt = now;
                     next.foldersBy = devId;
                 } else if (b.folders.byAccount && typeof b.folders.byAccount === "object") {
@@ -1432,7 +1450,7 @@ export default {
                     for (const [accId, list] of Object.entries(b.folders.byAccount)) {
                         if (/^\d{15,22}$/.test(accId) && Array.isArray(list)) prevMap[accId] = list.slice(0, 60);
                     }
-                    next.folders = { version: 2, byAccount: prevMap };
+                    next.folders = { version: 2, byAccount: prevMap, meta: nextMeta };
                     next.foldersAt = now;
                     next.foldersBy = devId;
                 }

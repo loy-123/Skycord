@@ -1060,12 +1060,26 @@
             }
         }, Math.max(90, waitMs));
     }
+    let mobileTouching = false, mobileScrollUntil = 0;
+    if (INFO.mobile) {
+        const markMobScroll = () => { mobileScrollUntil = performance.now() + 260; };
+        window.addEventListener("touchstart", () => { mobileTouching = true; markMobScroll(); }, { passive: true, capture: true });
+        window.addEventListener("touchmove", markMobScroll, { passive: true, capture: true });
+        window.addEventListener("touchend", () => { mobileTouching = false; markMobScroll(); }, { passive: true, capture: true });
+        window.addEventListener("touchcancel", () => { mobileTouching = false; }, { passive: true, capture: true });
+        window.addEventListener("scroll", markMobScroll, { passive: true, capture: true });
+    }
     function domFlush() {
         domQueued = false;
         domFlushes++;
         const list = [...domWatchers];
         const n = list.length;
         if (!n) return;
+        // On phones, never run background plugin DOM scans during active touch scrolling -> silky 60fps scrolling!
+        if (INFO.mobile && (mobileTouching || performance.now() < mobileScrollUntil)) {
+            scheduleDeferredFlush(240);
+            return;
+        }
         const lite = isLiteMode();
         const panelCovering = !!(panel && panel.isConnected);
         let hasPendingNonCore = false;
@@ -1075,8 +1089,8 @@
         const settingsOpen = !panelCovering && hasPendingNonCore
             && !!document.querySelector('[class*="navScroller"], [class*="standardSidebarView"]');
         cachedSettingsOpen = settingsOpen;
-        const budgetMs = lite ? 2.8 : 3.6;
-        const minFloor = lite ? 800 : 380;
+        const budgetMs = INFO.mobile ? 1.8 : (lite ? 2.8 : 3.6);
+        const minFloor = INFO.mobile ? 1500 : (lite ? 800 : 380);
         const start = performance.now();
         let minWait = Infinity;
         let startIdx = domCursor % n;
@@ -2704,14 +2718,14 @@
 
         side.append(h("div", { class: "ig-side-foot" }, joinServerBtn, userChip, buildVersionBadge()));
 
-        const stars = h("canvas", { class: "ig-stars" });
-        const kids = [stars, side, h("div", { class: "ig-content" }, content)];
+        const stars = INFO.mobile ? null : h("canvas", { class: "ig-stars" });
+        const kids = stars ? [stars, side, h("div", { class: "ig-content" }, content)] : [side, h("div", { class: "ig-content" }, content)];
         if (closeEl) kids.push(closeEl);
         let snowCanvas = null;
-        if (xmas && !isLiteMode()) {
+        if (!INFO.mobile && xmas && !isLiteMode()) {
             snowCanvas = h("canvas", { class: "ig-snow" });
             kids.push(snowCanvas, buildXmasLights());
-        } else if (xmas) {
+        } else if (!INFO.mobile && xmas) {
             kids.push(buildXmasLights());
         }
         const win = h("div", { class: "ig-window" }, ...kids);
@@ -2719,7 +2733,7 @@
         let canvasesInit = false;
         win.__pauseCanvases = () => {
             if (startTimer) { clearTimeout(startTimer); startTimer = 0; }
-            try { if (stars.__pauseStars) stars.__pauseStars(); } catch { }
+            try { if (stars && stars.__pauseStars) stars.__pauseStars(); } catch { }
             try { if (snowCanvas && snowCanvas.__pauseSnow) snowCanvas.__pauseSnow(); } catch { }
         };
         win.__resumeCanvases = delayMs => {
@@ -4903,7 +4917,7 @@
     new MutationObserver(keepThemesLast).observe(document.documentElement, { childList: true });
 
     function applyThemes() {
-        if (isOverlayRuntime()) { tearDownForOverlay(); return; }
+        if (isOverlayRuntime() || INFO.mobile) { tearDownForOverlay(); return; }
         const on = SAFE_MODE ? [] : themesOn(); // safe mode: no themes
         for (const [id, el] of themeState.styles) if (!on.includes(id)) { el.remove(); themeState.styles.delete(id); }
         for (const id of on) {

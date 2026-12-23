@@ -14,7 +14,7 @@
 
     const RANKS_API = "https://beecord-ranks.stxrdy123.workers.dev";
     const RAW_BASE = "https://raw.githubusercontent.com/loy-123/Skycord/main";
-    const MOBILE_VERSION = "2.3.0";
+    const MOBILE_VERSION = "2.4.0";
     const PLATFORM = /iPhone|iPad|iPod/i.test(navigator.userAgent || "") || !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.skycord)
         ? "ios"
         : "android";
@@ -343,7 +343,12 @@
             } else if (Array.isArray(syncData.folders) && activeUserId) {
                 byAcc[activeUserId] = syncData.folders;
             }
-            const nextFld = { version: 2, byAccount: byAcc };
+            const nextMeta = Object.assign(
+                {},
+                (localFld && localFld.meta && typeof localFld.meta === "object") ? localFld.meta : {},
+                (syncData.folders.meta && typeof syncData.folders.meta === "object") ? syncData.folders.meta : {}
+            );
+            const nextFld = { version: 2, byAccount: byAcc, meta: nextMeta };
             const nextStr = JSON.stringify(nextFld);
             window.__skycordDiskFolders = nextFld;
             safeSet(FLD_KEY, nextStr);
@@ -840,7 +845,7 @@ body.sc-mob-kb #app-mount {
     bottom: 0px !important;
 }
 
-/* Kill Discord's desktop top titlebar completely */
+/* Kill Discord's desktop top titlebar completely WITHOUT breaking 3-row CSS Grid (titleBar / notice / page) */
 div[class*="base_"] > div[class*="bar_"],
 div[class*="bar_"][class*="systemBar_"],
 div[class*="titleBar_"],
@@ -852,15 +857,30 @@ div[class*="titleBar_"],
     overflow: hidden !important;
 }
 div[class*="base_"] {
-    grid-template-rows: 0px 1fr !important;
+    grid-template-rows: [top] 0px [titleBarEnd] min-content [noticeEnd] 1fr [end] !important;
+    height: 100% !important;
+    min-height: 0 !important;
 }
 
-/* Always hide desktop-only right sidebars on phones */
+/* Mobile WebView 60fps GPU Turbo: disable heavy blur filters & skip off-screen message layout */
 @media (max-width: 900px) {
+    *, *::before, *::after {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+    }
+    li[id^="chat-messages-"] {
+        content-visibility: auto;
+        contain-intrinsic-size: 0 58px;
+    }
+    .bdf-dm-item {
+        contain: layout style;
+    }
+
     div[class*="membersWrap_"],
     div[class*="nowPlayingColumn_"],
     div[class*="profilePanel_"],
-    aside[class*="profilePanel_"] {
+    aside[class*="profilePanel_"],
+    .sc-ch-hdr-btn {
         display: none !important;
     }
 
@@ -987,7 +1007,11 @@ div[class*="base_"] {
         box-sizing: border-box !important;
     }
 
-    /* ================= MODE 2: CHAT / FRIENDS (Full-screen Content) ================= */
+    /* ================= MODE 2: CHAT / FRIENDS (Full-screen Content, full-height chat messages!) ================= */
+    body.sc-mob-chat div[class*="base_"] {
+        grid-template-columns: [start] 0px [guildsEnd] 0px [channelsEnd] 1fr [end] !important;
+        grid-template-rows: [top] 0px [titleBarEnd] min-content [noticeEnd] 1fr [end] !important;
+    }
     body.sc-mob-chat div[class*="sidebar_"],
     body.sc-mob-chat nav[class*="guilds_"],
     body.sc-mob-chat div[class*="sidebarList_"],
@@ -997,19 +1021,62 @@ div[class*="base_"] {
     }
     body.sc-mob-chat div[class*="base_"] > div[class*="content_"] > :not([class*="sidebar_"]):not(nav[class*="guilds_"]) {
         display: flex !important;
+        flex-direction: column !important;
         flex: 1 1 100% !important;
         width: 100vw !important;
         max-width: 100vw !important;
         min-width: 0 !important;
         height: 100% !important;
+        min-height: 0 !important;
     }
-    body.sc-mob-chat div[class*="page_"],
-    body.sc-mob-chat div[class*="chat_"],
-    body.sc-mob-chat main[class*="chatContent_"],
-    body.sc-mob-chat main[class*="container_"] {
+    body.sc-mob-chat div[class*="page_"] {
+        display: flex !important;
+        flex-direction: column !important;
+        flex: 1 1 0% !important;
         width: 100vw !important;
         max-width: 100vw !important;
         min-width: 0 !important;
+        height: 100% !important;
+        min-height: 0 !important;
+        grid-column: 1 / -1 !important;
+        grid-row: 2 / -1 !important;
+    }
+    body.sc-mob-chat div[class*="chat_"] {
+        display: flex !important;
+        flex-direction: column !important;
+        flex: 1 1 0% !important;
+        width: 100vw !important;
+        max-width: 100vw !important;
+        min-width: 0 !important;
+        height: 100% !important;
+        min-height: 0 !important;
+    }
+    body.sc-mob-chat div[class*="chat_"] > div[class*="content_"] {
+        display: flex !important;
+        flex: 1 1 0% !important;
+        min-height: 0 !important;
+        min-width: 0 !important;
+        height: auto !important;
+    }
+    body.sc-mob-chat main[class*="chatContent_"],
+    body.sc-mob-chat main[class*="container_"] {
+        display: flex !important;
+        flex-direction: column !important;
+        flex: 1 1 0% !important;
+        width: 100vw !important;
+        max-width: 100vw !important;
+        min-width: 0 !important;
+        height: 100% !important;
+        min-height: 0 !important;
+    }
+    body.sc-mob-chat div[class*="messagesWrapper_"] {
+        display: flex !important;
+        flex: 1 1 0% !important;
+        min-height: 0 !important;
+    }
+    body.sc-mob-chat div[class*="wrapper_"][class*="minimum_"],
+    body.sc-mob-chat div[class*="subtitleContainer_"] {
+        flex: 0 0 auto !important;
     }
     /* Make Discord's own Settings modal scrollable & single-column on phones */
     div[class*="standardSidebarView_"] {
@@ -1892,7 +1959,7 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
             }, 120);
         }, true);
 
-        let uiTimer = 0;
+        // Lightweight UI sync (NO subtree MutationObserver on document.body -> massive FPS win on phones!)
         let lastPanelsH = 58;
         const syncPanelsHeight = () => {
             if (currentMode !== "browse") return;
@@ -1904,17 +1971,21 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
                 document.documentElement.style.setProperty("--sc-panels-h", h + "px");
             }
         };
-        const obs = new MutationObserver(() => {
-            if (uiTimer) return;
-            uiTimer = setTimeout(() => {
-                uiTimer = 0;
-                if (currentMode === "chat") ensureHeaderBackBtn();
-                else syncPanelsHeight();
-                syncTabHighlights();
-            }, 180);
-        });
-        obs.observe(document.body, { childList: true, subtree: true });
-        setTimeout(syncPanelsHeight, 400);
+        const refreshMobileChrome = () => {
+            if (document.hidden) return;
+            if (currentMode === "chat") ensureHeaderBackBtn();
+            else syncPanelsHeight();
+            syncTabHighlights();
+        };
+        const origPushState = history.pushState;
+        history.pushState = function (...a) {
+            const ret = origPushState.apply(this, a);
+            setTimeout(refreshMobileChrome, 90);
+            return ret;
+        };
+        window.addEventListener("popstate", () => setTimeout(refreshMobileChrome, 90));
+        setInterval(refreshMobileChrome, 1400);
+        setTimeout(refreshMobileChrome, 450);
 
         syncTabHighlights();
         updateToolsBadge();
@@ -1954,6 +2025,14 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
         syncRanks().catch(() => { });
         setInterval(() => { if (!document.hidden) syncRanks().catch(() => { }); }, 180000);
 
+        const LAST_VER_KEY = "skycord_mobile_ver_v1";
+        if (safeGet(LAST_VER_KEY) !== MOBILE_VERSION) {
+            safeSet(LAST_VER_KEY, MOBILE_VERSION);
+            safeSet(META_KEY, "0");
+            try { localStorage.removeItem(CACHE_PREFIX + "data/renderer.js"); } catch { }
+            for (const f of MOBILE_PLUGINS) { try { localStorage.removeItem(CACHE_PREFIX + "plugins/" + f); } catch { } }
+        }
+
         const lastSync = Number(safeGet(META_KEY) || 0);
         const stale = (Date.now() - lastSync) > 1000 * 60 * 30;
 
@@ -1968,12 +2047,13 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
         if (!(window.Skycord && window.Skycord.definePlugin)) return;
 
         const loadedFiles = [];
-        for (let i = 0; i < MOBILE_PLUGINS.length; i += 6) {
-            const batch = MOBILE_PLUGINS.slice(i, i + 6);
+        for (let i = 0; i < MOBILE_PLUGINS.length; i += 3) {
+            const batch = MOBILE_PLUGINS.slice(i, i + 3);
             const codes = await Promise.all(batch.map(f => fetchTextCached("plugins/" + f, false)));
             codes.forEach((code, idx) => {
                 if (code && runScript(code, batch[idx])) loadedFiles.push(batch[idx]);
             });
+            await new Promise(r => setTimeout(r, 24));
         }
 
         if (window.Skycord && typeof window.Skycord.__finishScan === "function") {

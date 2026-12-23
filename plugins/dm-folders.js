@@ -137,7 +137,7 @@ window.Skycord.definePlugin({
         }
 
         function normalizeFolderStore(raw) {
-            const out = { version: 2, byAccount: {}, legacy: [] };
+            const out = { version: 2, byAccount: {}, legacy: [], meta: {} };
             if (!raw) return out;
             if (Array.isArray(raw)) {
                 out.legacy = sanitizeFolders(raw);
@@ -152,6 +152,15 @@ window.Skycord.definePlugin({
                 if (Array.isArray(raw.legacy) && raw.legacy.length > 0) {
                     out.legacy = sanitizeFolders(raw.legacy);
                 }
+                if (raw.meta && typeof raw.meta === "object") {
+                    for (const [cid, info] of Object.entries(raw.meta)) {
+                        if (!SNOW_RE.test(cid) || !info || typeof info !== "object") continue;
+                        const name = String(info.name || "").trim().slice(0, 80);
+                        const avatar = String(info.avatar || "").slice(0, 260);
+                        const recipientId = SNOW_RE.test(String(info.recipientId || "")) ? String(info.recipientId) : "";
+                        if (name || recipientId) out.meta[cid] = { name, avatar, recipientId, isGroup: !!info.isGroup };
+                    }
+                }
             }
             return out;
         }
@@ -159,6 +168,17 @@ window.Skycord.definePlugin({
         function mergeIntoFolderStore(target, incoming, overwriteExisting = false) {
             const norm = normalizeFolderStore(incoming);
             let changed = false;
+            target.meta = target.meta || {};
+            for (const [cid, info] of Object.entries(norm.meta || {})) {
+                if (overwriteExisting || !target.meta[cid] || !target.meta[cid].name || target.meta[cid].name === "Direct Message") {
+                    const prevM = JSON.stringify(target.meta[cid] || null);
+                    const nextM = JSON.stringify(info);
+                    if (prevM !== nextM) {
+                        target.meta[cid] = info;
+                        changed = true;
+                    }
+                }
+            }
             for (const [uid, list] of Object.entries(norm.byAccount)) {
                 if (overwriteExisting || !Object.prototype.hasOwnProperty.call(target.byAccount, uid)) {
                     const prevStr = JSON.stringify(target.byAccount[uid] || null);
@@ -177,7 +197,7 @@ window.Skycord.definePlugin({
         }
 
         function loadFolderStore() {
-            const store = { version: 2, byAccount: {}, legacy: [] };
+            const store = { version: 2, byAccount: {}, legacy: [], meta: {} };
             try {
                 // 1. Disk folders.json injected by loader.js (highest priority)
                 if (window.__skycordDiskFolders) mergeIntoFolderStore(store, window.__skycordDiskFolders);
@@ -232,7 +252,7 @@ window.Skycord.definePlugin({
             if (saveStateTimer) { clearTimeout(saveStateTimer); saveStateTimer = 0; }
             saveStateDirty = false;
             if (mergeIntoFolderStore(folderStore, incoming, true)) {
-                const payload = { version: 2, byAccount: folderStore.byAccount };
+                const payload = { version: 2, byAccount: folderStore.byAccount, meta: folderStore.meta || {} };
                 if (folderStore.legacy && folderStore.legacy.length > 0) payload.legacy = folderStore.legacy;
                 window.__skycordDiskFolders = payload;
                 try { localStorage.setItem("skycord_dm_folders_v2", JSON.stringify(payload)); } catch { }
@@ -243,8 +263,49 @@ window.Skycord.definePlugin({
             }
         });
 
+        function buildFolderMetaSnapshot() {
+            const out = Object.assign({}, folderStore.meta || {});
+            try {
+                for (const list of Object.values(folderStore.byAccount || {})) {
+                    if (!Array.isArray(list)) continue;
+                    for (const f of list) {
+                        for (const cid of (f && f.channelIds) || []) {
+                            const id = String(cid);
+                            let ch = null;
+                            try { ch = stores.channels && stores.channels.getChannel ? stores.channels.getChannel(id) : null; } catch { }
+                            if (!ch) ch = cachedChannels[id];
+                            if (!ch) continue;
+                            const rawRecs = Array.isArray(ch.rawRecipients) ? ch.rawRecipients : [];
+                            const recIds = Array.isArray(ch.recipients) ? ch.recipients : rawRecs.map(r => r && r.id).filter(Boolean);
+                            const isGroup = ch.type === 3 || recIds.length > 1;
+                            if (isGroup) {
+                                const recUsers = recIds.map(rid => {
+                                    try { return (stores.users && stores.users.getUser && stores.users.getUser(rid)) || rawRecs.find(r => r && String(r.id) === String(rid)); } catch { return null; }
+                                }).filter(Boolean);
+                                const name = ch.name || recUsers.map(u => u.globalName || u.username).filter(Boolean).join(", ") || "Group DM";
+                                const avatar = ch.icon ? `https://cdn.discordapp.com/channel-icons/${ch.id}/${ch.icon}.webp?size=64` : "";
+                                out[id] = { name, avatar, recipientId: "", isGroup: true };
+                            } else {
+                                const rid = String(recIds[0] || (rawRecs[0] && rawRecs[0].id) || "");
+                                let user = rawRecs[0] || null;
+                                try { if (rid && stores.users && stores.users.getUser) user = stores.users.getUser(rid) || user; } catch { }
+                                let nick = null;
+                                try { if (rid && stores.relationship && stores.relationship.getNickname) nick = stores.relationship.getNickname(rid); } catch { }
+                                const name = ch.name || nick || (user && (user.globalName || user.username)) || "";
+                                const avatar = (user && user.avatar) ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.webp?size=64` : "";
+                                if (name || rid) out[id] = { name, avatar, recipientId: rid, isGroup: false };
+                            }
+                        }
+                    }
+                }
+            } catch { }
+            folderStore.meta = out;
+            return out;
+        }
+
         function persistFolderStore() {
-            const payload = { version: 2, byAccount: folderStore.byAccount };
+            const meta = buildFolderMetaSnapshot();
+            const payload = { version: 2, byAccount: folderStore.byAccount, meta };
             if (folderStore.legacy && folderStore.legacy.length > 0) payload.legacy = folderStore.legacy;
             window.__skycordDiskFolders = payload;
             api.settings.set("foldersByAccount", folderStore.byAccount);
@@ -1524,6 +1585,80 @@ window.Skycord.definePlugin({
             return false;
         }
 
+        // Background DM Channel Hydration: resolves folder DM channels that Discord hasn't loaded into ChannelStore yet
+        let restApiMod = null;
+        let privActionsMod = null;
+        const hydratedTried = new Set();
+        const hydrateQueue = [];
+        let hydrateBusy = false;
+
+        function getRestMod() {
+            if (restApiMod) return restApiMod;
+            try {
+                if (api.webpack && api.webpack.findByProps) {
+                    restApiMod = api.webpack.findByProps(["get", "post", "patch", "del"], "get") || null;
+                }
+            } catch { }
+            return restApiMod;
+        }
+        function getPrivActionsMod() {
+            if (privActionsMod) return privActionsMod;
+            try {
+                if (api.webpack && api.webpack.findByProps) {
+                    privActionsMod = api.webpack.findByProps(["openPrivateChannel"], "openPrivateChannel") || null;
+                }
+            } catch { }
+            return privActionsMod;
+        }
+
+        async function hydrateOneChannel(chId) {
+            const rest = getRestMod();
+            if (!rest || typeof rest.get !== "function") return null;
+            try {
+                const res = await rest.get({ url: `/channels/${chId}` });
+                const ch = res && res.body;
+                if (ch && ch.id) {
+                    cachedChannels[chId] = ch;
+                    // Feed real channel into Discord's Flux store so clicking & messaging works natively!
+                    try {
+                        if (api.flux && typeof api.flux.dispatch === "function") {
+                            api.flux.dispatch({ type: "CHANNEL_CREATE", channel: ch });
+                        }
+                    } catch { }
+                    const recs = Array.isArray(ch.recipients) ? ch.recipients : [];
+                    const u0 = recs[0] && typeof recs[0] === "object" ? recs[0] : null;
+                    if (u0) {
+                        const rid = String(u0.id || "");
+                        const name = ch.name || u0.global_name || u0.globalName || u0.username || "";
+                        const avatar = u0.avatar ? `https://cdn.discordapp.com/avatars/${rid}/${u0.avatar}.webp?size=64` : "";
+                        folderStore.meta = folderStore.meta || {};
+                        if (name || rid) folderStore.meta[chId] = { name, avatar, recipientId: rid, isGroup: ch.type === 3 || recs.length > 1 };
+                    }
+                    return ch;
+                }
+            } catch { }
+            return null;
+        }
+
+        function queueHydrateChannel(chId) {
+            chId = String(chId);
+            if (!SNOW_RE.test(chId) || hydratedTried.has(chId) || hydratedTried.size >= 40) return;
+            hydratedTried.add(chId);
+            hydrateQueue.push(chId);
+            if (hydrateBusy) return;
+            hydrateBusy = true;
+            const runNext = async () => {
+                while (running && hydrateQueue.length > 0) {
+                    const nextId = hydrateQueue.shift();
+                    const got = await hydrateOneChannel(nextId);
+                    if (got && running) scheduleReconcile(120);
+                    await new Promise(r => setTimeout(r, 260));
+                }
+                hydrateBusy = false;
+            };
+            runNext().catch(() => { hydrateBusy = false; });
+        }
+
         function getChannelInfo(channelId) {
             channelId = String(channelId);
             let ch = null;
@@ -1581,25 +1716,74 @@ window.Skycord.definePlugin({
                     }
                 } catch { }
 
+                // Keep cached meta fresh for cross-device sync (so Mobile always knows real names/avatars/recipientIds)
+                if (name && name !== "Direct Message") {
+                    folderStore.meta = folderStore.meta || {};
+                    const prev = folderStore.meta[channelId];
+                    if (!prev || prev.name !== name || prev.avatar !== avatar || prev.recipientId !== (uid ? String(uid) : "")) {
+                        folderStore.meta[channelId] = { name, avatar, recipientId: uid ? String(uid) : "", isGroup: false };
+                    }
+                }
+
                 return { id: channelId, name, avatar, status, isMobile, clan, subtext: formatActivityText(uid), unreadCount, hasUnread, isPinned, isGroup: false, recipientId: uid ? String(uid) : "", recipients: uid ? [String(uid)] : [] };
             }
+
+            // Channel isn't loaded into ChannelStore yet -> hydrate gently in background & show synced meta!
+            queueHydrateChannel(channelId);
 
             const a = document.querySelector(`a[href*="/channels/@me/${channelId}"]`);
             if (a) {
                 const nameEl = a.querySelector('[class*="name_"], [class*="channelName_"], [class*="username_"]');
                 const img = a.querySelector('img[class*="avatar_"], img');
+                const domName = (nameEl ? nameEl.textContent : "").trim();
+                if (domName) {
+                    return {
+                        id: channelId,
+                        name: domName,
+                        avatar: img ? img.src : "https://cdn.discordapp.com/embed/avatars/0.png",
+                        status: fallbackStatus.status,
+                        isMobile: fallbackStatus.isMobile,
+                        clan: "",
+                        subtext: "",
+                        unreadCount,
+                        hasUnread,
+                        isPinned,
+                        isGroup: false
+                    };
+                }
+            }
+
+            const savedMeta = folderStore.meta && folderStore.meta[channelId];
+            if (savedMeta && (savedMeta.name || savedMeta.recipientId)) {
+                const rid = savedMeta.recipientId ? String(savedMeta.recipientId) : "";
+                let mUser = null;
+                try { if (rid && stores.users && stores.users.getUser) mUser = stores.users.getUser(rid); } catch { }
+                let mStatus = fallbackStatus.status;
+                let mMobile = fallbackStatus.isMobile;
+                try {
+                    if (rid && stores.presence) {
+                        if (stores.presence.getStatus) mStatus = String(stores.presence.getStatus(rid) || "offline").toLowerCase();
+                        if (stores.presence.isMobileOnline) mMobile = !!stores.presence.isMobileOnline(rid);
+                    }
+                } catch { }
+                const mName = (mUser && (mUser.globalName || mUser.username)) || savedMeta.name || "Direct Message";
+                const mAvatar = (mUser && mUser.avatar)
+                    ? `https://cdn.discordapp.com/avatars/${mUser.id}/${mUser.avatar}.webp?size=64`
+                    : (savedMeta.avatar || getDefaultAvatar(rid, mUser));
                 return {
                     id: channelId,
-                    name: (nameEl ? nameEl.textContent : "").trim() || "Direct Message",
-                    avatar: img ? img.src : "https://cdn.discordapp.com/embed/avatars/0.png",
-                    status: fallbackStatus.status,
-                    isMobile: fallbackStatus.isMobile,
+                    name: mName,
+                    avatar: mAvatar,
+                    status: savedMeta.isGroup ? "none" : mStatus,
+                    isMobile: savedMeta.isGroup ? false : mMobile,
                     clan: "",
                     subtext: "",
                     unreadCount,
                     hasUnread,
                     isPinned,
-                    isGroup: false
+                    isGroup: !!savedMeta.isGroup,
+                    recipientId: rid,
+                    recipients: rid ? [rid] : []
                 };
             }
 
@@ -1793,7 +1977,7 @@ window.Skycord.definePlugin({
         }
 
         function lockSidebarScroll(scroller) {
-            if (!scroller) return;
+            if (!scroller || (window.__skycordInfo && window.__skycordInfo.mobile)) return;
             scrollLockTop = scroller.scrollTop;
             scrollLockUntil = Date.now() + 480;
             if (scrollLockRaf) cancelAnimationFrame(scrollLockRaf);
@@ -1810,14 +1994,30 @@ window.Skycord.definePlugin({
             scrollLockRaf = requestAnimationFrame(hold);
         }
 
-        function navigateToDM(chId) {
+        async function navigateToDM(chId) {
+            chId = String(chId);
             syncSelectionOnly(chId);
             const ul = getDMListUl();
             const scroller = activeScroller || (ul && (ul.closest('[class*="scroller_"]') || ul.parentElement));
             lockSidebarScroll(scroller);
 
-            // Prefer Discord's router transitionTo() so clicking doesn't focus/scroll to the hidden native <a> row
             resolveStores();
+            const hasInStore = !!(stores.channels && stores.channels.getChannel && stores.channels.getChannel(chId));
+            if (!hasInStore) {
+                // Hydrate or open closed DM via recipientId so Discord renders & allows messaging it!
+                const meta = folderStore.meta && folderStore.meta[chId];
+                const privAct = getPrivActionsMod();
+                if (meta && meta.recipientId && !meta.isGroup && privAct && typeof privAct.openPrivateChannel === "function") {
+                    try {
+                        await privAct.openPrivateChannel(meta.recipientId);
+                        if (window.__scMobSetMode) window.__scMobSetMode("chat");
+                        return;
+                    } catch { }
+                }
+                await hydrateOneChannel(chId);
+            }
+
+            // Prefer Discord's router transitionTo() so clicking doesn't focus/scroll to the hidden native <a> row
             if (navUtils && typeof navUtils.transitionTo === "function") {
                 navUtils.transitionTo(`/channels/@me/${chId}`);
             } else {
@@ -1829,6 +2029,7 @@ window.Skycord.definePlugin({
                     window.dispatchEvent(new PopStateEvent("popstate"));
                 }
             }
+            if (window.__scMobSetMode) window.__scMobSetMode("chat");
             if (scroller && scrollLockTop >= 0 && Math.abs(scroller.scrollTop - scrollLockTop) > 1) {
                 scroller.scrollTop = scrollLockTop;
             }
