@@ -23,12 +23,7 @@ window.Skycord.definePlugin({
             nav[class*="privateChannels_"] a[href="/store"],
             nav[class*="privateChannels_"] a[href="/shop"],
             nav[class*="privateChannels_"] a[href="/quest-home"],
-            nav[class*="privateChannels_"] li:has(> a[href="/store"]),
-            nav[class*="privateChannels_"] li:has(> a[href="/shop"]),
-            nav[class*="privateChannels_"] li:has(> a[href="/quest-home"]),
-            nav[class*="privateChannels_"] ul > div:has(> li > a[href="/store"]),
-            nav[class*="privateChannels_"] ul > div:has(> li > a[href="/shop"]),
-            nav[class*="privateChannels_"] ul > div:has(> li > a[href="/quest-home"]),
+            [data-sc-upsell="1"],
             [class*="upsellContainer_"],
             [class*="nitroUpsell_"] {
                 display: none !important;
@@ -42,9 +37,28 @@ window.Skycord.definePlugin({
             }
         `;
 
+        const hideUpsellRows = () => {
+            if (api.settings.get("hideUpsells", true) === false) return;
+            const nav = document.querySelector('nav[class*="privateChannels_"]');
+            if (!nav) return;
+            for (const a of nav.querySelectorAll('a[href="/store"], a[href="/shop"], a[href="/quest-home"]')) {
+                const li = a.closest("li");
+                if (li && !li.hasAttribute("data-sc-upsell")) li.setAttribute("data-sc-upsell", "1");
+                const wrap = li && li.parentElement;
+                if (wrap && wrap.tagName === "DIV" && wrap.parentElement && wrap.parentElement.tagName === "UL" && !wrap.hasAttribute("data-sc-upsell")) {
+                    wrap.setAttribute("data-sc-upsell", "1");
+                }
+            }
+        };
+
         const styleEl = api.addStyle(baseCss + (api.settings.get("hideUpsells", true) !== false ? upsellCss : ""));
         this.__syncStyle = () => {
             styleEl.textContent = baseCss + (api.settings.get("hideUpsells", true) !== false ? upsellCss : "");
+            if (api.settings.get("hideUpsells", true) === false) {
+                for (const el of document.querySelectorAll('[data-sc-upsell="1"]')) el.removeAttribute("data-sc-upsell");
+            } else {
+                hideUpsellRows();
+            }
         };
 
         const clearAll = () => {
@@ -56,11 +70,14 @@ window.Skycord.definePlugin({
 
         const scan = () => {
             if (document.hidden) return;
-            if (api.settings.get("showRealNames", true) === false) { clearAll(); return; }
             const scPanel = document.getElementById("skycord-panel");
             if (scPanel && scPanel.isConnected) return;
+            hideUpsellRows();
+            if (api.settings.get("showRealNames", true) === false) { clearAll(); return; }
 
-            for (const el of document.querySelectorAll('li[id^="chat-messages-"] [class*="username_"]')) {
+            const ol = document.querySelector('ol[data-list-id="chat-messages"]');
+            if (!ol) return;
+            for (const el of ol.querySelectorAll('[class*="username_"]')) {
                 if (el.dataset.scUnameDone) continue;
                 // Never annotate reply preview lines (would show replying author's handle on the replied-to snippet)
                 if (el.closest('[class*="repliedMessage_"]')) continue;
@@ -83,11 +100,12 @@ window.Skycord.definePlugin({
         };
 
         this.__rescan = () => { clearAll(); scan(); };
-        api.dom.observe(scan, { throttle: 850 });
+        api.dom.observe(scan, { throttle: 1400 });
         scan();
 
         api.cleanup(() => {
             clearAll();
+            for (const el of document.querySelectorAll('[data-sc-upsell="1"]')) el.removeAttribute("data-sc-upsell");
             this.__syncStyle = null;
             this.__rescan = null;
         });

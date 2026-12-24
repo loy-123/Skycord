@@ -58,7 +58,7 @@ window.Skycord.definePlugin({
             for (const el of ol.querySelectorAll('li[id^="chat-messages-"] time[datetime]')) fix(el);
         };
         // shared core watcher only stamps new timestamps; 60 s interval refreshes relative "today/yesterday" labels
-        api.dom.observe(scanNew, { throttle: 800 });
+        api.dom.observe(scanNew, { throttle: 1400 });
         const midIv = setInterval(() => { if (!document.hidden) scanAll(); }, 60000);
         this.__rescan = scanAll;
         api.cleanup(() => {

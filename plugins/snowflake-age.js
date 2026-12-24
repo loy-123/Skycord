@@ -139,10 +139,10 @@ window.Skycord.definePlugin({
             tip.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, e.clientX + 12)) + "px";
             tip.style.top = Math.max(8, e.clientY - 34) + "px";
         }, { passive: true });
-        api.on(document, "scroll", () => { tip.style.display = "none"; }, true);
+        api.on(document, "scroll", () => { if (tip.style.display !== "none") tip.style.display = "none"; }, { passive: true, capture: true });
 
         this.__rescan = () => { clearAll(); scan(); };
-        api.dom.observe(scan, { throttle: 500 });
+        api.dom.observe(scan, { throttle: 1400 });
 
         api.cleanup(() => {
             tip.remove();

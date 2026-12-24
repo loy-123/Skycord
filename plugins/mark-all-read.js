@@ -323,7 +323,7 @@ window.Skycord.definePlugin({
         let floatOk = false;
         const ft = setTimeout(() => { floatOk = true; try { place(); } catch { } }, 15000);
         let obsTimer = 0;
-        api.dom.observe(() => { try { place(); } catch { } }, { throttle: 750 });   // shared core watcher
+        api.dom.observe(() => { try { place(); } catch { } }, { throttle: 1600 });   // shared core watcher
         place();
 
         api.cleanup(() => {

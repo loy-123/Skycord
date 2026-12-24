@@ -952,9 +952,9 @@ window.Skycord.definePlugin({
         }
         api.dom.observe(() => {
             if (document.hidden) return;
-            if (!stats.storeListener && !gatewayAlive()) scheduleWatch(350);
-            if (log.length) schedule(250);
-        }, { throttle: 750 });
+            if (!stats.storeListener && !gatewayAlive()) scheduleWatch(450);
+            if (log.length) schedule(350);
+        }, { throttle: 1500 });
         api.on(window, "popstate", () => schedule(200));
         api.on(window, "skycord-cloud-sync", ev => {
             try {

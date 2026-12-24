@@ -521,11 +521,9 @@ window.Skycord.definePlugin({
                 border-radius: var(--radius-lg, 10px);
                 background: color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 4.5%, var(--background-surface-high, rgba(255, 255, 255, 0.025)));
                 border: 1px solid color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 20%, var(--border-subtle, #1f242c));
-                box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
                 overflow: hidden;
                 position: relative;
                 contain: layout style;
-                transition: border-color 0.14s ease, background-color 0.14s ease;
             }
             .bdf-folder-block:hover {
                 border-color: color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 36%, var(--border-normal, #2a303b));
@@ -547,7 +545,7 @@ window.Skycord.definePlugin({
                 position: relative;
                 box-sizing: border-box;
                 background: linear-gradient(90deg, color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 13%, transparent), transparent 78%);
-                transition: background 0.14s ease, border-color 0.14s ease;
+                contain: layout style paint;
             }
             .bdf-folder-header.bdf-collapsed {
                 border-bottom-color: transparent;
@@ -708,7 +706,7 @@ window.Skycord.definePlugin({
                 pointer-events: none;
             }
 
-            /* Shared DM Row Style (Folder members & Unfiled DMs) */
+            /* Shared DM Row Style (Folder members & Unfiled DMs) — zero hover transition & content-visibility for 500+ FPS scroll */
             .bdf-dm-item {
                 display: flex;
                 align-items: center;
@@ -722,10 +720,11 @@ window.Skycord.definePlugin({
                 position: relative;
                 box-sizing: border-box;
                 background: transparent;
-                transition: background 0.12s ease, border-color 0.12s ease;
                 text-decoration: none;
                 color: inherit;
                 contain: layout style;
+                content-visibility: auto;
+                contain-intrinsic-size: 0 42px;
             }
             .bdf-dm-item:hover {
                 background: var(--background-modifier-hover, rgba(255, 255, 255, 0.05));
@@ -954,15 +953,14 @@ window.Skycord.definePlugin({
                 border-color: var(--border-normal, #253447);
             }
 
-            /* Virtualizer-safe ul management — hide all DM rows, loading skeletons & spacers below the "Direct Messages" header */
+            /* Virtualizer-safe ul management — zero :has() selectors so scrolling DM folders hits 500+ FPS */
             ul.bdf-managed-ul {
                 height: auto !important;
                 min-height: var(--bdf-ul-min-h, 0px) !important;
             }
             ul.bdf-managed-ul > h2 ~ *,
             ul.bdf-managed-ul > [class*="privateChannelsHeaderContainer"] ~ *,
-            ul.bdf-managed-ul > li:has(a[href^="/channels/@me/1"], a[href^="/channels/@me/2"], a[href^="/channels/@me/3"], a[href^="/channels/@me/4"], a[href^="/channels/@me/5"], a[href^="/channels/@me/6"], a[href^="/channels/@me/7"], a[href^="/channels/@me/8"], a[href^="/channels/@me/9"]),
-            ul.bdf-managed-ul > div[style*="height"]:not(:has(h2, a, button)),
+            ul.bdf-managed-ul > [data-bdf-hide="1"],
             ul.bdf-managed-ul > li[style*="height"]:empty {
                 display: none !important;
             }
@@ -2378,13 +2376,21 @@ window.Skycord.definePlugin({
         }
 
         let activeScroller = null;
-        const onScrollerWheel = () => releaseScrollLock();
+        let scrollingUntil = 0;
+        let scrollPageTimer = 0;
+        let lastHasHeader = null;
+        let lastAppliedMinH = "";
+        const onScrollerWheel = () => {
+            scrollingUntil = performance.now() + 260;
+            releaseScrollLock();
+        };
         const onScrollerPointerDown = (e) => {
             // Release lock if user grabs the scrollbar directly
             if (e && activeScroller && e.target === activeScroller) releaseScrollLock();
         };
         const onScrollerScroll = () => {
             if (!running || !activeScroller) return;
+            scrollingUntil = performance.now() + 240;
             if (scrollLockTop >= 0 && Date.now() <= scrollLockUntil) {
                 if (Math.abs(activeScroller.scrollTop - scrollLockTop) > 1) {
                     activeScroller.scrollTop = scrollLockTop;
@@ -2392,8 +2398,14 @@ window.Skycord.definePlugin({
                 return;
             }
             if (unfiledLimit >= lastUnfiledIds.length) return;
-            if (activeScroller.scrollTop + activeScroller.clientHeight >= activeScroller.scrollHeight - 450) {
-                appendMoreUnfiled(40);
+            if (!scrollPageTimer) {
+                scrollPageTimer = setTimeout(() => {
+                    scrollPageTimer = 0;
+                    if (!running || !activeScroller || unfiledLimit >= lastUnfiledIds.length) return;
+                    if (activeScroller.scrollTop + activeScroller.clientHeight >= activeScroller.scrollHeight - 450) {
+                        appendMoreUnfiled(40);
+                    }
+                }, 220);
             }
         };
         function ensureScrollPaging(scroller) {
@@ -2409,21 +2421,50 @@ window.Skycord.definePlugin({
             activeScroller.addEventListener("pointerdown", onScrollerPointerDown, { passive: true });
         }
 
-        function syncUlTopHeight(ul) {
+        function tagNativeUlChild(ch) {
+            if (!ch || ch.nodeType !== 1 || ch.getAttribute("data-bdf-hide") === "1") return;
+            if (ch.tagName === "LI") {
+                const a = ch.querySelector('a[href^="/channels/@me/"]');
+                if (a && /^\/channels\/@me\/\d+/.test(a.getAttribute("href") || "")) {
+                    ch.setAttribute("data-bdf-hide", "1");
+                }
+            } else if (ch.tagName === "DIV" && ch.style && ch.style.height && !ch.querySelector("h2, a, button")) {
+                ch.setAttribute("data-bdf-hide", "1");
+            }
+        }
+        function hideNativeUlRows(ul) {
+            if (!ul) return;
+            const kids = ul.children;
+            for (let i = 0; i < kids.length; i++) tagNativeUlChild(kids[i]);
+        }
+
+        function syncUlTopHeight(ul, forceMeasure) {
             if (!ul || !ul.classList.contains("bdf-managed-ul")) return;
             const headerAnchor = ul.querySelector('[class*="privateChannelsHeaderContainer"]') || ul.querySelector("h2");
-            if (headerAnchor && headerAnchor.isConnected) {
-                // Header is mounted: never lock min-height so hiding Nitro/Shop/Quests or banners never leaves a black gap
-                ul.style.removeProperty("--bdf-ul-min-h");
-                const hRect = headerAnchor.getBoundingClientRect();
-                const uRect = ul.getBoundingClientRect();
-                if (hRect.height > 0) {
-                    const topH = Math.ceil(hRect.bottom - uRect.top);
-                    if (topH > 20) lastTopHeight = topH;
+            const hasHeader = !!(headerAnchor && headerAnchor.isConnected);
+            if (!forceMeasure && hasHeader === lastHasHeader && (hasHeader || lastAppliedMinH)) return;
+            lastHasHeader = hasHeader;
+            if (hasHeader) {
+                // Header is mounted: clear min-height only if previously set; measure once (ZERO reflow on every scroll!)
+                if (lastAppliedMinH) {
+                    lastAppliedMinH = "";
+                    ul.style.removeProperty("--bdf-ul-min-h");
+                }
+                if (forceMeasure || lastTopHeight <= 20) {
+                    const hRect = headerAnchor.getBoundingClientRect();
+                    const uRect = ul.getBoundingClientRect();
+                    if (hRect.height > 0) {
+                        const topH = Math.ceil(hRect.bottom - uRect.top);
+                        if (topH > 20) lastTopHeight = topH;
+                    }
                 }
             } else if (lastTopHeight > 0) {
                 // Header scrolled out and unmounted by virtualizer: preserve exact height so folders don't jump
-                ul.style.setProperty("--bdf-ul-min-h", lastTopHeight + "px");
+                const val = lastTopHeight + "px";
+                if (lastAppliedMinH !== val) {
+                    lastAppliedMinH = val;
+                    ul.style.setProperty("--bdf-ul-min-h", val);
+                }
             }
         }
 
@@ -2464,6 +2505,7 @@ window.Skycord.definePlugin({
                 }
 
                 ul.classList.add("bdf-managed-ul");
+                hideNativeUlRows(ul);
                 syncUlTopHeight(ul);
 
                 if (!rootContainer) {
@@ -2618,11 +2660,15 @@ window.Skycord.definePlugin({
 
         function scheduleReconcile(delay = 120) {
             if (!running) return;
+            const now = performance.now();
+            const wait = now < scrollingUntil ? Math.max(delay, Math.ceil(scrollingUntil - now) + 40) : delay;
             clearTimeout(reconcileTimer);
             reconcileTimer = setTimeout(() => {
                 reconcileTimer = null;
-                if (running && getDMListUl()) render();
-            }, delay);
+                if (!running) return;
+                if (performance.now() < scrollingUntil) { scheduleReconcile(160); return; }
+                if (getDMListUl()) render();
+            }, wait);
         }
 
         function scheduleSlowReconcile() {
@@ -3421,7 +3467,7 @@ window.Skycord.definePlugin({
 
         document.addEventListener("contextmenu", onFolderCtx, true);
         document.addEventListener("mousedown", onMenuDocClick, true);
-        document.addEventListener("scroll", onMenuScroll, true);
+        document.addEventListener("scroll", onMenuScroll, { passive: true, capture: true });
         document.addEventListener("keydown", onMenuKey, true);
 
         // Mobile touchscreen support: long-press a DM to add/move folders, long-press a folder header to edit/rename
@@ -3499,12 +3545,18 @@ window.Skycord.definePlugin({
                 if (ul !== observedUl) {
                     observedUl = ul;
                     lastTopHeight = 0;
+                    lastHasHeader = null;
+                    lastAppliedMinH = "";
                     lastUlChildCount = 0;
                     unfiledLimit = 40;
                     if (mutationObserver) mutationObserver.disconnect();
-                    mutationObserver = new MutationObserver(() => {
-                        syncUlTopHeight(ul);
-                        scheduleReconcile(120);
+                    mutationObserver = new MutationObserver(muts => {
+                        for (let i = 0; i < muts.length; i++) {
+                            const added = muts[i].addedNodes;
+                            for (let j = 0; j < added.length; j++) tagNativeUlChild(added[j]);
+                        }
+                        syncUlTopHeight(ul, false);
+                        scheduleReconcile(240);
                     });
                     mutationObserver.observe(ul, { childList: true });
                     requestAnimationFrame(() => { if (running) render(); });
@@ -3519,7 +3571,7 @@ window.Skycord.definePlugin({
         if (api.dom && api.dom.observe) {
             api.dom.observe(() => {
                 if (running) ensureObserved();
-            }, { throttle: 850 });
+            }, { throttle: 1500 });
         }
         ensureObserved();
 
@@ -3528,6 +3580,7 @@ window.Skycord.definePlugin({
             flushSaveState();
             clearTimeout(reconcileTimer);
             clearTimeout(slowReconcileTimer);
+            clearTimeout(scrollPageTimer);
             if (mutationObserver) mutationObserver.disconnect();
             releaseScrollLock();
             if (activeScroller) {

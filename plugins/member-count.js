@@ -123,7 +123,7 @@ window.Skycord.definePlugin({
             );
         };
 
-        api.dom.observe(mount, { throttle: 900 });
+        api.dom.observe(mount, { throttle: 1800 });
         api.flux.subscribe("GUILD_MEMBER_LIST_UPDATE", mount);
         api.flux.subscribe("CHANNEL_SELECT", mount);
         mount();

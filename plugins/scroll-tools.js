@@ -11,19 +11,13 @@ window.Skycord.definePlugin({
 
     start(api) {
         const { h } = api.ui;
+        let cachedSc = null;
         const scroller = () => {
+            if (cachedSc && cachedSc.isConnected) return cachedSc;
             const list = document.querySelector('[data-list-id="chat-messages"]');
-            if (list) {
-                let p = list.parentElement;
-                while (p && p !== document.body) {
-                    const ov = getComputedStyle(p).overflowY;
-                    if ((ov === "auto" || ov === "scroll" || ov === "overlay") && p.scrollHeight > p.clientHeight + 2) return p;
-                    p = p.parentElement;
-                }
-                const wrap = list.closest('[class*="scroller_"], [class*="scrollerBase_"]');
-                if (wrap) return wrap;
-            }
-            return document.querySelector('main [class*="messagesWrapper"] [class*="scroller_"], [class*="messagesWrapper"] [class*="scroller_"]');
+            const wrap = list && list.closest('[class*="scroller_"], [class*="scrollerBase_"]');
+            cachedSc = wrap || document.querySelector('main [class*="messagesWrapper"] [class*="scroller_"], [class*="messagesWrapper"] [class*="scroller_"]') || null;
+            return cachedSc;
         };
         const NS = "http://www.w3.org/2000/svg";
         const svg = document.createElementNS(NS, "svg");
@@ -32,12 +26,9 @@ window.Skycord.definePlugin({
         p.setAttribute("fill", "currentColor"); p.setAttribute("d", "M12 16 6 10l1.4-1.4L12 13.2l4.6-4.6L18 10z");
         svg.appendChild(p);
         const btn = h("div", { id: "skycord-scrolltools", title: "Jump to newest" }, svg);
-        btn.style.cssText = "position:fixed;right:28px;bottom:92px;z-index:1000;width:38px;height:38px;border-radius:50%;display:none;align-items:center;justify-content:center;cursor:pointer;" +
-            "background:var(--ig-input,#181818);border:1px solid var(--ig-input-border,#262626);color:var(--ig-accent,#9dbfea);box-shadow:0 4px 16px rgba(0,0,0,.4);transition:transform .15s";
-        btn.addEventListener("mouseenter", () => btn.style.transform = "scale(1.1)");
-        btn.addEventListener("mouseleave", () => btn.style.transform = "scale(1)");
+        btn.style.cssText = "position:fixed;right:28px;bottom:92px;z-index:1000;width:38px;height:38px;border-radius:50%;display:none;align-items:center;justify-content:center;cursor:pointer;contain:layout style paint;" +
+            "background:var(--ig-input,#181818);border:1px solid var(--ig-input-border,#262626);color:var(--ig-accent,#9dbfea);box-shadow:0 4px 16px rgba(0,0,0,.4)";
         document.body.append(btn);
-        api.cleanup(() => btn.remove());
 
         btn.addEventListener("click", () => {
             const jumpBarBtn = document.querySelector('[class*="jumpToPresentBar_"] button, [class*="jumpToPresentBar_"] [role="button"]');
@@ -45,16 +36,46 @@ window.Skycord.definePlugin({
             const sc = scroller(); if (!sc) return;
             sc.scrollTo({ top: sc.scrollHeight, behavior: "smooth" });
         });
+
+        let lastVis = false;
+        let scrollTimer = 0;
+        const setVis = v => {
+            if (v === lastVis) return;
+            lastVis = v;
+            btn.style.display = v ? "flex" : "none";
+        };
         const update = () => {
             if (document.hidden) return;
             const sc = scroller();
-            if (!sc) { btn.style.display = "none"; return; }
+            if (!sc) { setVis(false); return; }
             const atBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 200;
-            const hasJumpBar = !!document.querySelector('[class*="jumpToPresentBar_"]');
-            btn.style.display = (!atBottom || hasJumpBar) ? "flex" : "none";
+            const hasJumpBar = !atBottom || !!document.querySelector('[class*="jumpToPresentBar_"]');
+            setVis(hasJumpBar);
         };
-        api.on(document, "scroll", update, true);
-        api.dom.observe(update, { throttle: 300 });
+        const scheduleUpdate = () => {
+            if (scrollTimer) return;
+            scrollTimer = setTimeout(() => {
+                scrollTimer = 0;
+                update();
+            }, 180);
+        };
+        // Passive capture + target filter: scrolling DM folders, servers or members does ZERO work!
+        api.on(document, "scroll", e => {
+            if (!e || !e.target) return;
+            if (cachedSc && cachedSc.isConnected) {
+                if (e.target !== cachedSc) return;
+            } else {
+                const t = e.target;
+                if (t === document || t.nodeType !== 1 || !t.querySelector || !t.querySelector('[data-list-id="chat-messages"]')) return;
+                cachedSc = t;
+            }
+            scheduleUpdate();
+        }, { passive: true, capture: true });
+        api.dom.observe(() => {
+            if (cachedSc && !cachedSc.isConnected) cachedSc = null;
+            update();
+        }, { throttle: 1500 });
+        api.cleanup(() => { clearTimeout(scrollTimer); cachedSc = null; btn.remove(); });
 
         api.on(window, "keydown", e => {
             if (e.repeat) return;

@@ -424,15 +424,21 @@ window.Skycord.definePlugin({
         api.on(document, "visibilitychange", () => {
             if (!document.hidden && document.hasFocus()) { bumpActivity(); scheduleReport(100); pollCurrentChannel(true); }
         });
+        let lastScrollReportAt = 0;
         api.on(document, "scroll", () => {
-            if (document.hasFocus() && !document.hidden && isScrolledNearBottom()) scheduleReport(150);
+            if (document.hidden) return;
+            const now = performance.now();
+            if (now - lastScrollReportAt < 350) return;
+            lastScrollReportAt = now;
+            // Zero layout reads during scroll — reportCurrentRead() checks isScrolledNearBottom() after scrolling settles
+            scheduleReport(380);
         }, { passive: true, capture: true });
 
-        api.dom.observe(renderReceipts, { throttle: 550 });
+        api.dom.observe(renderReceipts, { throttle: 1200 });
         const pollIv = setInterval(() => {
             pollCurrentChannel(false);
             reportCurrentRead();
-        }, 1500);
+        }, 2500);
 
         scheduleReport(300);
         pollCurrentChannel(true);

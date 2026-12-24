@@ -150,8 +150,12 @@ window.Skycord.definePlugin({
         };
 
         let fallbackMenu = null;
+        const onFallbackScroll = () => closeFallback();
         const closeFallback = () => {
-            if (fallbackMenu) { fallbackMenu.remove(); fallbackMenu = null; }
+            if (!fallbackMenu) return;
+            fallbackMenu.remove();
+            fallbackMenu = null;
+            document.removeEventListener("scroll", onFallbackScroll, true);
         };
 
         const ICO = {
@@ -251,6 +255,7 @@ window.Skycord.definePlugin({
             el.style.left = Math.max(8, Math.min(x, window.innerWidth - r.width - 8)) + "px";
             el.style.top = Math.max(8, Math.min(y, window.innerHeight - r.height - 8)) + "px";
             fallbackMenu = el;
+            document.addEventListener("scroll", onFallbackScroll, { passive: true, capture: true });
         };
 
         let pendingInjectTimer = null;
@@ -302,7 +307,6 @@ window.Skycord.definePlugin({
         api.on(document, "keydown", e => {
             if (e.key === "Escape" && fallbackMenu) closeFallback();
         }, true);
-        api.on(document, "scroll", closeFallback, true);
 
         // Mobile touchscreen support: long-press (520ms) any image, avatar, or banner -> Copy / Save / Open menu
         let lpTimer = 0, lpFiredAt = 0;
@@ -336,18 +340,16 @@ window.Skycord.definePlugin({
             }, true);
         }
 
-        api.cleanup(() => {
-            if (lpTimer) { clearTimeout(lpTimer); lpTimer = 0; }
-            stopPendingInject();
-            closeFallback();
-        });
-
-        // ----- scroll-to-zoom on the opened (lightbox) image only -----
-        api.on(document, "wheel", e => {
+        // ----- scroll-to-zoom on opened lightbox modal ONLY (never register non-passive wheel on document!) -----
+        // Binding { passive: false } on document globally disables Chromium's GPU compositor scroll thread.
+        // Instead we bind it lazily ONLY onto an open lightbox modal container and unbind immediately when closed.
+        const MODAL_SEL = '[class*="carouselModal"], [class*="mediaViewer"], [role="dialog"][aria-modal="true"]';
+        const IMG_SEL = '[class*="zoomLens"] img, [class*="carouselModal"] img, [class*="mediaViewer"] img, [class*="imageWrapper"] img, [aria-label="Image"] img';
+        let zoomModal = null;
+        const onModalWheel = e => {
             if (!api.settings.get("zoom", true)) return;
-            const img = e.target && e.target.closest && e.target.closest('[class*="zoomLens"] img, [class*="carouselModal"] img, [class*="mediaViewer"] img, [class*="imageWrapper"] img, [aria-label="Image"] img');
+            const img = e.target && e.target.closest && e.target.closest(IMG_SEL);
             if (!img || img.closest("#skycord-panel") || img.closest('li[id^="chat-messages-"]') || img.closest('[class*="standardSidebarView"]')) return;
-            if (!img.closest('[class*="carouselModal"], [class*="mediaViewer"], [role="dialog"][aria-modal="true"], [class*="modal_"]')) return;
             e.preventDefault();
             const cur = Number(img.__bcZoom || 1);
             const next = Math.min(8, Math.max(1, cur * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
@@ -355,7 +357,39 @@ window.Skycord.definePlugin({
             img.style.transform = next > 1.01 ? "scale(" + next + ")" : "";
             img.style.transition = "transform .08s";
             img.style.cursor = next > 1.01 ? "zoom-out" : "zoom-in";
-        }, { passive: false });
+        };
+        const unbindZoomModal = () => {
+            if (zoomModal) {
+                zoomModal.removeEventListener("wheel", onModalWheel);
+                zoomModal = null;
+            }
+        };
+        api.on(document, "pointerover", e => {
+            if (!api.settings.get("zoom", true)) return;
+            const t = e.target;
+            if (!t || t.tagName !== "IMG") {
+                if (zoomModal && !zoomModal.isConnected) unbindZoomModal();
+                return;
+            }
+            if (zoomModal && zoomModal.isConnected && zoomModal.contains(t)) return;
+            const modal = t.closest && t.closest(MODAL_SEL);
+            if (!modal || modal.closest("#skycord-panel")) {
+                if (zoomModal && !zoomModal.isConnected) unbindZoomModal();
+                return;
+            }
+            if (zoomModal !== modal) {
+                unbindZoomModal();
+                zoomModal = modal;
+                zoomModal.addEventListener("wheel", onModalWheel, { passive: false });
+            }
+        }, { passive: true });
+
+        api.cleanup(() => {
+            if (lpTimer) { clearTimeout(lpTimer); lpTimer = 0; }
+            stopPendingInject();
+            closeFallback();
+            unbindZoomModal();
+        });
     },
 
     options(api) {

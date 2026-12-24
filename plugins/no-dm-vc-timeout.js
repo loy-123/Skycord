@@ -115,9 +115,15 @@ window.Skycord.definePlugin({
         const sweepClydeDom = () => {
             if (stopped || !cfg.hideClyde()) return;
             try {
-                const rows = document.querySelectorAll('li[id^="chat-messages-"], li.blx-del');
-                for (const row of rows) {
-                    if (row.style.display === "none") continue;
+                const ol = document.querySelector('ol[data-list-id="chat-messages"]');
+                if (!ol) return;
+                const rows = ol.children;
+                for (let i = 0; i < rows.length; i++) {
+                    const row = rows[i];
+                    if (row.__scClydeDone || row.style.display === "none") continue;
+                    const id = row.id || "";
+                    if (!id.startsWith("chat-messages-") && !row.classList.contains("blx-del")) continue;
+                    row.__scClydeDone = 1;
                     const txt = row.textContent || "";
                     if (CLYDE_IDLE_RE.test(txt)) {
                         row.style.display = "none";
@@ -125,7 +131,7 @@ window.Skycord.definePlugin({
                 }
             } catch { }
         };
-        api.dom.observe(sweepClydeDom, { throttle: 300 });
+        api.dom.observe(sweepClydeDom, { throttle: 1500 });
         sweepClydeDom();
 
         const myUserId = () => {

@@ -43,12 +43,12 @@ window.Skycord.definePlugin({
 
         api.addStyle(`
             .sc-bm-float {
-                position: fixed; z-index: 99985;
+                position: fixed; left: 0; top: 0; z-index: 99985;
                 width: 26px; height: 26px; border-radius: 7px; border: 1px solid rgba(255,255,255,.14);
                 background: rgba(13,13,17,.94); color: #a1a1aa; cursor: pointer;
                 display: none; align-items: center; justify-content: center;
                 box-shadow: 0 4px 12px rgba(0,0,0,.45);
-                transition: background-color .14s, color .14s, border-color .14s, transform .1s;
+                contain: layout style paint; will-change: transform;
             }
             .sc-bm-float.show { display: inline-flex; }
             .sc-bm-float:hover { background: #ffffff; color: #09090b; border-color: #ffffff; }
@@ -204,10 +204,17 @@ window.Skycord.definePlugin({
         floatBtn.append(mkIcon());
         document.body.append(floatBtn);
 
+        let hoverIntentTimer = 0, isShown = false;
         const hideFloat = () => {
             clearTimeout(hideFloatTimer);
-            floatBtn.classList.remove("show");
+            clearTimeout(hoverIntentTimer);
+            hoverIntentTimer = 0;
+            if (!hoveredRow && !isShown) return;
             hoveredRow = null;
+            if (isShown) {
+                isShown = false;
+                floatBtn.classList.remove("show");
+            }
         };
         const syncFloatState = () => {
             if (!hoveredRow || !hoveredRow.isConnected) { hideFloat(); return; }
@@ -216,6 +223,7 @@ window.Skycord.definePlugin({
             floatBtn.classList.toggle("saved", savedIdsCache.has(k.id));
         };
         const positionFloat = row => {
+            if (!row || !row.isConnected) { hideFloat(); return; }
             const rect = row.getBoundingClientRect();
             if (rect.width < 40 || rect.bottom < 0 || rect.top > window.innerHeight) { hideFloat(); return; }
             hoveredRow = row;
@@ -223,9 +231,11 @@ window.Skycord.definePlugin({
             // Position left of Discord's hover action bar & away from message-logger's .blx-x
             const left = Math.max(8, Math.min(window.innerWidth - 36, rect.right - 178));
             const top = Math.max(8, Math.min(window.innerHeight - 36, rect.top + 2));
-            floatBtn.style.left = left + "px";
-            floatBtn.style.top = top + "px";
-            floatBtn.classList.add("show");
+            floatBtn.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
+            if (!isShown) {
+                isShown = true;
+                floatBtn.classList.add("show");
+            }
         };
 
         const toggleBookmark = row => {
@@ -256,6 +266,7 @@ window.Skycord.definePlugin({
             hideFloatTimer = setTimeout(hideFloat, 140);
         });
 
+        // 70ms hover-intent debounce: fast mouse sweeps & scrolling do ZERO getBoundingClientRect() calls!
         api.on(document, "mouseover", e => {
             if (document.hidden || modal) return;
             const t = e.target;
@@ -264,13 +275,22 @@ window.Skycord.definePlugin({
             const row = t.closest('li[id^="chat-messages-"]');
             if (row && !row.classList.contains("blx-del")) {
                 clearTimeout(hideFloatTimer);
-                if (row !== hoveredRow) positionFloat(row);
-            } else if (hoveredRow) {
+                if (row !== hoveredRow) {
+                    hoveredRow = row;
+                    clearTimeout(hoverIntentTimer);
+                    hoverIntentTimer = setTimeout(() => {
+                        hoverIntentTimer = 0;
+                        if (hoveredRow === row && !modal) positionFloat(row);
+                    }, 70);
+                }
+            } else if (hoveredRow || hoverIntentTimer) {
+                clearTimeout(hoverIntentTimer);
+                hoverIntentTimer = 0;
                 clearTimeout(hideFloatTimer);
                 hideFloatTimer = setTimeout(hideFloat, 120);
             }
-        });
-        api.on(document, "scroll", () => { if (hoveredRow) hideFloat(); }, true);
+        }, { passive: true });
+        api.on(document, "scroll", hideFloat, { passive: true, capture: true });
 
         let cachedNav = undefined;
         const jumpTo = item => {
@@ -393,6 +413,7 @@ window.Skycord.definePlugin({
         this.__openVault = openVault;
         api.cleanup(() => {
             clearTimeout(hideFloatTimer);
+            clearTimeout(hoverIntentTimer);
             closeVault();
             floatBtn.remove();
             this.__openVault = null;

@@ -20,13 +20,14 @@ window.Skycord.definePlugin({
 
         api.addStyle(`
             .sc-qt-float {
-                position: fixed; z-index: 99985;
+                position: fixed; left: 0; top: 0; z-index: 99985;
                 width: 26px; height: 26px; border-radius: 7px;
                 border: 1px solid rgba(255,255,255,.14);
                 background: rgba(13,13,17,.94); color: #a1a1aa; cursor: pointer;
                 display: none; align-items: center; justify-content: center;
                 box-shadow: 0 4px 12px rgba(0,0,0,.45);
-                transition: background-color .14s, color .14s, border-color .14s, transform .1s;
+                contain: layout style paint;
+                will-change: transform;
             }
             .sc-qt-float.show { display: inline-flex; }
             .sc-qt-float:hover { background: #ffffff; color: #09090b; border-color: #ffffff; }
@@ -586,10 +587,16 @@ window.Skycord.definePlugin({
         floatBtn.append(mkQuoteSvg());
         document.body.append(floatBtn);
 
-        let hoveredRow = null, hideTimer = null;
+        let hoveredRow = null, hideTimer = null, hoverTimer = null, isShown = false;
         const hideFloat = () => {
+            if (hoverTimer) { clearTimeout(hoverTimer); hoverTimer = null; }
+            if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+            if (!hoveredRow && !isShown) return;
             hoveredRow = null;
-            floatBtn.classList.remove("show");
+            if (isShown) {
+                isShown = false;
+                floatBtn.classList.remove("show");
+            }
         };
         const positionFloat = row => {
             if (!row || !row.isConnected) { hideFloat(); return; }
@@ -611,9 +618,11 @@ window.Skycord.definePlugin({
             }
             const left = Math.max(8, Math.min(window.innerWidth - 36, rightEdge - 26));
             const top = Math.max(8, Math.min(window.innerHeight - 36, r.top + 3));
-            floatBtn.style.left = Math.round(left) + "px";
-            floatBtn.style.top = Math.round(top) + "px";
-            floatBtn.classList.add("show");
+            floatBtn.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
+            if (!isShown) {
+                isShown = true;
+                floatBtn.classList.add("show");
+            }
         };
 
         floatBtn.addEventListener("mouseenter", () => { if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; } });
@@ -626,6 +635,7 @@ window.Skycord.definePlugin({
             if (data) openQuoteModal(data);
         });
 
+        // 70ms hover-intent debounce: fast mouse sweeps or scrolling over chat trigger ZERO getBoundingClientRect() calls!
         api.on(document, "mouseover", e => {
             if (modal) return;
             const t = e.target;
@@ -639,20 +649,24 @@ window.Skycord.definePlugin({
                 if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
                 if (hoveredRow !== row) {
                     hoveredRow = row;
-                    positionFloat(row);
-                    // Re-align once Discord's hover bar & bookmark button finish painting
-                    requestAnimationFrame(() => { if (hoveredRow === row) positionFloat(row); });
+                    if (hoverTimer) clearTimeout(hoverTimer);
+                    hoverTimer = setTimeout(() => {
+                        hoverTimer = null;
+                        if (hoveredRow === row && !modal) positionFloat(row);
+                    }, 70);
                 }
-            } else if (hoveredRow && !hideTimer) {
+            } else if ((hoveredRow || hoverTimer) && !hideTimer) {
+                if (hoverTimer) { clearTimeout(hoverTimer); hoverTimer = null; }
                 hideTimer = setTimeout(hideFloat, 140);
             }
         }, { passive: true });
-        api.on(document, "scroll", hideFloat, true);
+        api.on(document, "scroll", hideFloat, { passive: true, capture: true });
         api.on(window, "keydown", e => {
             if (e.key === "Escape" && modal) { e.preventDefault(); e.stopPropagation(); closeModal(); }
         }, true);
 
         api.cleanup(() => {
+            if (hoverTimer) clearTimeout(hoverTimer);
             if (hideTimer) clearTimeout(hideTimer);
             floatBtn.remove();
             closeModal();

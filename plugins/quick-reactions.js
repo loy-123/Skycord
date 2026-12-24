@@ -116,8 +116,8 @@ window.Skycord.definePlugin({
             const li = t.closest && t.closest('li[id^="chat-messages-"]');
             if (li) { clearTimeout(hideT); place(li); }
             else if (cur) { clearTimeout(hideT); hideT = setTimeout(hide, 200); }
-        }, true);
-        api.on(document, "scroll", hide, true);
+        }, { passive: true, capture: true });
+        api.on(document, "scroll", () => { if (cur) hide(); }, { passive: true, capture: true });
         return true;
     },
 

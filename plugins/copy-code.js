@@ -43,8 +43,8 @@ window.Skycord.definePlugin({
             const pre = t.closest('[id^="message-content-"] pre, [id^="message-accessories-"] pre, [class*="markup"] pre');
             if (pre && pre.querySelector("code")) show(pre);
             else if (current) { clearTimeout(hideT); hideT = setTimeout(hide, 150); }
-        }, true);
-        api.on(document, "scroll", () => { if (current) { if (current.isConnected) place(current); else hide(); } }, true);
+        }, { passive: true, capture: true });
+        api.on(document, "scroll", () => { if (current) hide(); }, { passive: true, capture: true });
 
         btn.addEventListener("click", async () => {
             if (!current) return;

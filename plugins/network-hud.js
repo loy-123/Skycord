@@ -18,7 +18,7 @@ window.Skycord.definePlugin({
                 background: rgba(10, 10, 14, .88); border: 1px solid rgba(255, 255, 255, .14);
                 box-shadow: 0 10px 28px rgba(0, 0, 0, .55); color: #f4f4f5;
                 font: 600 11px ui-monospace, "Cascadia Mono", Consolas, monospace;
-                transition: border-color .15s, opacity .15s;
+                contain: layout style paint; transform: translateZ(0);
             }
             #sc-tel-hud:hover { border-color: rgba(255, 255, 255, .32); }
             #sc-tel-hud:active { cursor: grabbing; }
@@ -97,8 +97,8 @@ window.Skycord.definePlugin({
         api.on(window, "blur", endDrag);
         api.on(window, "resize", () => clampPos(parseFloat(hud.style.right) || 18, parseFloat(hud.style.top) || 48), { passive: true });
 
-        // Ultra-lightweight uncapped FPS counter (updates DOM directly at 500ms cadence, pauses when hidden)
-        let frames = 0, lastFpsAt = performance.now(), curFps = 0, raf = 0;
+        // Ultra-lightweight uncapped FPS counter (updates isolated GPU layer at 500ms cadence, pauses when hidden)
+        let frames = 0, lastFpsAt = performance.now(), curFps = 0, raf = 0, lastFpsStr = "";
         const step = now => {
             raf = 0;
             if (document.hidden) return;
@@ -108,7 +108,8 @@ window.Skycord.definePlugin({
                 curFps = Math.round((frames * 1000) / Math.max(1, dt));
                 frames = 0;
                 lastFpsAt = now;
-                fpsVal.textContent = String(curFps);
+                const s = String(curFps);
+                if (s !== lastFpsStr) { lastFpsStr = s; fpsVal.textContent = s; }
             }
             raf = requestAnimationFrame(step);
         };
@@ -150,20 +151,23 @@ window.Skycord.definePlugin({
             return null;
         };
 
+        let lastDotCls = "t-dot", lastRamStr = "", lastPingStr = "";
         const update = () => {
             if (document.hidden) return;
-            fpsVal.textContent = curFps > 0 ? String(curFps) : "--";
+            const fs = curFps > 0 ? String(curFps) : "--";
+            if (fs !== lastFpsStr) { lastFpsStr = fs; fpsVal.textContent = fs; }
             const ping = getPing();
-            if (ping != null) {
-                pingVal.textContent = String(ping);
-                pingUnit.style.display = "";
-            } else {
-                pingVal.textContent = "--";
-                pingUnit.style.display = "none";
+            const ps = ping != null ? String(ping) : "--";
+            if (ps !== lastPingStr) {
+                lastPingStr = ps;
+                pingVal.textContent = ps;
+                pingUnit.style.display = ping != null ? "" : "none";
             }
             const ram = getRamMb();
-            ramVal.textContent = ram != null ? String(ram) : "--";
-            dotEl.className = "t-dot" + (curFps > 0 && curFps < 60 || (ping != null && ping > 180) ? " bad" : curFps > 0 && curFps < 144 || (ping != null && ping > 95) ? " mid" : "");
+            const rs = ram != null ? String(ram) : "--";
+            if (rs !== lastRamStr) { lastRamStr = rs; ramVal.textContent = rs; }
+            const cls = "t-dot" + (curFps > 0 && curFps < 60 || (ping != null && ping > 180) ? " bad" : curFps > 0 && curFps < 144 || (ping != null && ping > 95) ? " mid" : "");
+            if (cls !== lastDotCls) { lastDotCls = cls; dotEl.className = cls; }
         };
         const iv = setInterval(update, 2000);
         update();

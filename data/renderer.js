@@ -852,7 +852,7 @@
 
             document.addEventListener("pointerdown", onDocDown, true);
             document.addEventListener("keydown", onDocKey, true);
-            window.addEventListener("scroll", onScroll, true);
+            window.addEventListener("scroll", onScroll, { passive: true, capture: true });
             window.addEventListener("resize", onResize, { passive: true });
         };
 
@@ -1051,9 +1051,9 @@
         if (domQueued || document.hidden || !domWatchers.size) return;
         domQueued = true;
         if (typeof requestIdleCallback === "function") {
-            requestIdleCallback(domFlush, { timeout: 220 });
+            requestIdleCallback(domFlush, { timeout: 450 });
         } else {
-            setTimeout(domFlush, 16);
+            setTimeout(domFlush, 32);
         }
     };
     function scheduleDeferredFlush(waitMs) {
@@ -1066,7 +1066,7 @@
                 if (!anyPending) return;
                 queueDomFlush();
             }
-        }, Math.max(80, waitMs));
+        }, Math.max(110, waitMs));
     }
     let mobileTouching = false, mobileScrollUntil = 0, desktopScrollUntil = 0, lastSettingsCheckAt = 0;
     if (INFO.mobile) {
@@ -1077,14 +1077,16 @@
         window.addEventListener("touchcancel", () => { mobileTouching = false; }, { passive: true, capture: true });
         window.addEventListener("scroll", markMobScroll, { passive: true, capture: true });
     } else {
-        const markDeskInteract = () => { desktopScrollUntil = Math.max(desktopScrollUntil, performance.now() + 160); };
-        const markNavQuiet = () => { desktopScrollUntil = Math.max(desktopScrollUntil, performance.now() + 260); };
-        window.addEventListener("wheel", markDeskInteract, { passive: true, capture: true });
-        window.addEventListener("keydown", markDeskInteract, { passive: true, capture: true });
+        const markDeskScroll = () => { desktopScrollUntil = Math.max(desktopScrollUntil, performance.now() + 240); };
+        const markDeskKey = () => { desktopScrollUntil = Math.max(desktopScrollUntil, performance.now() + 200); };
+        const markNavQuiet = () => { desktopScrollUntil = Math.max(desktopScrollUntil, performance.now() + 300); };
+        window.addEventListener("wheel", markDeskScroll, { passive: true, capture: true });
+        window.addEventListener("scroll", markDeskScroll, { passive: true, capture: true });
+        window.addEventListener("keydown", markDeskKey, { passive: true, capture: true });
         window.addEventListener("pointerdown", markNavQuiet, { passive: true, capture: true });
         window.addEventListener("popstate", markNavQuiet, { passive: true });
     }
-    function domFlush() {
+    function domFlush(deadline) {
         domQueued = false;
         domFlushes++;
         const list = [...domWatchers];
@@ -1093,11 +1095,15 @@
         const tNow = performance.now();
         // Never run background plugin DOM scans during channel clicks, typing, or active scrolling -> locked high FPS!
         if (INFO.mobile && (mobileTouching || tNow < mobileScrollUntil)) {
-            scheduleDeferredFlush(240);
+            scheduleDeferredFlush(260);
             return;
         }
         if (!INFO.mobile && tNow < desktopScrollUntil) {
-            scheduleDeferredFlush(Math.min(260, Math.max(80, Math.ceil(desktopScrollUntil - tNow))));
+            scheduleDeferredFlush(Math.min(300, Math.max(110, Math.ceil(desktopScrollUntil - tNow))));
+            return;
+        }
+        if (deadline && typeof deadline.timeRemaining === "function" && !deadline.didTimeout && deadline.timeRemaining() < 2.5) {
+            scheduleDeferredFlush(120);
             return;
         }
         const lite = isLiteMode();
@@ -1106,14 +1112,15 @@
         for (let i = 0; i < n; i++) {
             if (list[i].pending && list[i].owner !== "core-ui") { hasPendingNonCore = true; break; }
         }
-        if (tNow - lastSettingsCheckAt > 400) {
+        if (tNow - lastSettingsCheckAt > 600) {
             lastSettingsCheckAt = tNow;
             cachedSettingsOpen = !panelCovering && hasPendingNonCore
                 && !!document.querySelector('[class*="navScroller"], [class*="standardSidebarView"]');
         }
         const settingsOpen = !panelCovering && cachedSettingsOpen;
-        const budgetMs = INFO.mobile ? 1.8 : (lite ? 0.6 : 0.75);
-        const minFloor = INFO.mobile ? 1500 : (lite ? 1000 : 620);
+        const budgetMs = INFO.mobile ? 1.6 : (lite ? 0.45 : 0.6);
+        const minFloor = INFO.mobile ? 1600 : (lite ? 1400 : 1100);
+        const maxPerSlice = INFO.mobile ? 2 : 2;
         const start = tNow;
         let minWait = Infinity;
         let startIdx = domCursor % n;
@@ -1124,15 +1131,15 @@
             const w = list[idx];
             if (!w.pending) continue;
             const now = performance.now();
-            if (ran > 0 && now - start > budgetMs) {
+            if (ran >= maxPerSlice || (ran > 0 && now - start > budgetMs)) {
                 domCursor = idx;
-                minWait = Math.min(minWait, lite ? 80 : 48);
+                minWait = Math.min(minWait, lite ? 110 : 72);
                 break;
             }
             // While Skycord's own panel or Discord Settings is open, throttle background chat watchers
             // so scrolling and transitions stay locked at high FPS.
             let effThrottle = Math.max(minFloor, w.throttle || 0);
-            if ((panelCovering || settingsOpen) && w.owner !== "core-ui") effThrottle = Math.max(effThrottle, panelCovering ? 2200 : 1800);
+            if ((panelCovering || settingsOpen) && w.owner !== "core-ui") effThrottle = Math.max(effThrottle, panelCovering ? 2500 : 2000);
             if (effThrottle && now - w.last < effThrottle) {
                 const rem = effThrottle - (now - w.last);
                 if (rem < minWait) minWait = rem;
@@ -1143,9 +1150,9 @@
             const took = performance.now() - tBefore;
             ran++;
             domCursor = (idx + 1) % n;
-            // If a single watcher took >2ms, immediately yield so we never stall consecutive frames
-            if (took > 2.0) {
-                minWait = Math.min(minWait, 48);
+            // If a single watcher took >1.5ms, immediately yield so we never stall consecutive frames
+            if (took > 1.5) {
+                minWait = Math.min(minWait, 72);
                 break;
             }
         }
@@ -1161,16 +1168,18 @@
     }
     // Discord mutates the DOM continuously, so a watcher with no throttle would run on every animation
     // frame (~60/s). Default to 550ms (850ms on low-spec hardware) unless a plugin asks for higher.
-    const DEFAULT_DOM_THROTTLE = 550;
+    const DEFAULT_DOM_THROTTLE = 1100;
     const isIgnoredDomTarget = t => {
         if (!t) return false;
-        if (t.nodeType === 3) return !!(t.parentElement && t.parentElement.closest('[role="textbox"], #skycord-panel, .bcc-pill, [class*="typing_"], #skycord-clock, #skycord-calltimer, #sc-tel-hud, #sc-net-hud'));
+        if (t.nodeType === 3) return !!(t.parentElement && t.parentElement.closest('[role="textbox"], #skycord-panel, #bdf-folders-container, .bcc-pill, [class*="typing_"], #skycord-clock, #skycord-calltimer, #sc-tel-hud, #sc-net-hud'));
         if (t.nodeType !== 1) return false;
         if (t.isContentEditable || t.hasAttribute("data-slate-string") || t.hasAttribute("data-slate-leaf") || t.hasAttribute("data-slate-node")) return true;
-        if (t.id === "skycord-panel" || t.id === "skycord-clock" || t.id === "skycord-calltimer" || t.id === "sc-tel-hud" || t.id === "sc-net-hud"
-            || t.classList?.contains("bcc-pill") || t.classList?.contains("bc-rank-badge")
+        if (t.id === "skycord-panel" || t.id === "bdf-folders-container" || t.id === "skycord-scrolltools"
+            || t.id === "skycord-clock" || t.id === "skycord-calltimer" || t.id === "sc-tel-hud" || t.id === "sc-net-hud"
+            || t.classList?.contains("bcc-pill") || t.classList?.contains("bc-rank-badge") || t.classList?.contains("sc-qt-float")
+            || t.classList?.contains("bdf-managed-ul") || t.classList?.contains("bdf-dm-item") || t.classList?.contains("bdf-folder-block")
             || t.classList?.contains("bc-sfa") || t.classList?.contains("bc-sfa-tag") || t.classList?.contains("bc-enc-dec")) return true;
-        return !!(t.closest && t.closest('[role="textbox"], #skycord-panel, #bc-at-popover, #bc-ac-popover, #skycord-spotify, #sc-tel-hud, #sc-net-hud, #skycord-clock, #skycord-calltimer, #sc-zen-pill, #sc-macro-pop, .sc-island, .sc-cmdk-backdrop, .sc-dd-menu, .sc-bm-btn, .sc-mc-bar, .sc-real-uname, .bc-sfa, .bc-sfa-tag, .bc-enc-dec, .bc-cd, .bc-motd, .bc-st-host, .skycord-toast, .bsp-card, .bsp-anim-stage, [data-blx-svg], [class*="typing_"], [class*="tooltip_"], [class*="reactions_"], [class*="buttonContainer_"], [class*="slateTextArea_"]'));
+        return !!(t.closest && t.closest('[role="textbox"], #skycord-panel, #bdf-folders-container, ul.bdf-managed-ul, #bc-at-popover, #bc-ac-popover, #skycord-spotify, #sc-tel-hud, #sc-net-hud, #skycord-clock, #skycord-calltimer, #sc-zen-pill, #sc-macro-pop, .sc-island, .sc-cmdk-backdrop, .sc-dd-menu, .sc-bm-btn, .sc-qt-float, .sc-mc-bar, .sc-real-uname, .bc-sfa, .bc-sfa-tag, .bc-enc-dec, .bc-cd, .bc-motd, .bc-st-host, .skycord-toast, .bsp-card, .bsp-anim-stage, [data-blx-svg], [class*="typing_"], [class*="tooltip_"], [class*="reactions_"], [class*="buttonContainer_"], [class*="slateTextArea_"]'));
     };
     function addDomWatcher(fn, opts, owner) {
         const throttle = opts && opts.throttle != null ? Math.max(0, Number(opts.throttle) || 0) : DEFAULT_DOM_THROTTLE;
@@ -1515,6 +1524,10 @@
     [data-bc-lite="on"] #skycord-panel .ig-xmas-bulb i,
     [data-bc-lite="on"] #bc-global-lights .ig-xmas-bulb i{animation:none!important;box-shadow:none!important}
     :root[data-bc-lite="on"][data-bc-xmas="on"] *::after{animation:none!important}
+
+    /* global zero-stutter compositor containment across Discord lists & chrome (Classic + Standalone) */
+    li[id^="chat-messages-"],div[class*="messageListItem_"],div[class*="member_"],li[class*="channel_"],div[class*="privateChannels_"] li{contain:layout style}
+    #app-mount [class*="title_"],#app-mount [class*="header_"],#app-mount [class*="sidebar_"],#app-mount [class*="panels_"],#app-mount [class*="searchBar_"]{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 
     /* main 2-column OneClient Mods shell: left rail + right workspace */
     #skycord-panel .ig-window{position:relative;display:grid;grid-template-columns:218px 1fr;height:100%;width:100%;max-width:none;margin:0;

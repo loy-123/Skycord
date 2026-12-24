@@ -125,13 +125,10 @@
                 -webkit-backdrop-filter: none !important;
             }
 
-            /* Zero overscroll rubber-band stutter & smooth GPU scroll layer */
+            /* Zero overscroll rubber-band stutter without promoting giant chat <ol> backing textures */
             div[class*="scrollerBase_"],
             ol[data-list-id="chat-messages"] {
                 overscroll-behavior: contain;
-            }
-            ol[data-list-id="chat-messages"] {
-                will-change: scroll-position;
             }
 
             /* Crisp dark scrollbars */

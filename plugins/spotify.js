@@ -87,7 +87,7 @@ window.Skycord.definePlugin({
             background:color-mix(in srgb,var(--background-surface-high,var(--background-secondary-alt,#101722)) 58%,transparent);
             border:none;box-shadow:none;
             color:var(--text-default,var(--text-normal,#dbdee1));font-family:var(--font-primary,"gg sans","Noto Sans",sans-serif);
-            user-select:none;contain:layout style;isolation:isolate;animation:bsp-in .3s cubic-bezier(.2,.7,.2,1) backwards}
+            user-select:none;contain:layout style paint;isolation:isolate;animation:bsp-in .3s cubic-bezier(.2,.7,.2,1) backwards}
         .bsp-card.bsp-collapsed{padding:15px 10px 7px;margin:4px 8px 2px;border-radius:9px;cursor:pointer}
         .bsp-roll-btn{position:absolute;top:3px;left:50%;transform:translateX(-50%);width:42px;height:12px;border-radius:6px;
             display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.42);
@@ -129,12 +129,12 @@ window.Skycord.definePlugin({
         :where(.bsp-card) button{all:unset;box-sizing:border-box;cursor:pointer}
         .bsp-card .bsp-btn:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
 
-        /* Fixed height blurred backdrop fades cleanly so card stays dark & sleek without muddy edges */
-        .bsp-bg{position:absolute;top:-24px;left:-24px;right:-24px;height:240px;background-size:cover;background-position:center;filter:blur(22px) saturate(1.08);
+        /* Lightweight ambient backdrop: hidden when collapsed so slim bar uses zero GPU blur */
+        .bsp-bg{position:absolute;top:-24px;left:-24px;right:-24px;height:240px;background-size:cover;background-position:center;filter:blur(10px) saturate(1.06);
             opacity:.14;pointer-events:none;transition:opacity .4s;transform:translateZ(0);backface-visibility:hidden;contain:strict;
             -webkit-mask-image:radial-gradient(110% 100% at 18% 22%,#000 8%,transparent 78%);
             mask-image:radial-gradient(110% 100% at 18% 22%,#000 8%,transparent 78%)}
-        .bsp-card.noart .bsp-bg{opacity:0}
+        .bsp-card.noart .bsp-bg,.bsp-card.bsp-collapsed .bsp-bg{display:none}
 
         .bsp-row{position:relative;display:flex;align-items:center;gap:10px}
         .bsp-art{width:44px;height:44px;border-radius:8px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--ac);
@@ -903,7 +903,7 @@ window.Skycord.definePlugin({
             }
             if (moved && card.style.display !== "none") fitTitle();
         }
-        api.dom.observe(() => { try { mount(); } catch (e) { api.log("placement error: " + (e && e.message || e)); } }, { throttle: 750 });
+        api.dom.observe(() => { try { mount(); } catch (e) { api.log("placement error: " + (e && e.message || e)); } }, { throttle: 1800 });
 
         // 4Hz progress ticker ONLY while playing, expanded, visible, and focused; 0 idle wakeups otherwise
         let tickTimer = 0;

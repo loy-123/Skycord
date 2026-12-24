@@ -60,8 +60,8 @@ window.Skycord.definePlugin({
             const label = el.getAttribute("alt") || el.getAttribute("aria-label") || "";
             show(srcOf(el), label.replace(/^:|:$/g, ""), r);
         }, true);
-        api.on(document, "mouseout", e => { if (!e.relatedTarget || !e.relatedTarget.closest || !e.relatedTarget.closest('[class*="emoji"],[class*="sticker"],[class*="reaction"]')) hide(); }, true);
-        api.on(document, "scroll", hide, true);
+        api.on(document, "mouseout", e => { if (!e.relatedTarget || !e.relatedTarget.closest || !e.relatedTarget.closest('[class*="emoji"],[class*="sticker"],[class*="reaction"]')) hide(); }, { passive: true, capture: true });
+        api.on(document, "scroll", hide, { passive: true, capture: true });
         api.on(window, "blur", hide);
     },
 

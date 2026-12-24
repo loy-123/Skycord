@@ -2961,7 +2961,16 @@ window.Skycord.definePlugin({
             const profKeys = Object.keys(profiles);
 
             if (profKeys.length || hadChatNameEdits) {
-                const profs = [...document.querySelectorAll(PROF_SEL)];
+                // Scope profile scanning strictly to active popout layers & profile sidebars (never whole 8,000-node DOM!)
+                const profSet = new Set();
+                const layerRoots = document.querySelectorAll('[class*="layerContainer_"], aside[class*="profilePanel"], [class*="user-profile-sidebar"], [class*="standardSidebarView_"]');
+                for (let li = 0; li < layerRoots.length; li++) {
+                    const lr = layerRoots[li];
+                    if (lr.matches && lr.matches(PROF_SEL)) profSet.add(lr);
+                    const found = lr.querySelectorAll(PROF_SEL);
+                    for (let fi = 0; fi < found.length; fi++) profSet.add(found[fi]);
+                }
+                const profs = [...profSet];
                 const innerProfs = profs.length > 1 ? profs.filter(p => !profs.some(o => o !== p && p.contains(o))) : profs;
                 for (const prof of innerProfs) {
                     const uid = profileOwnerId(prof);
@@ -2983,16 +2992,16 @@ window.Skycord.definePlugin({
                     }
                 }
 
-                // Fallback: only scan standalone badge rows when a popout/dialog is actually open
-                if (innerProfs.length || document.querySelector('[role="dialog"], [class*="layerContainer_"] [class*="outer_"]')) {
-                    for (const row of document.querySelectorAll(ROW_SEL)) {
-                        if (!isValidBadgeRow(row) || innerProfs.some(pr => pr.contains(row))) continue;
-                        const uid = ownerId(row) || (() => {
-                            const box = row.closest('[role="dialog"], [class*="outer_"], [class*="layer_"]');
-                            return box ? profileOwnerId(box) : null;
-                        })();
-                        const p = uid && profiles[uid];
-                        appendCustomBadges(row, (p && Array.isArray(p.badges)) ? p.badges : []);
+                // Fallback: only scan standalone badge rows inside active popout/dialog layers
+                if (innerProfs.length) {
+                    const activeLayer = document.querySelector('[class*="layerContainer_"] [role="dialog"], [class*="layerContainer_"] [class*="outer_"]');
+                    if (activeLayer) {
+                        for (const row of activeLayer.querySelectorAll(ROW_SEL)) {
+                            if (!isValidBadgeRow(row) || innerProfs.some(pr => pr.contains(row))) continue;
+                            const uid = ownerId(row) || profileOwnerId(activeLayer);
+                            const p = uid && profiles[uid];
+                            appendCustomBadges(row, (p && Array.isArray(p.badges)) ? p.badges : []);
+                        }
                     }
                 }
 
@@ -3002,32 +3011,41 @@ window.Skycord.definePlugin({
                 });
                 if (hasAnyCustomName || hadChatNameEdits) {
                     hadChatNameEdits = hasAnyCustomName;
-                    for (const el of document.querySelectorAll('[id^="chat-messages-"] [class*="username_"]')) {
-                        if (el.__bcpV === profileVer && (!el.__bcpWant || el.textContent === el.__bcpWant)) continue;
-                        el.__bcpV = profileVer;
-                        const aid = hasAnyCustomName ? msgAuthorId(el) : null;
-                        const p = aid && profiles[aid];
-                        const want = effectiveDisplay(aid, p);
-                        el.__bcpWant = want || null;
-                        if (want) setSafeText(el, want);
-                        else restoreSafeText(el);
+                    const chatOl = document.querySelector('ol[data-list-id="chat-messages"]');
+                    if (chatOl) {
+                        for (const el of chatOl.querySelectorAll('[class*="username_"]')) {
+                            if (el.__bcpV === profileVer && (!el.__bcpWant || el.textContent === el.__bcpWant)) continue;
+                            el.__bcpV = profileVer;
+                            const aid = hasAnyCustomName ? msgAuthorId(el) : null;
+                            const p = aid && profiles[aid];
+                            const want = effectiveDisplay(aid, p);
+                            el.__bcpWant = want || null;
+                            if (want) setSafeText(el, want);
+                            else restoreSafeText(el);
+                        }
                     }
-                    for (const row of document.querySelectorAll('[class*="privateChannels_"] [class*="channel_"]')) {
-                        const nameEl = row.querySelector('[class*="name_"] [class*="overflow_"], [class*="name_"]');
-                        if (!nameEl) continue;
-                        if (row.__bcpV === profileVer && (!row.__bcpWant || nameEl.textContent === row.__bcpWant)) continue;
-                        row.__bcpV = profileVer;
-                        const uid = hasAnyCustomName ? ownerId(row) : null;
-                        const p = uid && profiles[uid];
-                        const want = effectiveDisplay(uid, p);
-                        row.__bcpWant = want || null;
-                        if (want) setSafeText(nameEl, want);
-                        else restoreSafeText(nameEl);
+                    const dmNav = document.querySelector('nav[class*="privateChannels_"]');
+                    if (dmNav && (dmNav.__bcpV !== profileVer || dmNav.__bcpCnt !== dmNav.childElementCount || !hasAnyCustomName)) {
+                        dmNav.__bcpV = profileVer;
+                        dmNav.__bcpCnt = dmNav.childElementCount;
+                        for (const row of dmNav.querySelectorAll('[class*="channel_"]')) {
+                            const nameEl = row.querySelector('[class*="name_"] [class*="overflow_"], [class*="name_"]');
+                            if (!nameEl) continue;
+                            if (row.__bcpV === profileVer && (!row.__bcpWant || nameEl.textContent === row.__bcpWant)) continue;
+                            row.__bcpV = profileVer;
+                            const uid = hasAnyCustomName ? ownerId(row) : null;
+                            const p = uid && profiles[uid];
+                            const want = effectiveDisplay(uid, p);
+                            row.__bcpWant = want || null;
+                            if (want) setSafeText(nameEl, want);
+                            else restoreSafeText(nameEl);
+                        }
                     }
                 }
             }
 
-            if (document.querySelector('[class*="profileCustomization_"], [class*="userProfileSettings_"], [class*="customizationSection_"]')) {
+            const settingsView = document.querySelector('[class*="standardSidebarView_"]');
+            if (settingsView && settingsView.querySelector('[class*="profileCustomization_"], [class*="userProfileSettings_"], [class*="customizationSection_"]')) {
                 ensureProfileSettingsEditor();
             }
             if ((location.pathname === "/channels/@me" || location.pathname === "/channels/@me/") && !document.getElementById("bcp-af-card")) {
@@ -3036,7 +3054,7 @@ window.Skycord.definePlugin({
         };
 
         refreshCustomProfile = () => { invalidateProfileCache(); applyAllDecorations(); scan(); };
-        api.dom.observe(scan, { throttle: 950 });
+        api.dom.observe(scan, { throttle: 1600 });
         api.on(window, "skycord-ranks", () => { invalidateProfileCache(); applyAllDecorations(); scan(); });
         applyAllDecorations();
         scan();

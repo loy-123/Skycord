@@ -78,7 +78,9 @@
             const mark = () => {
                 if (document.hidden) return;
                 if (!api.settings.get("mark", true)) { clearAll(); return; }
-                for (const a of document.querySelectorAll('li[id^="chat-messages-"] a[href], [class*="embed"] a[href]')) {
+                const ol = document.querySelector('ol[data-list-id="chat-messages"]');
+                if (!ol) return;
+                for (const a of ol.querySelectorAll("a[href]")) {
                     if (a.__bcChecked === a.href) continue;
                     a.__bcChecked = a.href;
                     a.setAttribute("data-bc-lc", "1");
@@ -94,7 +96,7 @@
                 }
             };
             this.__rescan = () => { clearAll(); mark(); };
-            api.dom.observe(mark, { throttle: 800 }); // shared core watcher
+            api.dom.observe(mark, { throttle: 1500 }); // shared core watcher
             api.cleanup(() => {
                 clearAll();
                 this.__check = null;

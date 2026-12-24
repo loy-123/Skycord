@@ -54,7 +54,7 @@ window.Skycord.definePlugin({
                 }
             }
         } catch { }
-        api.dom.observe(() => scan(false), { throttle: 850 });
+        api.dom.observe(() => scan(false), { throttle: 1500 });
         scan(true);
         api.cleanup(() => {
             this.__rescan = null;

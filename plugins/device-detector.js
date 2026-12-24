@@ -809,11 +809,11 @@ window.Skycord.definePlugin({
             timer = setTimeout(() => {
                 timer = null;
                 try { scan(); } catch (e) { api.log("scan error: " + (e && e.message || e)); }
-            }, 650);
+            }, 850);
         }
         blxDevScan = schedule;
 
-        api.dom.observe(schedule, { throttle: 950 });   // shared core watcher
+        api.dom.observe(schedule, { throttle: 1600 });   // shared core watcher
 
         let sweepTick = 0;
         const iv = setInterval(() => {
