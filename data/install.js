@@ -194,44 +194,9 @@ function discordExePaths() {
     } catch { return []; }
 }
 
-function ensureElectronDistribution() {
-    try {
-        const lsPath = path.join(discordDir, "launcher_settings.toml");
-        if (!fs.existsSync(lsPath)) return false;
-        const txt = fs.readFileSync(lsPath, "utf8");
-        if (!/distribution\s*=\s*"phoenix"/i.test(txt)) return false;
-        const bak = lsPath + ".skycord.bak";
-        if (!fs.existsSync(bak)) fs.writeFileSync(bak, txt, "utf8");
-        const next = txt
-            .replace(/distribution\s*=\s*"phoenix"/ig, 'distribution = "app"')
-            .replace(/^\s*phoenix_retry\s*=.*\r?\n?/mg, "")
-            .trimEnd() + "\r\n";
-        fs.writeFileSync(lsPath, next, "utf8");
-        console.log('Switched Discord launcher_settings.toml from "phoenix" -> "app" so Skycord loads natively.');
-        return true;
-    } catch { return false; }
-}
-
-function restoreElectronDistribution() {
-    try {
-        const lsPath = path.join(discordDir, "launcher_settings.toml");
-        const bak = lsPath + ".skycord.bak";
-        if (fs.existsSync(bak)) {
-            fs.copyFileSync(bak, lsPath);
-            try { fs.unlinkSync(bak); } catch { }
-            console.log("Restored original launcher_settings.toml.");
-        }
-    } catch { }
-}
-
 function launchDiscord() {
-    const rootExe = path.join(discordDir, "Discord.exe");
-    const lsPath = path.join(discordDir, "launcher_settings.toml");
     const update = path.join(discordDir, "Update.exe");
     const ways = [];
-    if (fs.existsSync(rootExe) && fs.existsSync(lsPath)) {
-        ways.push(() => spawn(rootExe, ["--distribution=app"], { detached: true, stdio: "ignore", windowsHide: true }));
-    }
     if (fs.existsSync(update)) {
         ways.push(() => spawn(update, ["--processStart", "Discord.exe"], { detached: true, stdio: "ignore", windowsHide: true }));
         ways.push(() => spawn("cmd.exe", ["/c", "start", "", update, "--processStart", "Discord.exe"], { detached: true, stdio: "ignore", windowsHide: true }));
@@ -343,7 +308,6 @@ function uninstall() {
     cleanLegacy();
     cleanVencord();
     restoreDiscordIcons();
-    restoreElectronDistribution();
     let n = 0;
     const isAnyMarker = txt => txt.startsWith(MARKER) || LEGACY_MARKERS.some(m => txt.startsWith(m));
     for (const file of findCoreFiles()) {
@@ -493,7 +457,6 @@ function install() {
     }
 
     fs.writeFileSync(file, `${MARKER}\nrequire(${JSON.stringify(loaderPath)});\n${original}`);
-    ensureElectronDistribution();
     applyDiscordIcons();
     console.log(`\nSuccess! Skycord has been installed to:`);
     console.log(`  Discord: ${file}`);

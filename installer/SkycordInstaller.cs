@@ -201,8 +201,8 @@ namespace SkycordInstaller
                 {"btn_launch", "Launch Discord"},
                 {"btn_launch_client", "Launch Skycord"},
                 {"btn_folder", "Open Folder"},
-                {"target_all", "Install All (Discord + Phoenix + Client)"},
-                {"target_all_meta", "Regular Discord + Phoenix + Skycord.exe"},
+                {"target_all", "Install All (Discord + Skycord Client)"},
+                {"target_all_meta", "Classic Discord mod + Standalone Skycord.exe"},
                 {"target_client", "Skycord Client Only (Skycord.exe)"},
                 {"target_client_installed", "Skycord.exe installed (Phoenix-Proof)"},
                 {"target_client_ready", "Standalone WebView2 app (Phoenix-Proof)"},
@@ -218,7 +218,7 @@ namespace SkycordInstaller
                 {"log_no_discord", "WARNING: Discord desktop app was not found in %LOCALAPPDATA%\\Discord."},
                 {"log_start", "Starting online installation for {0} ({1})..."},
                 {"log_success", "SUCCESS! Open Discord and click the Cloud icon next to Inbox."},
-                {"log_success_all", "SUCCESS! Installed All: Regular Discord patched + Phoenix handled + standalone Skycord Client (Skycord.exe) ready on Desktop!"}
+                {"log_success_all", "SUCCESS! Installed All: Classic Discord patched + standalone Skycord Client (Skycord.exe) ready on Desktop (Phoenix left untouched)!"}
             };
 
             d["pl"] = new Dictionary<string, string>
@@ -294,8 +294,8 @@ namespace SkycordInstaller
                 {"btn_launch", "Uruchom Discord"},
                 {"btn_launch_client", "Uruchom Skycord"},
                 {"btn_folder", "Otw\u00f3rz folder"},
-                {"target_all", "Install All (Discord + Phoenix + Klient)"},
-                {"target_all_meta", "Zwyk\u0142y Discord + Phoenix + Skycord.exe"},
+                {"target_all", "Install All (Discord + Skycord Klient)"},
+                {"target_all_meta", "Zwyk\u0142y Discord + samodzielny Skycord.exe"},
                 {"target_client", "Tylko Skycord Client (Skycord.exe)"},
                 {"target_client_installed", "Skycord.exe zainstalowany (Phoenix-Proof)"},
                 {"target_client_ready", "Samodzielna aplikacja WebView2 (Phoenix-Proof)"},
@@ -311,7 +311,7 @@ namespace SkycordInstaller
                 {"log_no_discord", "UWAGA: Nie znaleziono aplikacji Discord w %LOCALAPPDATA%\\Discord."},
                 {"log_start", "Rozpoczynam instalacj\u0119 online dla {0} ({1})..."},
                 {"log_success", "GOTOWE! Otw\u00f3rz Discorda i kliknij ikon\u0119 Chmury obok Skrzynki."},
-                {"log_success_all", "GOTOWE! Zainstalowano wszystko: zwyk\u0142y Discord spatchowany + obs\u0142uga Phoenix + Skycord Client (Skycord.exe) na pulpicie!"}
+                {"log_success_all", "GOTOWE! Zainstalowano wszystko: zwyk\u0142y Discord spatchowany + samodzielny Skycord.exe na Pulpicie (Phoenix pozosta\u0142 nietkni\u0119ty)!"}
             };
 
             d["de"] = new Dictionary<string, string>
@@ -2226,7 +2226,7 @@ namespace SkycordInstaller
                     {
                         string ls = System.IO.Path.Combine(_discords[0].Dir, "launcher_settings.toml");
                         if (File.Exists(ls) && Regex.IsMatch(File.ReadAllText(ls), @"distribution\s*=\s*""phoenix""", RegexOptions.IgnoreCase))
-                            Log("Notice: Discord Phoenix is active — installer will automatically switch launcher_settings.toml to Classic Electron (\"app\") so Skycord loads natively.");
+                            Log("Note: Official Discord is set to Phoenix (kept untouched). Use Standalone Skycord.exe for Phoenix-proof Skycord.");
                     }
                     catch { }
                 }
@@ -2382,7 +2382,7 @@ namespace SkycordInstaller
                         SetStatusPill(T("pill_installing"), "#9DBFEA", "#132033", "#294369");
                     }
 
-                    // 5. Patch Regular Discord installation(s) + handle Discord Phoenix
+                    // 5. Patch Regular Discord installation(s) (never overrides Phoenix launcher_settings.toml)
                     if (wantDiscordPatch && discordsToPatch.Count > 0)
                     {
                         double patchPct = wantSkycordClient ? 91.0 : 82.0;
@@ -2392,7 +2392,6 @@ namespace SkycordInstaller
                             CleanLegacyAndVencord(d);
                             PatchDiscordCore(d);
                             if (applyIcons) ApplyDiscordIcons(d);
-                            if (isAll) CreatePhoenixShortcutIfPresent(d);
                         }
                         if (_nodeExe != null)
                         {
@@ -2861,44 +2860,6 @@ namespace SkycordInstaller
             string patched = MARKER + "\nrequire(\"" + escapedLoader + "\");\n" + original;
             File.WriteAllText(file, patched, new UTF8Encoding(false));
             Log("Patched " + file);
-
-            EnsureElectronDistribution(d);
-        }
-
-        private static void EnsureElectronDistribution(DiscordInstall d)
-        {
-            try
-            {
-                string lsPath = System.IO.Path.Combine(d.Dir, "launcher_settings.toml");
-                if (!File.Exists(lsPath)) return;
-                string txt = File.ReadAllText(lsPath, Encoding.UTF8);
-                if (!Regex.IsMatch(txt, @"distribution\s*=\s*""phoenix""", RegexOptions.IgnoreCase)) return;
-
-                string bak = lsPath + ".skycord.bak";
-                if (!File.Exists(bak)) File.WriteAllText(bak, txt, new UTF8Encoding(false));
-
-                string next = Regex.Replace(txt, @"distribution\s*=\s*""phoenix""", "distribution = \"app\"", RegexOptions.IgnoreCase);
-                next = Regex.Replace(next, @"(?m)^\s*phoenix_retry\s*=.*\r?\n?", "");
-                File.WriteAllText(lsPath, next.TrimEnd() + "\r\n", new UTF8Encoding(false));
-                Log("Discord Phoenix detected in launcher_settings.toml — switched launcher to Classic Electron (distribution = \"app\") so Skycord loads natively.");
-            }
-            catch (Exception ex) { Log("Note: could not adjust launcher_settings.toml: " + ex.Message); }
-        }
-
-        private static void RestoreElectronDistribution(DiscordInstall d)
-        {
-            try
-            {
-                string lsPath = System.IO.Path.Combine(d.Dir, "launcher_settings.toml");
-                string bak = lsPath + ".skycord.bak";
-                if (File.Exists(bak))
-                {
-                    File.Copy(bak, lsPath, true);
-                    try { File.Delete(bak); } catch { }
-                    Log("Restored original launcher_settings.toml.");
-                }
-            }
-            catch { }
         }
 
         private static List<string> FindDiscordIconFiles(DiscordInstall d)
@@ -3127,17 +3088,6 @@ namespace SkycordInstaller
         {
             try
             {
-                string rootLauncher = System.IO.Path.Combine(d.Dir, d.ExeName);
-                string lsPath = System.IO.Path.Combine(d.Dir, "launcher_settings.toml");
-                if (File.Exists(rootLauncher) && File.Exists(lsPath))
-                {
-                    Process.Start(new ProcessStartInfo(rootLauncher, "--distribution=app")
-                    {
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    });
-                    return;
-                }
                 string upd = System.IO.Path.Combine(d.Dir, "Update.exe");
                 if (File.Exists(upd))
                 {
@@ -3215,7 +3165,6 @@ namespace SkycordInstaller
                         {
                             Log("Uninstalling Skycord from " + d.Name + "...");
                             RestoreDiscordIcons(d);
-                            RestoreElectronDistribution(d);
                             foreach (var file in d.CoreIndexFiles)
                             {
                                 string bak = file + ".skycord.bak";
