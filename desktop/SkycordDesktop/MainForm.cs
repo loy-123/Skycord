@@ -27,6 +27,7 @@ internal sealed class MainForm : Form
 
     private bool _reallyExit;
     private bool _initialized;
+    private volatile bool _webViewReady;
     private bool _devToolsAllowed = true;
     private readonly string _winStateFile;
 
@@ -189,6 +190,7 @@ internal sealed class MainForm : Form
             var envOpts = new CoreWebView2EnvironmentOptions(browserArgs);
             var env = await CoreWebView2Environment.CreateAsync(null, profileDir, envOpts);
             await _webView.EnsureCoreWebView2Async(env);
+            _webViewReady = true;
 
             var core = _webView.CoreWebView2;
             core.Settings.IsWebMessageEnabled = true;
@@ -306,15 +308,15 @@ internal sealed class MainForm : Form
 
     public Task<string?> EvalJsAsync(string js)
     {
-        if (IsDisposed || _webView.CoreWebView2 == null) return Task.FromResult<string?>(null);
-        var tcs = new TaskCompletionSource<string?>();
+        if (IsDisposed || !_webViewReady) return Task.FromResult<string?>(null);
+        var tcs = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
             BeginInvoke(new Action(async () =>
             {
                 try
                 {
-                    if (IsDisposed || _webView.CoreWebView2 == null) { tcs.TrySetResult(null); return; }
+                    if (IsDisposed || !_webViewReady || _webView.CoreWebView2 == null) { tcs.TrySetResult(null); return; }
                     var res = await _webView.CoreWebView2.ExecuteScriptAsync(js);
                     tcs.TrySetResult(res);
                 }
@@ -327,9 +329,9 @@ internal sealed class MainForm : Form
 
     public void ReloadWebView()
     {
-        if (IsDisposed || _webView.CoreWebView2 == null) return;
+        if (IsDisposed || !_webViewReady) return;
         if (InvokeRequired) { BeginInvoke(new Action(ReloadWebView)); return; }
-        _webView.CoreWebView2.Reload();
+        _webView.CoreWebView2?.Reload();
     }
 
     public void SetAlwaysOnTop(bool on)
@@ -356,27 +358,31 @@ internal sealed class MainForm : Form
     public void SetDevToolsAllowed(bool allowed)
     {
         _devToolsAllowed = allowed;
-        if (IsDisposed || _webView.CoreWebView2 == null) return;
+        if (IsDisposed || !_webViewReady) return;
         if (InvokeRequired) { BeginInvoke(new Action(() => SetDevToolsAllowed(allowed))); return; }
-        _webView.CoreWebView2.Settings.AreDevToolsEnabled = allowed;
+        if (_webView.CoreWebView2 != null) _webView.CoreWebView2.Settings.AreDevToolsEnabled = allowed;
     }
 
     public async Task TrimBrowserCacheAsync()
     {
-        if (IsDisposed || _webView.CoreWebView2 == null) return;
-        var tcs = new TaskCompletionSource();
-        BeginInvoke(new Action(async () =>
+        if (IsDisposed || !_webViewReady) return;
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
         {
-            try
+            BeginInvoke(new Action(async () =>
             {
-                if (_webView.CoreWebView2?.Profile != null)
+                try
                 {
-                    await _webView.CoreWebView2.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache);
+                    if (_webView.CoreWebView2?.Profile != null)
+                    {
+                        await _webView.CoreWebView2.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache);
+                    }
                 }
-            }
-            catch { }
-            finally { tcs.TrySetResult(); }
-        }));
+                catch { }
+                finally { tcs.TrySetResult(); }
+            }));
+        }
+        catch { tcs.TrySetResult(); }
         await tcs.Task;
     }
 

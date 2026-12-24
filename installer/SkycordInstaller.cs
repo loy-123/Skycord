@@ -2066,9 +2066,30 @@ namespace SkycordInstaller
             {
                 Log(TF("log_ready", REPO_OWNER, REPO_NAME, REPO_BRANCH));
                 if (_discords.Count > 0)
+                {
                     Log(TF("log_detected", string.Join(", ", _discords.Select(d => d.Name + " " + d.Version))));
+                    try
+                    {
+                        string ls = System.IO.Path.Combine(_discords[0].Dir, "launcher_settings.toml");
+                        if (File.Exists(ls) && Regex.IsMatch(File.ReadAllText(ls), @"distribution\s*=\s*""phoenix""", RegexOptions.IgnoreCase))
+                            Log("Notice: Discord Phoenix is active — installer will automatically switch launcher_settings.toml to Classic Electron (\"app\") so Skycord loads natively.");
+                    }
+                    catch { }
+                }
                 else
-                    Log(T("log_no_discord"));
+                {
+                    bool hasPhoenixOnly = false;
+                    try
+                    {
+                        string dDir = System.IO.Path.Combine(LocalAppData, "Discord");
+                        if (Directory.Exists(dDir) && Directory.GetDirectories(dDir, "phoenix-*").Length > 0) hasPhoenixOnly = true;
+                    }
+                    catch { }
+                    if (hasPhoenixOnly)
+                        Log("Discord Phoenix detected without a classic Electron app-* folder. Please download Standalone Skycord.exe from https://loy-123.github.io/Skycord/ for Phoenix-proof Desktop.");
+                    else
+                        Log(T("log_no_discord"));
+                }
             }
         }
 
@@ -2296,7 +2317,7 @@ namespace SkycordInstaller
 
             var skipRootDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
-                ".git", ".agents", "server", "tests", "logs", "inbox", "node_modules", "cursor"
+                ".git", ".agents", ".github", "server", "tests", "logs", "inbox", "node_modules", "cursor", "desktop", "mobile", "docs", "installer"
             };
             var skipRootFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -2459,6 +2480,44 @@ namespace SkycordInstaller
             string patched = MARKER + "\nrequire(\"" + escapedLoader + "\");\n" + original;
             File.WriteAllText(file, patched, new UTF8Encoding(false));
             Log("Patched " + file);
+
+            EnsureElectronDistribution(d);
+        }
+
+        private static void EnsureElectronDistribution(DiscordInstall d)
+        {
+            try
+            {
+                string lsPath = System.IO.Path.Combine(d.Dir, "launcher_settings.toml");
+                if (!File.Exists(lsPath)) return;
+                string txt = File.ReadAllText(lsPath, Encoding.UTF8);
+                if (!Regex.IsMatch(txt, @"distribution\s*=\s*""phoenix""", RegexOptions.IgnoreCase)) return;
+
+                string bak = lsPath + ".skycord.bak";
+                if (!File.Exists(bak)) File.WriteAllText(bak, txt, new UTF8Encoding(false));
+
+                string next = Regex.Replace(txt, @"distribution\s*=\s*""phoenix""", "distribution = \"app\"", RegexOptions.IgnoreCase);
+                next = Regex.Replace(next, @"(?m)^\s*phoenix_retry\s*=.*\r?\n?", "");
+                File.WriteAllText(lsPath, next.TrimEnd() + "\r\n", new UTF8Encoding(false));
+                Log("Discord Phoenix detected in launcher_settings.toml — switched launcher to Classic Electron (distribution = \"app\") so Skycord loads natively.");
+            }
+            catch (Exception ex) { Log("Note: could not adjust launcher_settings.toml: " + ex.Message); }
+        }
+
+        private static void RestoreElectronDistribution(DiscordInstall d)
+        {
+            try
+            {
+                string lsPath = System.IO.Path.Combine(d.Dir, "launcher_settings.toml");
+                string bak = lsPath + ".skycord.bak";
+                if (File.Exists(bak))
+                {
+                    File.Copy(bak, lsPath, true);
+                    try { File.Delete(bak); } catch { }
+                    Log("Restored original launcher_settings.toml.");
+                }
+            }
+            catch { }
         }
 
         private static List<string> FindDiscordIconFiles(DiscordInstall d)
@@ -2687,6 +2746,17 @@ namespace SkycordInstaller
         {
             try
             {
+                string rootLauncher = System.IO.Path.Combine(d.Dir, d.ExeName);
+                string lsPath = System.IO.Path.Combine(d.Dir, "launcher_settings.toml");
+                if (File.Exists(rootLauncher) && File.Exists(lsPath))
+                {
+                    Process.Start(new ProcessStartInfo(rootLauncher, "--distribution=app")
+                    {
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    });
+                    return;
+                }
                 string upd = System.IO.Path.Combine(d.Dir, "Update.exe");
                 if (File.Exists(upd))
                 {
@@ -2746,6 +2816,7 @@ namespace SkycordInstaller
                 {
                     RemoveWatcher();
                     RestoreDiscordIcons(targetDiscord);
+                    RestoreElectronDistribution(targetDiscord);
                     int restored = 0;
                     foreach (var file in targetDiscord.CoreIndexFiles)
                     {

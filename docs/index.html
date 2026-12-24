@@ -229,6 +229,11 @@ h1 span{color:var(--acc)}
       <a class="sec-btn" href="altstore://source?url=https://loy-123.github.io/Skycord/altstore-source.json">1-Tap AltStore</a>
     </div>
 
+    <div class="ios-row" id="win-row">
+      <a class="sec-btn" href="https://github.com/loy-123/Skycord/raw/main/skycord-installer.exe" download="skycord-installer.exe">Official Discord Installer</a>
+      <a class="sec-btn" href="https://github.com/loy-123/Skycord/releases/tag/desktop-latest" target="_blank" rel="noopener">Desktop Release Notes</a>
+    </div>
+
     <div class="tabs" role="tablist">
       <button type="button" class="tab" data-plat="android" id="tab-android">
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M17.6 9.48l1.84-3.18a.38.38 0 0 0-.14-.52.38.38 0 0 0-.52.14l-1.87 3.23a11.4 11.4 0 0 0-9.82 0L5.22 5.92a.38.38 0 0 0-.52-.14.38.38 0 0 0-.14.52L6.4 9.48C3.3 11.18 1.24 14.32 1 18h22c-.24-3.68-2.3-6.82-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"/></svg>
@@ -312,15 +317,15 @@ h1 span{color:var(--acc)}
     },
     windows: {
       name: "Windows PC",
-      btn: "Download Skycord for Windows",
+      btn: "Download Standalone Skycord.exe",
       file: "Skycord.exe",
       url: DESKTOP_RELEASE_BASE + "/Skycord.exe",
       meta: "Skycord.exe · Windows 10/11 · Standalone WebView2 (Phoenix-Proof)",
-      badge: "Standalone EXE",
+      badge: "Standalone + Mod",
       steps: [
-        "Click <b>Download Skycord for Windows</b> above to save <b>Skycord.exe</b> (works completely independently of Discord Phoenix).",
-        "Double-click <b>Skycord.exe</b> — on first launch it automatically downloads all 98 Skycord plugins &amp; themes.",
-        "Sign in to Discord once and enjoy full GPU-accelerated Skycord with Spotify controls, themes &amp; two-way mobile sync."
+        "<b>Option A — Standalone App (Phoenix-Proof):</b> Click <b>Download Standalone Skycord.exe</b> above and double-click it. Runs independently of Discord Phoenix with all 98 plugins &amp; themes.",
+        "<b>Option B — Official Discord Mod:</b> Click <b>Official Discord Installer</b> above to save <b>skycord-installer.exe</b> and patch regular Discord directly (automatically switches Phoenix installs back to Classic Electron so Skycord loads natively).",
+        "Both options share the exact same <b>%APPDATA%\\skycord</b> folder, plugins, themes, DM folders &amp; PC ↔ Mobile Cloud Sync."
       ]
     }
   };
@@ -334,6 +339,7 @@ h1 span{color:var(--acc)}
   const dlLabel = document.getElementById("main-dl-label");
   const dlMeta = document.getElementById("dl-meta");
   const iosRow = document.getElementById("ios-row");
+  const winRow = document.getElementById("win-row");
   const stepsList = document.getElementById("steps-list");
   const guideTitle = document.getElementById("guide-title");
   const guideBadge = document.getElementById("guide-badge");
@@ -367,6 +373,7 @@ h1 span{color:var(--acc)}
       ? `${info.file} · ${fmtSize(asset.size)} · Ready to download`
       : info.meta;
     iosRow.classList.toggle("show", active === "ios");
+    winRow.classList.toggle("show", active === "windows");
     guideTitle.textContent = `Install on ${info.name}`;
     guideBadge.textContent = info.badge;
     stepsList.innerHTML = info.steps.map((s, i) =>

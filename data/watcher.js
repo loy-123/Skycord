@@ -85,17 +85,46 @@ function isDiscordRunning() {
     } catch { return false; }
 }
 
+function ensureElectronDistribution() {
+    try {
+        const lsPath = path.join(discordDir, "launcher_settings.toml");
+        if (!fs.existsSync(lsPath) || !findCoreFiles().length) return false;
+        const txt = fs.readFileSync(lsPath, "utf8");
+        if (!/distribution\s*=\s*"phoenix"/i.test(txt)) return false;
+        const bak = lsPath + ".skycord.bak";
+        if (!fs.existsSync(bak)) fs.writeFileSync(bak, txt, "utf8");
+        const next = txt
+            .replace(/distribution\s*=\s*"phoenix"/ig, 'distribution = "app"')
+            .replace(/^\s*phoenix_retry\s*=.*\r?\n?/mg, "")
+            .trimEnd() + "\r\n";
+        fs.writeFileSync(lsPath, next, "utf8");
+        log('Detected Discord Phoenix switch in launcher_settings.toml — restored Classic Electron ("app") so Skycord stays loaded.');
+        return true;
+    } catch { return false; }
+}
+
 function restartDiscord() {
     log("Restarting Discord to apply update...");
+    ensureElectronDistribution();
     try {
         execFileSync("taskkill", ["/f", "/im", "Discord.exe"], { windowsHide: true, stdio: "ignore" });
     } catch { }
 
     return new Promise(resolve => {
         setTimeout(() => {
+            const rootExe = path.join(discordDir, "Discord.exe");
+            const lsPath = path.join(discordDir, "launcher_settings.toml");
             const updateExe = path.join(discordDir, "Update.exe");
             let started = false;
-            if (fs.existsSync(updateExe)) {
+            if (fs.existsSync(rootExe) && fs.existsSync(lsPath)) {
+                try {
+                    spawn(rootExe, ["--distribution=app"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+                    started = true;
+                } catch (e) {
+                    log("Root Discord.exe error: " + e.message);
+                }
+            }
+            if (!started && fs.existsSync(updateExe)) {
                 try {
                     spawn(updateExe, ["--processStart", "Discord.exe"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
                     started = true;
@@ -417,6 +446,7 @@ let loopWarned = false;
 function tickDiscord() {
     try {
         checkDiscordIcon();
+        ensureElectronDistribution();
         const f = findCoreFiles()[0];
         if (!f) return;
         let current = "";
