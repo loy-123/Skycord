@@ -14,7 +14,7 @@
 
     const RANKS_API = "https://beecord-ranks.stxrdy123.workers.dev";
     const RAW_BASE = "https://raw.githubusercontent.com/loy-123/Skycord/main";
-    const MOBILE_VERSION = "2.4.2";
+    const MOBILE_VERSION = "2.4.3";
     const PLATFORM = /iPhone|iPad|iPod/i.test(navigator.userAgent || "") || !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.skycord)
         ? "ios"
         : "android";
@@ -2085,27 +2085,161 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
             }
         }, true);
 
-        // Edge swipe right from left edge in Chat -> Main; swipe left in Main -> Chat
-        let sx = -1, sy = -1;
-        document.addEventListener("touchstart", e => {
-            if (!e.touches || e.touches.length !== 1 || isSkycordPanelOpen()) { sx = -1; return; }
-            const t = e.touches[0];
-            if ((currentMode === "chat" && t.clientX < 34) || (currentMode === "browse" && t.clientX > window.innerWidth - 38)) {
-                sx = t.clientX;
-                sy = t.clientY;
+        // Full-screen native Discord-style horizontal swipe:
+        // Swipe right ANYWHERE on Chat -> slides smoothly back to DM & Server list (Main)
+        // Swipe left ANYWHERE on Main -> slides right back into your open Chat
+        let swActive = false, swAxis = "", swX0 = 0, swY0 = 0, swT0 = 0, swEl = null, swDx = 0;
+        const SWIPE_BLOCK_SEL = '#skycord-panel, #sc-chess-overlay, .sc-rpc-bg, #sc-mob-sync-bg, #sc-mob-tools, #bc-at-popover, .bdf-ctxmenu, .bdf-modal-backdrop, #sc-it-fallback, [role="dialog"], [role="menu"], input[type="range"], [class*="slider_"], [class*="tabBar_"], .fc-cats';
+        const hasHorizontalScrollAncestor = node => {
+            let cur = node && node.nodeType === 1 ? node : null;
+            for (let i = 0; i < 6 && cur && cur !== document.body; i++) {
+                if (cur.tagName === "PRE" || cur.tagName === "CODE") return true;
+                try {
+                    const ov = getComputedStyle(cur).overflowX;
+                    if ((ov === "auto" || ov === "scroll") && cur.scrollWidth > cur.clientWidth + 8) return true;
+                } catch { }
+                cur = cur.parentElement;
+            }
+            return false;
+        };
+        const getSwipeTarget = () => {
+            if (currentMode === "chat") {
+                return document.querySelector('div[class*="page_"]') || document.querySelector('div[class*="chat_"]');
+            }
+            return document.querySelector('div[class*="sidebar_"]');
+        };
+        const clearSwipeStyle = el => {
+            if (!el) return;
+            el.style.transition = "";
+            el.style.transform = "";
+            el.style.willChange = "";
+        };
+        const resetSwipe = animate => {
+            const el = swEl;
+            swActive = false;
+            swAxis = "";
+            swEl = null;
+            swDx = 0;
+            if (!el) return;
+            if (animate) {
+                el.style.transition = "transform 160ms cubic-bezier(.22,1,.36,1)";
+                el.style.transform = "translate3d(0px,0,0)";
+                setTimeout(() => clearSwipeStyle(el), 175);
             } else {
-                sx = -1;
+                clearSwipeStyle(el);
+            }
+        };
+
+        document.addEventListener("touchstart", e => {
+            if (!e.touches || e.touches.length !== 1 || isSkycordPanelOpen()) { swActive = false; return; }
+            if (toolsSheet && toolsSheet.classList.contains("open")) { swActive = false; return; }
+            const target = e.target;
+            if (target && target.closest && target.closest(SWIPE_BLOCK_SEL)) { swActive = false; return; }
+            if (hasHorizontalScrollAncestor(target)) { swActive = false; return; }
+            const t = e.touches[0];
+            swActive = true;
+            swAxis = "";
+            swX0 = t.clientX;
+            swY0 = t.clientY;
+            swT0 = Date.now();
+            swDx = 0;
+            swEl = null;
+        }, { passive: true });
+
+        document.addEventListener("touchmove", e => {
+            if (!swActive || !e.touches || e.touches.length !== 1) return;
+            const t = e.touches[0];
+            const dx = t.clientX - swX0;
+            const dy = t.clientY - swY0;
+            const adx = Math.abs(dx), ady = Math.abs(dy);
+
+            if (!swAxis) {
+                if (adx < 12 && ady < 12) return;
+                if (ady * 1.15 >= adx) {
+                    swAxis = "v";
+                    swActive = false;
+                    return;
+                }
+                // Only engage horizontal swipe in the valid direction for the current mode
+                if (currentMode === "chat" && dx > 0) {
+                    swAxis = "h";
+                    swEl = getSwipeTarget();
+                    if (swEl) {
+                        swEl.style.transition = "none";
+                        swEl.style.willChange = "transform";
+                    }
+                } else if (currentMode === "browse" && dx < 0) {
+                    swAxis = "h";
+                    swEl = getSwipeTarget();
+                    if (swEl) {
+                        swEl.style.transition = "none";
+                        swEl.style.willChange = "transform";
+                    }
+                } else {
+                    swAxis = "v";
+                    swActive = false;
+                    return;
+                }
+            }
+
+            if (swAxis === "h" && swEl) {
+                swDx = dx;
+                if (currentMode === "chat") {
+                    const clamped = Math.max(0, Math.min(window.innerWidth, dx));
+                    swEl.style.transform = `translate3d(${clamped}px,0,0)`;
+                } else {
+                    const clamped = Math.min(0, Math.max(-window.innerWidth * 0.45, dx * 0.45));
+                    swEl.style.transform = `translate3d(${clamped}px,0,0)`;
+                }
             }
         }, { passive: true });
+
         document.addEventListener("touchend", e => {
-            if (sx < 0 || !e.changedTouches || !e.changedTouches.length) return;
-            const t = e.changedTouches[0];
-            const dx = t.clientX - sx, dy = Math.abs(t.clientY - sy);
-            sx = -1;
-            if (dy > 70) return;
-            if (currentMode === "chat" && dx > 60) setMobileMode("browse");
-            else if (currentMode === "browse" && dx < -60) setMobileMode("chat");
+            if (!swActive) return;
+            const wasH = swAxis === "h";
+            const el = swEl;
+            const t = (e.changedTouches && e.changedTouches[0]) || null;
+            const dx = t ? (t.clientX - swX0) : swDx;
+            const dt = Math.max(1, Date.now() - swT0);
+            const vel = Math.abs(dx) / dt; // px/ms
+
+            if (!wasH) {
+                resetSwipe(false);
+                return;
+            }
+
+            const commitChatToBrowse = currentMode === "chat" && (dx > 72 || (dx > 40 && vel > 0.35));
+            const commitBrowseToChat = currentMode === "browse" && (dx < -72 || (dx < -40 && vel > 0.35));
+
+            if (commitChatToBrowse) {
+                swActive = false; swAxis = ""; swEl = null; swDx = 0;
+                // Blur keyboard cleanly when sliding back to DM/Server list
+                try { if (document.activeElement && typeof document.activeElement.blur === "function") document.activeElement.blur(); } catch { }
+                if (document.body) document.body.classList.remove("sc-mob-kb");
+                if (el) {
+                    el.style.transition = "transform 150ms cubic-bezier(.22,1,.36,1)";
+                    el.style.transform = `translate3d(${window.innerWidth}px,0,0)`;
+                    setTimeout(() => {
+                        setMobileMode("browse");
+                        clearSwipeStyle(el);
+                    }, 145);
+                } else {
+                    setMobileMode("browse");
+                }
+                return;
+            }
+
+            if (commitBrowseToChat) {
+                swActive = false; swAxis = ""; swEl = null; swDx = 0;
+                clearSwipeStyle(el);
+                setMobileMode("chat");
+                return;
+            }
+
+            resetSwipe(true);
         }, { passive: true });
+
+        document.addEventListener("touchcancel", () => resetSwipe(false), { passive: true });
 
         // Hide bottom tab bar when virtual keyboard opens
         const isTypingTarget = el => !!(el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.getAttribute("role") === "textbox" || el.isContentEditable));
