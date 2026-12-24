@@ -14,7 +14,7 @@
 
     const RANKS_API = "https://beecord-ranks.stxrdy123.workers.dev";
     const RAW_BASE = "https://raw.githubusercontent.com/loy-123/Skycord/main";
-    const MOBILE_VERSION = "2.4.3";
+    const MOBILE_VERSION = "2.4.4";
     const PLATFORM = /iPhone|iPad|iPod/i.test(navigator.userAgent || "") || !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.skycord)
         ? "ios"
         : "android";
@@ -1092,19 +1092,179 @@ div[class*="base_"] {
     body.sc-mob-chat div[class*="subtitleContainer_"] {
         flex: 0 0 auto !important;
     }
-    /* Make Discord's own Settings modal scrollable & single-column on phones */
-    div[class*="standardSidebarView_"] {
-        flex-direction: column !important;
-    }
-    div[class*="standardSidebarView_"] div[class*="sidebarRegion_"] {
-        flex: 0 0 auto !important;
-        max-height: 40vh !important;
-        border-bottom: 1px solid rgba(255,255,255,.08) !important;
-    }
-    div[class*="standardSidebarView_"] div[class*="contentRegion_"] {
-        flex: 1 1 auto !important;
+    /* ================= NATIVE 2-SCREEN DISCORD USER & SERVER SETTINGS ON PHONES ================= */
+    [data-sc-mob-set-dialog="1"] {
+        position: fixed !important;
+        top: var(--sc-safe-top) !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: calc(var(--sc-tabbar-h) + var(--sc-safe-bot)) !important;
+        width: 100vw !important;
+        max-width: 100vw !important;
         min-width: 0 !important;
+        height: auto !important;
+        max-height: none !important;
+        margin: 0 !important;
+        border-radius: 0 !important;
+        border: 0 !important;
+        overflow: hidden !important;
+        background: #0a0d14 !important;
     }
+    [data-sc-mob-settings] {
+        display: flex !important;
+        flex-direction: row !important;
+        width: 100vw !important;
+        max-width: 100vw !important;
+        min-width: 0 !important;
+        height: 100% !important;
+        min-height: 0 !important;
+        padding-top: 50px !important;
+        box-sizing: border-box !important;
+        overflow: hidden !important;
+        background: #0a0d14 !important;
+    }
+    [data-sc-mob-settings="menu"] > [data-sc-mob-set-side="1"] {
+        display: flex !important;
+        flex-direction: column !important;
+        flex: 1 1 100% !important;
+        width: 100vw !important;
+        max-width: 100vw !important;
+        min-width: 0 !important;
+        height: 100% !important;
+        min-height: 0 !important;
+        padding: 8px 10px 24px !important;
+        border-right: 0 !important;
+        box-sizing: border-box !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+    }
+    [data-sc-mob-settings="menu"] > [data-sc-mob-set-side="1"] > * {
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        box-sizing: border-box !important;
+    }
+    [data-sc-mob-settings="menu"] > [data-sc-mob-set-content="1"] {
+        display: none !important;
+    }
+    [data-sc-mob-settings="page"] > [data-sc-mob-set-side="1"] {
+        display: none !important;
+    }
+    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] {
+        display: flex !important;
+        flex-direction: column !important;
+        flex: 1 1 100% !important;
+        width: 100vw !important;
+        max-width: 100vw !important;
+        min-width: 0 !important;
+        height: 100% !important;
+        min-height: 0 !important;
+        box-sizing: border-box !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+    }
+    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="contentColumn_"],
+    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="customColumn_"],
+    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="contentRegionScroller_"],
+    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="scroller_"] {
+        width: 100% !important;
+        max-width: 100vw !important;
+        min-width: 0 !important;
+        padding: 14px 14px 36px !important;
+        box-sizing: border-box !important;
+        overflow-x: hidden !important;
+    }
+    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="toolsContainer_"],
+    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="closeButton_"] {
+        display: none !important;
+    }
+    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="field_"],
+    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="userInfo_"],
+    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="accountProfileCard_"],
+    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="background_"],
+    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="flex_"] {
+        max-width: 100% !important;
+        min-width: 0 !important;
+        box-sizing: border-box !important;
+    }
+    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="field_"],
+    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="userInfo_"] {
+        flex-wrap: wrap !important;
+        gap: 8px !important;
+    }
+    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] img,
+    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] video,
+    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] canvas {
+        max-width: 100% !important;
+    }
+    /* Native-style Settings Top Navigation Bar */
+    #sc-mob-set-bar {
+        position: fixed;
+        top: var(--sc-safe-top);
+        left: 0;
+        right: 0;
+        height: 50px;
+        z-index: 99200;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 0 12px;
+        background: #0d111a;
+        border-bottom: 1px solid rgba(157, 191, 234, .14);
+        font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        color: #f3f7fc;
+        box-sizing: border-box;
+    }
+    .sc-msb-left {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        flex: 1;
+    }
+    .sc-msb-back {
+        all: unset;
+        box-sizing: border-box;
+        height: 34px;
+        padding: 0 10px 0 6px;
+        border-radius: 10px;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        background: rgba(157, 191, 234, .12);
+        color: #9dbfea;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+        flex: none;
+    }
+    .sc-msb-back:active { transform: scale(.94); }
+    .sc-msb-back svg { width: 17px; height: 17px; display: block; }
+    .sc-msb-title {
+        font-size: 15.5px;
+        font-weight: 800;
+        color: #fff;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .sc-msb-close {
+        all: unset;
+        box-sizing: border-box;
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(255, 255, 255, .07);
+        color: #cbd5e1;
+        cursor: pointer;
+        flex: none;
+    }
+    .sc-msb-close:active { transform: scale(.92); background: rgba(242, 95, 102, .22); color: #fff; }
+    .sc-msb-close svg { width: 18px; height: 18px; display: block; }
 
     /* Clean compact chat header */
     section[class*="title_"] div[class*="search_"],
@@ -1725,12 +1885,160 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
             syncTabHighlights();
             return true;
         }
+        if (handleMobileSettingsBack()) return true;
         if (currentMode === "chat") {
             setMobileMode("browse");
             return true;
         }
         return false;
     };
+
+    // ---------- Native 2-Screen Mobile Controller for Discord User & Server Settings ----------
+    let mobSetRoot = null;
+    let mobSetMode = "menu"; // "menu" | "page"
+    let mobSetTitle = "Settings";
+    let mobSetBar = null;
+
+    function findDiscordSettingsLayout() {
+        // 1. Legacy / Server Settings (standardSidebarView_)
+        const std = document.querySelector('div[class*="standardSidebarView_"]');
+        if (std) {
+            const side = std.querySelector('[class*="sidebarRegion_"]');
+            const content = std.querySelector('[class*="contentRegion_"]');
+            if (side && content) {
+                const dialog = std.closest('[class*="layer_"], [role="dialog"]') || std;
+                return { root: std, side, content, dialog };
+            }
+        }
+        // 2. Discord 2026 redesigned User Settings (navScroller + right content sibling)
+        const nav = document.querySelector('[class*="navScroller"]');
+        if (nav && !nav.closest("#skycord-panel")) {
+            let branch = nav;
+            for (let i = 0; i < 6 && branch && branch.parentElement && branch.parentElement !== document.body; i++) {
+                const parent = branch.parentElement;
+                const sibs = [...parent.children].filter(c => c.nodeType === 1 && c !== branch);
+                const content = sibs.find(c => {
+                    const cls = String(c.className || "");
+                    if (/content|panel|body|main|page|right|detail/i.test(cls)) return true;
+                    const r = c.getBoundingClientRect();
+                    return r.height > 150 && r.width > 70;
+                });
+                if (content) {
+                    const dialog = parent.closest('[role="dialog"], [class*="modal_"], [class*="root_"], [class*="layer_"]') || parent;
+                    return { root: parent, side: branch, content, dialog };
+                }
+                branch = parent;
+            }
+        }
+        return null;
+    }
+
+    function closeDiscordSettings() {
+        const root = mobSetRoot || document.querySelector("[data-sc-mob-settings]");
+        if (!root) return false;
+        const closeBtn = root.querySelector('[aria-label="Close"], [aria-label*="Close" i], [class*="closeButton_"]')
+            || document.querySelector('[data-sc-mob-set-dialog="1"] [aria-label="Close"], [data-sc-mob-set-dialog="1"] [class*="closeButton_"]');
+        if (closeBtn) {
+            try { closeBtn.click(); } catch { }
+        } else {
+            try {
+                document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, which: 27, bubbles: true }));
+                window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, which: 27, bubbles: true }));
+            } catch { }
+        }
+        setTimeout(syncDiscordSettingsUI, 80);
+        return true;
+    }
+
+    function paintMobSetBar() {
+        if (!mobSetRoot || !mobSetRoot.isConnected) {
+            if (mobSetBar) { mobSetBar.remove(); mobSetBar = null; }
+            return;
+        }
+        if (!mobSetBar || !mobSetBar.isConnected) {
+            mobSetBar = document.createElement("div");
+            mobSetBar.id = "sc-mob-set-bar";
+            mobSetBar.innerHTML = `
+                <div class="sc-msb-left">
+                    <button type="button" class="sc-msb-back" aria-label="Back to Settings Menu">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+                        <span>Settings</span>
+                    </button>
+                    <span class="sc-msb-title">Settings</span>
+                </div>
+                <button type="button" class="sc-msb-close" aria-label="Close Settings">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                </button>
+            `;
+            mobSetBar.querySelector(".sc-msb-back").addEventListener("click", e => {
+                e.preventDefault(); e.stopPropagation();
+                setMobSettingsMode("menu", "Settings");
+            });
+            mobSetBar.querySelector(".sc-msb-close").addEventListener("click", e => {
+                e.preventDefault(); e.stopPropagation();
+                closeDiscordSettings();
+            });
+            document.body.appendChild(mobSetBar);
+        }
+        const backBtn = mobSetBar.querySelector(".sc-msb-back");
+        const titleEl = mobSetBar.querySelector(".sc-msb-title");
+        const isPage = mobSetMode === "page";
+        backBtn.style.display = isPage ? "inline-flex" : "none";
+        titleEl.textContent = isPage ? (mobSetTitle || "Settings") : "Settings";
+    }
+
+    function setMobSettingsMode(mode, title) {
+        mobSetMode = mode === "page" ? "page" : "menu";
+        if (title) mobSetTitle = String(title).trim().slice(0, 36);
+        if (mobSetRoot && mobSetRoot.isConnected) {
+            mobSetRoot.setAttribute("data-sc-mob-settings", mobSetMode);
+            if (mobSetMode === "page") {
+                const c = mobSetRoot.querySelector('[data-sc-mob-set-content="1"]');
+                if (c) c.scrollTop = 0;
+            }
+        }
+        paintMobSetBar();
+    }
+
+    function handleMobileSettingsBack() {
+        if (!mobSetRoot || !mobSetRoot.isConnected) {
+            syncDiscordSettingsUI();
+            if (!mobSetRoot || !mobSetRoot.isConnected) return false;
+        }
+        if (mobSetMode === "page") {
+            setMobSettingsMode("menu", "Settings");
+            return true;
+        }
+        closeDiscordSettings();
+        return true;
+    }
+
+    function syncDiscordSettingsUI() {
+        if (window.innerWidth > 900) return;
+        const found = findDiscordSettingsLayout();
+        if (!found) {
+            if (mobSetRoot) {
+                mobSetRoot = null;
+                mobSetMode = "menu";
+                mobSetTitle = "Settings";
+            }
+            if (mobSetBar) { mobSetBar.remove(); mobSetBar = null; }
+            return;
+        }
+        const isNew = mobSetRoot !== found.root;
+        mobSetRoot = found.root;
+        if (isNew) {
+            mobSetMode = "menu";
+            mobSetTitle = "Settings";
+        }
+        found.root.setAttribute("data-sc-mob-settings", mobSetMode);
+        found.side.setAttribute("data-sc-mob-set-side", "1");
+        found.content.setAttribute("data-sc-mob-set-content", "1");
+        if (found.dialog && found.dialog !== document.body && found.dialog !== document.getElementById("app-mount")) {
+            found.dialog.setAttribute("data-sc-mob-set-dialog", "1");
+        }
+        paintMobSetBar();
+    }
 
     function ensureHeaderBackBtn() {
         if (window.innerWidth > 900) return;
@@ -2047,12 +2355,14 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
         tabBtns = { browse: bBrowse, friends: bFriends, tools: bTools, skycord: bSky };
 
         bBrowse.addEventListener("click", () => {
+            closeDiscordSettings();
             if (isSkycordPanelOpen() && window.Skycord && window.Skycord.close) window.Skycord.close();
             setMobileMode("browse");
         });
-        bFriends.addEventListener("click", () => openFriendsView());
-        bTools.addEventListener("click", () => openToolsSheet());
+        bFriends.addEventListener("click", () => { closeDiscordSettings(); openFriendsView(); });
+        bTools.addEventListener("click", () => { closeDiscordSettings(); openToolsSheet(); });
         bSky.addEventListener("click", () => {
+            closeDiscordSettings();
             closeToolsSheet();
             if (isSkycordPanelOpen()) {
                 if (window.Skycord && window.Skycord.close) window.Skycord.close();
@@ -2076,9 +2386,31 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
 
         // Clicking any DM row, channel link, or Friends link inside Main enters Chat view smoothly
         document.addEventListener("click", e => {
-            if (currentMode !== "browse") return;
             const t = e.target;
             if (!t || !t.closest) return;
+
+            // Instant trigger when opening Discord Settings via the bottom gear icon
+            if (t.closest('[aria-label*="Settings" i], [aria-label*="Ustawienia" i]')) {
+                setTimeout(syncDiscordSettingsUI, 70);
+                setTimeout(syncDiscordSettingsUI, 240);
+            }
+
+            // Inside Mobile Discord Settings Menu: tapping any category smoothly opens its full-screen page
+            const setSide = t.closest('[data-sc-mob-set-side="1"]');
+            if (setSide && mobSetMode === "menu") {
+                if (t.closest('input, textarea, [aria-label*="Clear" i], [class*="destructive"]')) return;
+                const item = t.closest('[role="link"], [role="tab"], [class*="item_"], [class*="itemContainer"], [class*="accountProfile"], [class*="editProfile"], button');
+                if (item && setSide.contains(item)) {
+                    const txt = (item.textContent || "").replace(/\s+/g, " ").trim();
+                    if (txt && !/^log\s*out$/i.test(txt)) {
+                        const label = txt.length > 34 ? txt.split(/\s{2,}|\n/)[0].slice(0, 34) : txt;
+                        setTimeout(() => setMobSettingsMode("page", label), 50);
+                    }
+                }
+                return;
+            }
+
+            if (currentMode !== "browse") return;
             if (t.closest('nav[class*="guilds_"], .bdf-folder-header, .bdf-ctxmenu, .bdf-modal-backdrop, button')) return;
             if (t.closest('a[href^="/channels/"], .bdf-dm-item, [data-list-item-id^="channels___"], [data-list-item-id^="private-channels-"]')) {
                 setTimeout(() => setMobileMode("chat"), 70);
@@ -2088,8 +2420,8 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
         // Full-screen native Discord-style horizontal swipe:
         // Swipe right ANYWHERE on Chat -> slides smoothly back to DM & Server list (Main)
         // Swipe left ANYWHERE on Main -> slides right back into your open Chat
-        let swActive = false, swAxis = "", swX0 = 0, swY0 = 0, swT0 = 0, swEl = null, swDx = 0;
-        const SWIPE_BLOCK_SEL = '#skycord-panel, #sc-chess-overlay, .sc-rpc-bg, #sc-mob-sync-bg, #sc-mob-tools, #bc-at-popover, .bdf-ctxmenu, .bdf-modal-backdrop, #sc-it-fallback, [role="dialog"], [role="menu"], input[type="range"], [class*="slider_"], [class*="tabBar_"], .fc-cats';
+        let swActive = false, swAxis = "", swKind = "", swX0 = 0, swY0 = 0, swT0 = 0, swEl = null, swDx = 0;
+        const SWIPE_BLOCK_SEL = '#skycord-panel, #sc-chess-overlay, .sc-rpc-bg, #sc-mob-sync-bg, #sc-mob-tools, #bc-at-popover, .bdf-ctxmenu, .bdf-modal-backdrop, #sc-it-fallback, [role="menu"], input[type="range"], [class*="slider_"], [class*="tabBar_"], .fc-cats';
         const hasHorizontalScrollAncestor = node => {
             let cur = node && node.nodeType === 1 ? node : null;
             for (let i = 0; i < 6 && cur && cur !== document.body; i++) {
@@ -2102,7 +2434,8 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
             }
             return false;
         };
-        const getSwipeTarget = () => {
+        const getSwipeTarget = kind => {
+            if (kind === "settings") return mobSetRoot && mobSetRoot.querySelector('[data-sc-mob-set-content="1"]');
             if (currentMode === "chat") {
                 return document.querySelector('div[class*="page_"]') || document.querySelector('div[class*="chat_"]');
             }
@@ -2118,6 +2451,7 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
             const el = swEl;
             swActive = false;
             swAxis = "";
+            swKind = "";
             swEl = null;
             swDx = 0;
             if (!el) return;
@@ -2135,10 +2469,13 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
             if (toolsSheet && toolsSheet.classList.contains("open")) { swActive = false; return; }
             const target = e.target;
             if (target && target.closest && target.closest(SWIPE_BLOCK_SEL)) { swActive = false; return; }
+            const inMobSetPage = !!(mobSetRoot && mobSetRoot.isConnected && mobSetMode === "page" && target && target.closest && target.closest('[data-sc-mob-set-content="1"]'));
+            if (!inMobSetPage && target && target.closest && target.closest('[role="dialog"], [data-sc-mob-settings]')) { swActive = false; return; }
             if (hasHorizontalScrollAncestor(target)) { swActive = false; return; }
             const t = e.touches[0];
             swActive = true;
             swAxis = "";
+            swKind = inMobSetPage ? "settings" : "main";
             swX0 = t.clientX;
             swY0 = t.clientY;
             swT0 = Date.now();
@@ -2160,17 +2497,16 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
                     swActive = false;
                     return;
                 }
-                // Only engage horizontal swipe in the valid direction for the current mode
-                if (currentMode === "chat" && dx > 0) {
+                if ((swKind === "settings" || currentMode === "chat") && dx > 0) {
                     swAxis = "h";
-                    swEl = getSwipeTarget();
+                    swEl = getSwipeTarget(swKind);
                     if (swEl) {
                         swEl.style.transition = "none";
                         swEl.style.willChange = "transform";
                     }
-                } else if (currentMode === "browse" && dx < 0) {
+                } else if (swKind === "main" && currentMode === "browse" && dx < 0) {
                     swAxis = "h";
-                    swEl = getSwipeTarget();
+                    swEl = getSwipeTarget(swKind);
                     if (swEl) {
                         swEl.style.transition = "none";
                         swEl.style.willChange = "transform";
@@ -2184,7 +2520,7 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
 
             if (swAxis === "h" && swEl) {
                 swDx = dx;
-                if (currentMode === "chat") {
+                if (swKind === "settings" || currentMode === "chat") {
                     const clamped = Math.max(0, Math.min(window.innerWidth, dx));
                     swEl.style.transform = `translate3d(${clamped}px,0,0)`;
                 } else {
@@ -2197,6 +2533,7 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
         document.addEventListener("touchend", e => {
             if (!swActive) return;
             const wasH = swAxis === "h";
+            const kind = swKind;
             const el = swEl;
             const t = (e.changedTouches && e.changedTouches[0]) || null;
             const dx = t ? (t.clientX - swX0) : swDx;
@@ -2208,11 +2545,22 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
                 return;
             }
 
+            if (kind === "settings") {
+                if (dx > 72 || (dx > 40 && vel > 0.35)) {
+                    swActive = false; swAxis = ""; swKind = ""; swEl = null; swDx = 0;
+                    clearSwipeStyle(el);
+                    setMobSettingsMode("menu", "Settings");
+                    return;
+                }
+                resetSwipe(true);
+                return;
+            }
+
             const commitChatToBrowse = currentMode === "chat" && (dx > 72 || (dx > 40 && vel > 0.35));
             const commitBrowseToChat = currentMode === "browse" && (dx < -72 || (dx < -40 && vel > 0.35));
 
             if (commitChatToBrowse) {
-                swActive = false; swAxis = ""; swEl = null; swDx = 0;
+                swActive = false; swAxis = ""; swKind = ""; swEl = null; swDx = 0;
                 // Blur keyboard cleanly when sliding back to DM/Server list
                 try { if (document.activeElement && typeof document.activeElement.blur === "function") document.activeElement.blur(); } catch { }
                 if (document.body) document.body.classList.remove("sc-mob-kb");
@@ -2230,7 +2578,7 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
             }
 
             if (commitBrowseToChat) {
-                swActive = false; swAxis = ""; swEl = null; swDx = 0;
+                swActive = false; swAxis = ""; swKind = ""; swEl = null; swDx = 0;
                 clearSwipeStyle(el);
                 setMobileMode("chat");
                 return;
@@ -2276,6 +2624,7 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
         };
         const refreshMobileChrome = () => {
             if (document.hidden) return;
+            syncDiscordSettingsUI();
             if (currentMode === "chat") {
                 ensureHeaderBackBtn();
                 ensureComposerSendBtn();

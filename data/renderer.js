@@ -6717,6 +6717,7 @@
     let sidebarEl = null;
     let sidebarDiag = false;
     function ensureTab() {
+        if (INFO.mobile) return;
         if (ourTabs.plugins && ourTabs.plugins.isConnected) return;
         // Fast O(1) bailout when Discord Settings is closed (avoids full DOM scans while chatting)
         if (!document.querySelector('[class*="navScroller"], [class*="standardSidebarView"], [class*="layers_"] > [class*="layer_"]:nth-child(n+2), [aria-label*="Settings" i][role="dialog"]')) {
