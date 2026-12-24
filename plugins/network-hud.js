@@ -97,14 +97,15 @@ window.Skycord.definePlugin({
         api.on(window, "blur", endDrag);
         api.on(window, "resize", () => clampPos(parseFloat(hud.style.right) || 18, parseFloat(hud.style.top) || 48), { passive: true });
 
-        // Ultra-lightweight FPS counter (pauses completely when document.hidden)
-        let frames = 0, lastFpsAt = performance.now(), curFps = 60, raf = 0;
+        // Ultra-lightweight uncapped FPS counter (pauses completely when document.hidden)
+        let frames = 0, lastFpsAt = performance.now(), curFps = 0, raf = 0;
         const step = now => {
             raf = 0;
             if (document.hidden) return;
             frames++;
-            if (now - lastFpsAt >= 1000) {
-                curFps = Math.min(240, Math.round((frames * 1000) / Math.max(1, now - lastFpsAt)));
+            const dt = now - lastFpsAt;
+            if (dt >= 500) {
+                curFps = Math.round((frames * 1000) / Math.max(1, dt));
                 frames = 0;
                 lastFpsAt = now;
             }
@@ -150,7 +151,7 @@ window.Skycord.definePlugin({
 
         const update = () => {
             if (document.hidden) return;
-            fpsVal.textContent = String(curFps);
+            fpsVal.textContent = curFps > 0 ? String(curFps) : "--";
             const ping = getPing();
             if (ping != null) {
                 pingVal.textContent = String(ping);
@@ -161,9 +162,9 @@ window.Skycord.definePlugin({
             }
             const ram = getRamMb();
             ramVal.textContent = ram != null ? String(ram) : "--";
-            dotEl.className = "t-dot" + (curFps < 30 || (ping != null && ping > 180) ? " bad" : curFps < 50 || (ping != null && ping > 95) ? " mid" : "");
+            dotEl.className = "t-dot" + (curFps > 0 && curFps < 60 || (ping != null && ping > 180) ? " bad" : curFps > 0 && curFps < 144 || (ping != null && ping > 95) ? " mid" : "");
         };
-        const iv = setInterval(update, 1000);
+        const iv = setInterval(update, 500);
         update();
 
         api.cleanup(() => {

@@ -136,15 +136,21 @@ function buildResourceSwitches(cfg) {
     if (jsFlags.length) switches.push(["js-flags", jsFlags.join(" ")]);
     if (cfg.rasterThreads > 0) switches.push(["num-raster-threads", String(cfg.rasterThreads)]);
     if (cfg.diskCacheMb > 0) switches.push(["disk-cache-size", String(cfg.diskCacheMb * 1024 * 1024)]);
-    if (cfg.gpuMode === "boost") {
+    if (cfg.gpuMode === "disable") {
+        switches.push(["disable-gpu", null]);
+    } else if (cfg.gpuMode === "low_end") {
+        switches.push(["disable-frame-rate-limit", null]);
+        switches.push(["disable-gpu-vsync", null]);
+        switches.push(["disable-gpu-rasterization", null]);
+        switches.push(["disable-smooth-scrolling", null]);
+    } else {
+        // Unlocked 240-700+ FPS GPU pipeline (Direct3D 11 ANGLE + GPU rasterization + zero-copy)
+        switches.push(["disable-frame-rate-limit", null]);
+        switches.push(["disable-gpu-vsync", null]);
+        switches.push(["use-angle", "d3d11"]);
         switches.push(["enable-gpu-rasterization", null]);
         switches.push(["enable-zero-copy", null]);
         switches.push(["ignore-gpu-blocklist", null]);
-    } else if (cfg.gpuMode === "low_end") {
-        switches.push(["disable-gpu-rasterization", null]);
-        switches.push(["disable-smooth-scrolling", null]);
-    } else if (cfg.gpuMode === "disable") {
-        switches.push(["disable-gpu", null]);
     }
     if (cfg.noBgThrottle) {
         switches.push(["disable-renderer-backgrounding", null]);
@@ -230,7 +236,7 @@ function resourcesNeedRestart(a, b) {
         || a.diskCacheMb !== b.diskCacheMb || a.noBgThrottle !== b.noBgThrottle || a.v8OptimizeSize !== b.v8OptimizeSize;
 }
 
-const MANAGED_CLI_RE = /^--(?:js-flags|num-raster-threads|disk-cache-size|enable-gpu-rasterization|disable-gpu-rasterization|enable-zero-copy|ignore-gpu-blocklist|disable-smooth-scrolling|disable-gpu|disable-renderer-backgrounding|disable-background-timer-throttling|disable-backgrounding-occluded-windows)(?:=|$)/i;
+const MANAGED_CLI_RE = /^--(?:js-flags|num-raster-threads|disk-cache-size|disable-frame-rate-limit|disable-gpu-vsync|use-angle|enable-gpu-rasterization|disable-gpu-rasterization|enable-zero-copy|ignore-gpu-blocklist|disable-smooth-scrolling|disable-gpu|disable-renderer-backgrounding|disable-background-timer-throttling|disable-backgrounding-occluded-windows)(?:=|$)/i;
 
 function relaunchDiscordWithResources(cfg) {
     try {

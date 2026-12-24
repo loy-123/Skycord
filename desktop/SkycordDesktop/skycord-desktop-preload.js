@@ -1,10 +1,10 @@
-// Skycord Standalone Desktop Preload v2.1 (WebView2 — Phoenix-Grade Optimization)
+// Skycord Standalone Desktop Preload v2.2 (WebView2 — Ultra Phoenix-Grade Optimization)
 // Injected BEFORE Discord's first script via CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync.
 // - Bridges [skycord:<nonce>] cmd:... & logs straight to C# SkycordHost via chrome.webview.postMessage
-// - Zero-cost analytics/science blocker (keeps CPU & network clean like native Phoenix)
-// - Layout/style CSS containment on message & list rows for silky 144-240Hz scrolling
-// - Instant animation pause when minimized to system tray (~0% background GPU/CPU)
-// - Hides Discord Web's "Download Apps" nag buttons so the client looks 100% native
+// - Early DNS prefetch & TLS preconnect to Discord CDN & Gateway for faster first paint
+// - Zero-cost telemetry / analytics / sentry blocker (eliminates main-thread JSON & network jitter)
+// - Deep CSS layout/style containment on messages, member list & DM rows for 144-240Hz smoothness
+// - Instant animation pause when hidden in tray (~0% background GPU/CPU)
 (() => {
     if (window.__skycordDesktopPreload) return;
     window.__skycordDesktopPreload = true;
@@ -37,8 +37,8 @@
         return origLog.apply(this, args);
     };
 
-    // 2. Zero-cost Discord analytics / telemetry blocker (frees main-thread JSON serialization & network jitter)
-    const TELEMETRY_RE = /\/api\/v\d+\/(?:science|metrics|track)(?:\?|$)|sentry\.io\/api\//i;
+    // 2. Zero-cost Discord telemetry / analytics blocker (saves CPU + network every few seconds)
+    const TELEMETRY_RE = /\/api\/v\d+\/(?:science|metrics|track)(?:\?|$)|sentry\.io\/api\/|amplitude\.com/i;
     try {
         const origFetch = window.fetch;
         if (typeof origFetch === "function") {
@@ -63,12 +63,39 @@
         }
     } catch { }
 
-    // 3. Phoenix-grade native UI polish & compositor/layout optimizations
+    // 3. Early preconnect + Phoenix-grade CSS containment & crisp rendering
     function injectDesktopPolishCss() {
+        const head = document.head || document.documentElement;
+        if (!head) return;
+
+        if (!document.getElementById("skycord-preconnect")) {
+            const frag = document.createDocumentFragment();
+            for (const href of ["https://cdn.discordapp.com", "https://media.discordapp.net"]) {
+                const l = document.createElement("link");
+                l.rel = "preconnect";
+                l.href = href;
+                l.crossOrigin = "anonymous";
+                if (!frag.childNodes.length) l.id = "skycord-preconnect";
+                frag.appendChild(l);
+            }
+            const dns = document.createElement("link");
+            dns.rel = "dns-prefetch";
+            dns.href = "https://gateway.discord.gg";
+            frag.appendChild(dns);
+            head.appendChild(frag);
+        }
+
         if (document.getElementById("skycord-standalone-css")) return;
         const st = document.createElement("style");
         st.id = "skycord-standalone-css";
         st.textContent = `
+            /* Crisp subpixel text & smooth native dark surface */
+            html, body {
+                background-color: #090b10 !important;
+                -webkit-font-smoothing: antialiased;
+                text-rendering: optimizeSpeed;
+            }
+
             /* Hide Discord Web "Download Apps" nags so standalone client looks 100% native */
             div[class*="tutorialContainer_"] ~ div [aria-label="Download Apps"],
             [data-list-item-id="guildsnav___app-download-button"],
@@ -78,19 +105,22 @@
                 display: none !important;
             }
 
-            /* Isolate layout/style recalcs per chat message & list row (huge 144Hz+ scroll & typing boost) */
+            /* Deep layout/style containment on repeating Discord lists -> huge 144-240Hz scroll & typing boost */
             li[id^="chat-messages-"],
-            div[class*="messageListItem_"] {
+            div[class*="messageListItem_"],
+            div[class*="member_"],
+            li[class*="channel_"],
+            div[class*="privateChannels_"] li {
                 contain: layout style;
             }
 
-            /* Hardware-promoted smooth scroll containers without breaking popout z-index */
+            /* Zero overscroll rubber-band stutter */
             div[class*="scrollerBase_"],
             ol[data-list-id="chat-messages"] {
                 overscroll-behavior: contain;
             }
 
-            /* Crisp dark native scrollbars */
+            /* Crisp dark scrollbars */
             ::-webkit-scrollbar-corner { background: transparent; }
 
             /* Pause decorative CSS animations while hidden in tray -> ~0% background GPU/CPU */
@@ -100,7 +130,7 @@
                 animation-play-state: paused !important;
             }
         `;
-        (document.head || document.documentElement).appendChild(st);
+        head.appendChild(st);
     }
 
     if (document.readyState === "loading") {
@@ -109,7 +139,7 @@
         injectDesktopPolishCss();
     }
 
-    // 4. Visibility tracking (pauses decorative CSS animations & throttles background polls while hidden)
+    // 4. Visibility tracking (pauses CSS animations & notifies C# host to enter low-memory mode when hidden)
     const syncVis = () => {
         const hidden = !!document.hidden;
         try { document.documentElement.setAttribute("data-skycord-hidden", hidden ? "1" : "0"); } catch { }

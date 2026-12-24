@@ -7,17 +7,21 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Skycord</AssemblyName>
     <RootNamespace>SkycordDesktop</RootNamespace>
-    <Version>2.1.0</Version>
+    <Version>2.2.0</Version>
     <Product>Skycord Desktop</Product>
     <Company>Skycord</Company>
-    <Description>Skycord Standalone Desktop Client (WebView2 — Phoenix-Proof)</Description>
+    <Description>Skycord Standalone Desktop Client (Phoenix-Grade WebView2)</Description>
     <ApplicationIcon>..\..\assets\skycord.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
+    <PublishReadyToRun>true</PublishReadyToRun>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <TieredCompilation>true</TieredCompilation>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>

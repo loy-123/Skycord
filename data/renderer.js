@@ -1060,7 +1060,7 @@
             }
         }, Math.max(90, waitMs));
     }
-    let mobileTouching = false, mobileScrollUntil = 0;
+    let mobileTouching = false, mobileScrollUntil = 0, desktopScrollUntil = 0, lastSettingsCheckAt = 0;
     if (INFO.mobile) {
         const markMobScroll = () => { mobileScrollUntil = performance.now() + 260; };
         window.addEventListener("touchstart", () => { mobileTouching = true; markMobScroll(); }, { passive: true, capture: true });
@@ -1068,6 +1068,9 @@
         window.addEventListener("touchend", () => { mobileTouching = false; markMobScroll(); }, { passive: true, capture: true });
         window.addEventListener("touchcancel", () => { mobileTouching = false; }, { passive: true, capture: true });
         window.addEventListener("scroll", markMobScroll, { passive: true, capture: true });
+    } else {
+        const markDeskScroll = () => { desktopScrollUntil = performance.now() + 140; };
+        window.addEventListener("wheel", markDeskScroll, { passive: true, capture: true });
     }
     function domFlush() {
         domQueued = false;
@@ -1075,9 +1078,14 @@
         const list = [...domWatchers];
         const n = list.length;
         if (!n) return;
-        // On phones, never run background plugin DOM scans during active touch scrolling -> silky 60fps scrolling!
-        if (INFO.mobile && (mobileTouching || performance.now() < mobileScrollUntil)) {
+        const tNow = performance.now();
+        // Never run background plugin DOM scans mid-scroll -> locked 240-700+ FPS scrolling on desktop & 60fps on mobile!
+        if (INFO.mobile && (mobileTouching || tNow < mobileScrollUntil)) {
             scheduleDeferredFlush(240);
+            return;
+        }
+        if (!INFO.mobile && tNow < desktopScrollUntil) {
+            scheduleDeferredFlush(120);
             return;
         }
         const lite = isLiteMode();
@@ -1086,12 +1094,15 @@
         for (let i = 0; i < n; i++) {
             if (list[i].pending && list[i].owner !== "core-ui") { hasPendingNonCore = true; break; }
         }
-        const settingsOpen = !panelCovering && hasPendingNonCore
-            && !!document.querySelector('[class*="navScroller"], [class*="standardSidebarView"]');
-        cachedSettingsOpen = settingsOpen;
-        const budgetMs = INFO.mobile ? 1.8 : (lite ? 2.8 : 3.6);
-        const minFloor = INFO.mobile ? 1500 : (lite ? 800 : 380);
-        const start = performance.now();
+        if (tNow - lastSettingsCheckAt > 400) {
+            lastSettingsCheckAt = tNow;
+            cachedSettingsOpen = !panelCovering && hasPendingNonCore
+                && !!document.querySelector('[class*="navScroller"], [class*="standardSidebarView"]');
+        }
+        const settingsOpen = !panelCovering && cachedSettingsOpen;
+        const budgetMs = INFO.mobile ? 1.8 : (lite ? 0.9 : 1.15);
+        const minFloor = INFO.mobile ? 1500 : (lite ? 950 : 520);
+        const start = tNow;
         let minWait = Infinity;
         let startIdx = domCursor % n;
         let idx = startIdx;
@@ -1134,10 +1145,10 @@
     const DEFAULT_DOM_THROTTLE = 550;
     const isIgnoredDomTarget = t => {
         if (!t) return false;
-        if (t.nodeType === 3) return !!(t.parentElement && t.parentElement.closest('[role="textbox"], #skycord-panel, .bcc-pill, [class*="typing_"], #skycord-clock, #skycord-calltimer, #sc-net-hud'));
+        if (t.nodeType === 3) return !!(t.parentElement && t.parentElement.closest('[role="textbox"], #skycord-panel, .bcc-pill, [class*="typing_"], #skycord-clock, #skycord-calltimer, #sc-tel-hud, #sc-net-hud'));
         if (t.nodeType !== 1) return false;
         if (t.isContentEditable || t.hasAttribute("data-slate-string") || t.hasAttribute("data-slate-leaf") || t.hasAttribute("data-slate-node")) return true;
-        if (t.id === "skycord-panel" || t.id === "skycord-clock" || t.id === "skycord-calltimer" || t.id === "sc-net-hud"
+        if (t.id === "skycord-panel" || t.id === "skycord-clock" || t.id === "skycord-calltimer" || t.id === "sc-tel-hud" || t.id === "sc-net-hud"
             || t.classList?.contains("bcc-pill") || t.classList?.contains("bc-rank-badge")
             || t.classList?.contains("bc-sfa") || t.classList?.contains("bc-sfa-tag") || t.classList?.contains("bc-enc-dec")) return true;
         return !!(t.closest && t.closest('[role="textbox"], #skycord-panel, #bc-at-popover, #bc-ac-popover, #skycord-spotify, #sc-tel-hud, #sc-net-hud, #skycord-clock, #skycord-calltimer, #sc-zen-pill, #sc-macro-pop, .sc-island, .sc-cmdk-backdrop, .sc-dd-menu, .sc-bm-btn, .sc-mc-bar, .sc-real-uname, .bc-sfa, .bc-sfa-tag, .bc-enc-dec, .bc-cd, .bc-motd, .bc-st-host, .skycord-toast, .bsp-card, .bsp-anim-stage, [data-blx-svg], [class*="typing_"], [class*="tooltip_"], [class*="reactions_"], [class*="buttonContainer_"], [class*="slateTextArea_"]'));

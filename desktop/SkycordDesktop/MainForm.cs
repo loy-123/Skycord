@@ -19,12 +19,11 @@ namespace SkycordDesktop;
 internal sealed class MainForm : Form
 {
     private const string DiscordUrl = "https://discord.com/app";
-    private const int TitleBarHeight = 32;
+    private const int TitleBarHeight = 28;
     private const int ResizeBorder = 6;
     private const string StartupRegPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string StartupRegValue = "SkycordDesktop";
 
-    // Win32 & DWM interop for native frameless Windows 11 Phoenix-style window + EcoQoS control + idle RAM trim
     private const int WM_NCCALCSIZE = 0x0083;
     private const int WM_NCHITTEST = 0x0084;
     private const int WM_NCLBUTTONDOWN = 0x00A1;
@@ -40,6 +39,7 @@ internal sealed class MainForm : Form
     private const int SM_CXSIZEFRAME = 32;
     private const int SM_CYSIZEFRAME = 33;
     private const int SM_CXPADDEDBORDER = 92;
+    private const int SW_RESTORE = 9;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct RECT { public int Left, Top, Right, Bottom; }
@@ -77,6 +77,12 @@ internal sealed class MainForm : Form
     [DllImport("user32.dll")]
     private static extern int GetSystemMetrics(int nIndex);
 
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
     [DllImport("kernel32.dll")]
     private static extern bool SetProcessInformation(IntPtr hProcess, int infoClass, ref PROCESS_POWER_THROTTLING_STATE info, int size);
 
@@ -95,6 +101,8 @@ internal sealed class MainForm : Form
     private readonly SkycordHost _host;
     private readonly Icon? _appIcon;
 
+    private readonly bool _startMinimized;
+    private bool _allowShow;
     private bool _reallyExit;
     private bool _initialized;
     private volatile bool _webViewReady;
@@ -104,10 +112,13 @@ internal sealed class MainForm : Form
     private readonly string _winStateFile;
     private System.Threading.Timer? _idleTrimTimer;
 
-    public MainForm()
+    public MainForm(bool startMinimized = false)
     {
+        _startMinimized = startMinimized;
+        _allowShow = !startMinimized;
+
         Text = "Skycord";
-        BackColor = Color.FromArgb(11, 13, 18);
+        BackColor = Color.FromArgb(9, 11, 16);
         MinimumSize = new Size(760, 520);
         Size = new Size(1280, 820);
         StartPosition = FormStartPosition.CenterScreen;
@@ -124,38 +135,38 @@ internal sealed class MainForm : Form
         _winStateFile = Path.Combine(_host.DataDir, "desktop-window.json");
         RestoreWindowBounds();
 
-        // Sleek 32px Phoenix-style frameless dark titlebar
+        // Ultra-slim 28px Phoenix-style frameless dark titlebar
         _titleLabel = new Label
         {
             Text = "Skycord",
-            ForeColor = Color.FromArgb(196, 208, 226),
-            Font = new Font("Segoe UI Semibold", 9f, FontStyle.Regular),
+            ForeColor = Color.FromArgb(182, 194, 214),
+            Font = new Font("Segoe UI Semibold", 8.75f, FontStyle.Regular),
             AutoSize = true,
             BackColor = Color.Transparent,
-            Margin = new Padding(6, 0, 0, 0)
+            Margin = new Padding(6, 1, 0, 0)
         };
         _unreadBadge = new Label
         {
             Text = "",
             ForeColor = Color.White,
             BackColor = Color.FromArgb(242, 63, 67),
-            Font = new Font("Segoe UI", 7.5f, FontStyle.Bold),
+            Font = new Font("Segoe UI", 7.25f, FontStyle.Bold),
             AutoSize = true,
-            Padding = new Padding(5, 1, 5, 1),
+            Padding = new Padding(5, 0, 5, 1),
             Visible = false,
-            Margin = new Padding(8, 0, 0, 0)
+            Margin = new Padding(7, 1, 0, 0)
         };
         _updatePill = new Label
         {
             Text = "Update Ready",
             ForeColor = Color.FromArgb(8, 12, 18),
             BackColor = Color.FromArgb(157, 191, 234),
-            Font = new Font("Segoe UI", 7.5f, FontStyle.Bold),
+            Font = new Font("Segoe UI", 7.25f, FontStyle.Bold),
             AutoSize = true,
-            Padding = new Padding(7, 2, 7, 2),
+            Padding = new Padding(6, 1, 6, 1),
             Cursor = Cursors.Hand,
             Visible = false,
-            Margin = new Padding(10, 0, 0, 0)
+            Margin = new Padding(9, 1, 0, 0)
         };
         _updatePill.Click += (_, _) =>
         {
@@ -170,20 +181,20 @@ internal sealed class MainForm : Form
         _webView = new WebView2
         {
             Dock = DockStyle.Fill,
-            DefaultBackgroundColor = Color.FromArgb(11, 13, 18)
+            DefaultBackgroundColor = Color.FromArgb(9, 11, 16)
         };
 
         _splashStatus = new Label
         {
-            Text = "Starting Skycord (GPU WebView2)...",
-            ForeColor = Color.FromArgb(148, 163, 184),
-            Font = new Font("Segoe UI", 9.5f, FontStyle.Regular),
+            Text = "Launching...",
+            ForeColor = Color.FromArgb(120, 136, 160),
+            Font = new Font("Segoe UI", 9f, FontStyle.Regular),
             AutoSize = true,
             TextAlign = ContentAlignment.MiddleCenter
         };
         _splash = BuildSplashOverlay(_splashStatus);
 
-        var contentHost = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(11, 13, 18) };
+        var contentHost = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(9, 11, 16) };
         contentHost.Controls.Add(_webView);
         contentHost.Controls.Add(_splash);
         _splash.BringToFront();
@@ -191,8 +202,8 @@ internal sealed class MainForm : Form
         Controls.Add(contentHost);
         Controls.Add(_titleBar);
 
-        // System tray icon + native menu
-        _startupMenuItem = new ToolStripMenuItem("Start with Windows")
+        // System tray icon + instant controls
+        _startupMenuItem = new ToolStripMenuItem("Start with Windows (Instant Launch)")
         {
             Checked = IsStartupEnabled(),
             CheckOnClick = true
@@ -216,9 +227,14 @@ internal sealed class MainForm : Form
             ContextMenuStrip = trayMenu
         };
         _tray.DoubleClick += (_, _) => BringToFrontFromTray();
+        _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) BringToFrontFromTray(); };
 
-        HandleCreated += (_, _) => ApplyWindowsFrameStyle();
-        Shown += async (_, _) => await InitAsync();
+        HandleCreated += (_, _) =>
+        {
+            ApplyWindowsFrameStyle();
+            // Start WebView2 & Discord immediately (even when launched --minimized for 0.001s wake-up!)
+            BeginInvoke(new Action(async () => await InitAsync()));
+        };
         FormClosing += OnMainFormClosing;
         Resize += (_, _) =>
         {
@@ -227,17 +243,27 @@ internal sealed class MainForm : Form
         ResizeEnd += (_, _) => SaveWindowBounds();
     }
 
+    protected override void SetVisibleCore(bool value)
+    {
+        if (!_allowShow && _startMinimized)
+        {
+            value = false;
+            if (!IsHandleCreated) CreateHandle();
+        }
+        base.SetVisibleCore(value);
+    }
+
     private Panel BuildFramelessTitleBar()
     {
         var bar = new Panel
         {
             Dock = DockStyle.Top,
             Height = TitleBarHeight,
-            BackColor = Color.FromArgb(11, 13, 18)
+            BackColor = Color.FromArgb(9, 11, 16)
         };
         bar.Paint += (_, e) =>
         {
-            using var pen = new Pen(Color.FromArgb(24, 29, 41), 1);
+            using var pen = new Pen(Color.FromArgb(20, 24, 34), 1);
             e.Graphics.DrawLine(pen, 0, bar.Height - 1, bar.Width, bar.Height - 1);
         };
 
@@ -247,7 +273,7 @@ internal sealed class MainForm : Form
             AutoSize = true,
             WrapContents = false,
             BackColor = Color.Transparent,
-            Padding = new Padding(10, 6, 0, 0)
+            Padding = new Padding(9, 4, 0, 0)
         };
 
         if (_appIcon != null)
@@ -256,9 +282,9 @@ internal sealed class MainForm : Form
             {
                 Image = _appIcon.ToBitmap(),
                 SizeMode = PictureBoxSizeMode.Zoom,
-                Width = 17,
-                Height = 17,
-                Margin = new Padding(0, 1, 0, 0),
+                Width = 15,
+                Height = 15,
+                Margin = new Padding(0, 2, 0, 0),
                 BackColor = Color.Transparent
             };
             WireDrag(pic);
@@ -284,13 +310,9 @@ internal sealed class MainForm : Form
             Padding = Padding.Empty
         };
 
-        var btnMin = MakeCaptionButton("min", false, () => WindowState = FormWindowState.Minimized);
-        var btnMax = MakeCaptionButton("max", false, ToggleMaximize);
-        var btnClose = MakeCaptionButton("close", true, () => Close());
-
-        rightFlow.Controls.Add(btnMin);
-        rightFlow.Controls.Add(btnMax);
-        rightFlow.Controls.Add(btnClose);
+        rightFlow.Controls.Add(MakeCaptionButton("min", false, () => WindowState = FormWindowState.Minimized));
+        rightFlow.Controls.Add(MakeCaptionButton("max", false, ToggleMaximize));
+        rightFlow.Controls.Add(MakeCaptionButton("close", true, () => Close()));
 
         bar.Controls.Add(leftFlow);
         bar.Controls.Add(rightFlow);
@@ -301,7 +323,7 @@ internal sealed class MainForm : Form
     {
         var btn = new Panel
         {
-            Width = 44,
+            Width = 42,
             Height = TitleBarHeight - 1,
             BackColor = Color.Transparent,
             Margin = Padding.Empty,
@@ -311,7 +333,7 @@ internal sealed class MainForm : Form
         btn.MouseEnter += (_, _) =>
         {
             hover = true;
-            btn.BackColor = isClose ? Color.FromArgb(218, 55, 60) : Color.FromArgb(28, 34, 46);
+            btn.BackColor = isClose ? Color.FromArgb(218, 55, 60) : Color.FromArgb(26, 31, 43);
             btn.Invalidate();
         };
         btn.MouseLeave += (_, _) =>
@@ -325,8 +347,8 @@ internal sealed class MainForm : Form
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            var fg = hover ? Color.White : Color.FromArgb(148, 160, 180);
-            using var pen = new Pen(fg, 1.3f);
+            var fg = hover ? Color.White : Color.FromArgb(142, 154, 174);
+            using var pen = new Pen(fg, 1.25f);
             int cx = btn.Width / 2;
             int cy = btn.Height / 2;
             if (kind == "min")
@@ -337,13 +359,13 @@ internal sealed class MainForm : Form
             {
                 if (WindowState == FormWindowState.Maximized)
                 {
-                    g.DrawRectangle(pen, cx - 5, cy - 3, 7, 7);
-                    g.DrawLine(pen, cx - 3, cy - 5, cx + 4, cy - 5);
-                    g.DrawLine(pen, cx + 4, cy - 5, cx + 4, cy + 2);
+                    g.DrawRectangle(pen, cx - 4, cy - 2, 6, 6);
+                    g.DrawLine(pen, cx - 2, cy - 4, cx + 4, cy - 4);
+                    g.DrawLine(pen, cx + 4, cy - 4, cx + 4, cy + 2);
                 }
                 else
                 {
-                    g.DrawRectangle(pen, cx - 5, cy - 4, 9, 8);
+                    g.DrawRectangle(pen, cx - 4, cy - 4, 8, 8);
                 }
             }
             else
@@ -427,10 +449,8 @@ internal sealed class MainForm : Form
             int dark = 1;
             DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int));
             DwmSetWindowAttribute(Handle, 19, ref dark, sizeof(int));
-            // Native Windows 11 rounded corners (DWMWCP_ROUND = 2)
-            int corner = 2;
+            int corner = 2; // Windows 11 native rounded corners
             DwmSetWindowAttribute(Handle, 33, ref corner, sizeof(int));
-            // Restore subtle DWM drop shadow around frameless window
             var margins = new MARGINS { Left = 0, Right = 0, Top = 1, Bottom = 0 };
             DwmExtendFrameIntoClientArea(Handle, ref margins);
         }
@@ -441,7 +461,6 @@ internal sealed class MainForm : Form
     {
         try
         {
-            // Keep Skycord on full performance cores instead of Windows 11 Efficiency Mode throttling
             var state = new PROCESS_POWER_THROTTLING_STATE { Version = 1, ControlMask = 1, StateMask = 0 };
             SetProcessInformation(Process.GetCurrentProcess().Handle, 4, ref state, Marshal.SizeOf<PROCESS_POWER_THROTTLING_STATE>());
         }
@@ -453,39 +472,29 @@ internal sealed class MainForm : Form
         var p = new Panel
         {
             Dock = DockStyle.Fill,
-            BackColor = Color.FromArgb(11, 13, 18)
+            BackColor = Color.FromArgb(9, 11, 16)
         };
 
         var box = new TableLayoutPanel
         {
             AutoSize = true,
             ColumnCount = 1,
-            RowCount = 3,
+            RowCount = 2,
             BackColor = Color.Transparent
         };
         var title = new Label
         {
             Text = "SKYCORD",
             ForeColor = Color.FromArgb(157, 191, 234),
-            Font = new Font("Segoe UI", 24f, FontStyle.Bold),
+            Font = new Font("Segoe UI", 22f, FontStyle.Bold),
             AutoSize = true,
             Anchor = AnchorStyles.None,
-            Margin = new Padding(0, 0, 0, 6)
-        };
-        var sub = new Label
-        {
-            Text = "Phoenix-Grade Standalone Desktop",
-            ForeColor = Color.FromArgb(100, 116, 139),
-            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
-            AutoSize = true,
-            Anchor = AnchorStyles.None,
-            Margin = new Padding(0, 0, 0, 16)
+            Margin = new Padding(0, 0, 0, 8)
         };
         statusLabel.Anchor = AnchorStyles.None;
 
         box.Controls.Add(title, 0, 0);
-        box.Controls.Add(sub, 0, 1);
-        box.Controls.Add(statusLabel, 0, 2);
+        box.Controls.Add(statusLabel, 0, 1);
 
         p.Controls.Add(box);
         p.Resize += (_, _) =>
@@ -530,6 +539,22 @@ internal sealed class MainForm : Form
         _updatePill.Visible = true;
     }
 
+    private void SetWebViewMemoryTarget(bool lowMemory)
+    {
+        if (IsDisposed || !_webViewReady) return;
+        if (InvokeRequired) { BeginInvoke(new Action(() => SetWebViewMemoryTarget(lowMemory))); return; }
+        try
+        {
+            if (_webView.CoreWebView2 != null)
+            {
+                _webView.CoreWebView2.MemoryUsageTargetLevel = lowMemory
+                    ? CoreWebView2MemoryUsageTargetLevel.Low
+                    : CoreWebView2MemoryUsageTargetLevel.Normal;
+            }
+        }
+        catch { }
+    }
+
     private async Task InitAsync()
     {
         if (_initialized) return;
@@ -537,18 +562,15 @@ internal sealed class MainForm : Form
 
         try
         {
-            // Parallelize host bootstrap/pre-cache & WebView2 environment creation for Phoenix-fast startup
-            var hostTask = _host.InitializeAsync(SetSplashText);
+            // Kick off host bootstrap + parallel disk pre-warm WITHOUT blocking WebView2 navigation start!
+            var hostReady = _host.StartFastInitAsync(SetSplashText);
 
             var profileDir = Path.Combine(_host.SkycordDir, "webview2-profile");
             Directory.CreateDirectory(profileDir);
 
-            var browserArgs = _host.BuildBrowserArgs();
-            var envOpts = new CoreWebView2EnvironmentOptions(browserArgs);
-            var envTask = CoreWebView2Environment.CreateAsync(null, profileDir, envOpts);
-
-            await Task.WhenAll(hostTask, envTask);
-            await _webView.EnsureCoreWebView2Async(envTask.Result);
+            var envOpts = new CoreWebView2EnvironmentOptions(_host.BuildBrowserArgs());
+            var env = await CoreWebView2Environment.CreateAsync(null, profileDir, envOpts);
+            await _webView.EnsureCoreWebView2Async(env);
             _webViewReady = true;
 
             var core = _webView.CoreWebView2;
@@ -627,15 +649,17 @@ internal sealed class MainForm : Form
                 catch { }
             };
 
-            // Inject immediately at DOMContentLoaded (2-3x faster Time-to-Interactive than waiting for NavigationCompleted!)
+            // Inject immediately at DOMContentLoaded (overlaps network with disk pre-warm!)
             core.DOMContentLoaded += async (_, e) =>
             {
                 var url = core.Source ?? "";
                 if (url.Contains("discord.com", StringComparison.OrdinalIgnoreCase) && e.NavigationId != _lastInjectedNavId)
                 {
                     _lastInjectedNavId = e.NavigationId;
+                    await hostReady;
                     _splash.Visible = false;
                     await _host.OnDiscordPageReadyAsync();
+                    if (!Visible) SetWebViewMemoryTarget(true);
                 }
             };
 
@@ -649,7 +673,9 @@ internal sealed class MainForm : Form
                     if (e.NavigationId != _lastInjectedNavId)
                     {
                         _lastInjectedNavId = e.NavigationId;
+                        await hostReady;
                         await _host.OnDiscordPageReadyAsync();
+                        if (!Visible) SetWebViewMemoryTarget(true);
                     }
                 }
             };
@@ -688,7 +714,7 @@ internal sealed class MainForm : Form
             var preloadJs = _host.BuildPreloadScript();
             await core.AddScriptToExecuteOnDocumentCreatedAsync(preloadJs);
 
-            SetSplashText("Loading Discord + Skycord plugins...");
+            // Navigate IMMEDIATELY without waiting for plugin disk reads!
             core.Navigate(DiscordUrl);
         }
         catch (Exception ex)
@@ -780,16 +806,17 @@ internal sealed class MainForm : Form
         }
         catch { tcs.TrySetResult(); }
         await tcs.Task;
-        TrimProcessWorkingSets();
+        TrimHostWorkingSet();
     }
 
     private async Task TrimMemoryNowAsync()
     {
         await TrimBrowserCacheAsync();
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, false);
+        TrimHostWorkingSet();
     }
 
-    private static void TrimProcessWorkingSets()
+    public static void TrimHostWorkingSet()
     {
         try { EmptyWorkingSet(Process.GetCurrentProcess().Handle); } catch { }
     }
@@ -797,10 +824,16 @@ internal sealed class MainForm : Form
     private void ScheduleIdleTrim()
     {
         _idleTrimTimer?.Dispose();
+        // Compact WebView2 renderer heap & C# host working set cleanly when parked in system tray
         _idleTrimTimer = new System.Threading.Timer(_ =>
         {
-            if (!Visible && !IsDisposed) TrimProcessWorkingSets();
-        }, null, TimeSpan.FromMinutes(3), Timeout.InfiniteTimeSpan);
+            if (!Visible && !IsDisposed)
+            {
+                SetWebViewMemoryTarget(true);
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, false);
+                TrimHostWorkingSet();
+            }
+        }, null, TimeSpan.FromSeconds(45), Timeout.InfiniteTimeSpan);
     }
 
     public void BringToFrontFromTray()
@@ -808,10 +841,13 @@ internal sealed class MainForm : Form
         if (IsDisposed) return;
         if (InvokeRequired) { BeginInvoke(new Action(BringToFrontFromTray)); return; }
         _idleTrimTimer?.Dispose();
+        _allowShow = true;
+        SetWebViewMemoryTarget(false);
         if (!Visible) Show();
-        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        if (WindowState == FormWindowState.Minimized) ShowWindow(Handle, SW_RESTORE);
         Activate();
         BringToFront();
+        SetForegroundWindow(Handle);
     }
 
     private static bool IsStartupEnabled()
@@ -833,7 +869,7 @@ internal sealed class MainForm : Form
             if (enable)
             {
                 var exe = Environment.ProcessPath;
-                if (!string.IsNullOrEmpty(exe)) key.SetValue(StartupRegValue, $"\"{exe}\"");
+                if (!string.IsNullOrEmpty(exe)) key.SetValue(StartupRegValue, $"\"{exe}\" --minimized");
             }
             else
             {

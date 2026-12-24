@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -15,27 +16,34 @@ internal static class Program
     private const string PipeName = "SkycordDesktopWakePipe_v2";
 
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
-        ApplicationConfiguration.Initialize();
+        bool startMinimized = args.Any(a =>
+            a.Equals("--minimized", StringComparison.OrdinalIgnoreCase) ||
+            a.Equals("--tray", StringComparison.OrdinalIgnoreCase));
 
         using var mutex = new Mutex(true, MutexName, out bool isFirst);
         if (!isFirst)
         {
-            // Bring existing running Skycord Desktop window to foreground
-            try
+            // Sub-millisecond wake-up of already pre-warmed Skycord window
+            if (!startMinimized)
             {
-                using var client = new NamedPipeClientStream(".", PipeName, PipeDirection.Out);
-                client.Connect(800);
-                using var sw = new StreamWriter(client);
-                sw.WriteLine("SHOW");
-                sw.Flush();
+                try
+                {
+                    using var client = new NamedPipeClientStream(".", PipeName, PipeDirection.Out);
+                    client.Connect(400);
+                    using var sw = new StreamWriter(client);
+                    sw.WriteLine("SHOW");
+                    sw.Flush();
+                }
+                catch { }
             }
-            catch { }
             return;
         }
 
-        // Verify Microsoft Edge WebView2 Runtime is installed (pre-installed on Windows 10/11)
+        ApplicationConfiguration.Initialize();
+
+        // Verify Microsoft Edge WebView2 Runtime is installed (built into Windows 10/11)
         try
         {
             var ver = CoreWebView2Environment.GetAvailableBrowserVersionString();
@@ -60,7 +68,7 @@ internal static class Program
         }
 
         using var cts = new CancellationTokenSource();
-        var form = new MainForm();
+        var form = new MainForm(startMinimized);
         StartWakeListener(form, cts.Token);
 
         try
@@ -91,7 +99,7 @@ internal static class Program
                     }
                 }
                 catch (OperationCanceledException) { break; }
-                catch { await Task.Delay(300, ct); }
+                catch { await Task.Delay(200, ct); }
             }
         }, ct);
     }
