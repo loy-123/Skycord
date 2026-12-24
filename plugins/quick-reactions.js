@@ -1,19 +1,67 @@
 // Quick Reactions: hover a message to get a little row of your favourite emoji; click one to react.
-// Uses Discord's own reaction action (no token handling).
+// Uses Discord's native reaction actions or Discord's built-in authenticated RestAPI (zero token handling).
 window.Skycord.definePlugin({
     id: "quick-reactions",
     name: "Quick Reactions",
     description: "Hover a message to get one-click buttons for your favourite reactions.",
     author: "Skycord",
-    version: "1.0.0",
+    version: "1.1.0",
     category: "Chat",
     enabledByDefault: false,
     webpack: true,
 
     start(api) {
-        const Rx = api.webpack.findByProps(["addReaction", "removeReaction"], "addReaction")
-            || api.webpack.findByProps(["addReaction"], "addReaction");
-        if (!Rx) return false;
+        let cachedRx = null;
+        let cachedRest = null;
+        const resolveRx = () => {
+            if (cachedRx) return cachedRx;
+            try {
+                cachedRx = api.webpack.findByProps(["addReaction", "removeReaction"], "addReaction")
+                    || api.webpack.findByProps(["addReaction"], "addReaction")
+                    || api.webpack.findByProps(["toggleReaction"], "toggleReaction")
+                    || null;
+            } catch { }
+            return cachedRx;
+        };
+        const resolveRest = () => {
+            if (cachedRest) return cachedRest;
+            try {
+                cachedRest = api.webpack.findByProps(["get", "post", "put", "del"], "put")
+                    || api.webpack.findByProps(["put", "del", "patch"], "put")
+                    || null;
+            } catch { }
+            return cachedRest;
+        };
+
+        const sendReaction = (cid, mid, emo) => {
+            const Rx = resolveRx();
+            if (Rx && typeof Rx.addReaction === "function") {
+                const res = Rx.addReaction(cid, mid, { id: null, name: emo, animated: false });
+                if (res && typeof res.catch === "function") {
+                    res.catch(err => api.toast("Couldn't react: " + (err && err.message || "blocked"), "#e88080", 2500));
+                }
+                return;
+            }
+            if (Rx && typeof Rx.toggleReaction === "function") {
+                const res = Rx.toggleReaction(cid, mid, { id: null, name: emo, animated: false });
+                if (res && typeof res.catch === "function") {
+                    res.catch(err => api.toast("Couldn't react: " + (err && err.message || "blocked"), "#e88080", 2500));
+                }
+                return;
+            }
+            const Rest = resolveRest();
+            if (Rest && typeof Rest.put === "function") {
+                const url = "/channels/" + encodeURIComponent(cid) + "/messages/" + encodeURIComponent(mid)
+                    + "/reactions/" + encodeURIComponent(emo) + "/@me";
+                const res = Rest.put({ url, oldFormErrors: true });
+                if (res && typeof res.catch === "function") {
+                    res.catch(err => api.toast("Couldn't react: " + (err && err.message || "blocked"), "#e88080", 2500));
+                }
+                return;
+            }
+            api.toast("Couldn't react: Discord reaction module not loaded yet.", "#e88080", 2500);
+        };
+
         const { h } = api.ui;
         const favs = () => { const v = api.settings.get("favs", "👍 ❤️ 😂 🔥 👀"); return String(v).trim().split(/\s+/).filter(Boolean).slice(0, 8); };
 
@@ -32,10 +80,8 @@ window.Skycord.definePlugin({
                 b.addEventListener("click", () => {
                     if (!cur) return;
                     const [cid, mid] = cur;
-                    try {
-                        const res = Rx.addReaction(cid, mid, { id: null, name: emo, animated: false });
-                        if (res && typeof res.catch === "function") res.catch(err => api.toast("Couldn't react: " + (err && err.message || "blocked"), "#e88080", 2500));
-                    } catch (e) { api.toast("Couldn't react: " + (e && e.message || e), "#e88080", 2500); }
+                    try { sendReaction(cid, mid, emo); }
+                    catch (e) { api.toast("Couldn't react: " + (e && e.message || e), "#e88080", 2500); }
                     hide();
                 });
                 bar.append(b);

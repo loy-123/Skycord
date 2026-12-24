@@ -1604,8 +1604,8 @@
         height:34px;border-radius:9px!important;border:1px solid var(--ig-input-border)!important;background:var(--ig-input)!important;color:#ffffff!important;
         font:500 13px var(--ig-font)!important;box-shadow:none!important;
         transition:border-color .18s var(--ig-ease),background-color .18s var(--ig-ease),box-shadow .18s var(--ig-ease)}
-    #skycord-panel .fc-search{height:34px;padding-left:34px;min-width:210px}
-    #skycord-panel .fc-searchwrap{flex:0 1 240px;min-width:170px}
+    #skycord-panel .fc-search{height:34px;padding-left:34px;min-width:160px}
+    #skycord-panel .fc-searchwrap{flex:0 1 200px;min-width:150px}
     #skycord-panel .fc-searchwrap svg{left:11px;top:9px;width:15px;height:15px;color:var(--ig-secondary)}
     #skycord-panel .fc-select{padding:0 10px;cursor:pointer;background-color:#131317!important;color:#f4f4f5!important;color-scheme:dark}
     #skycord-panel .fc-select option{background:#111115;color:#f4f4f5}
@@ -4501,7 +4501,7 @@
         const linkMobTopBtn = !INFO.mobile ? h("button", {
             type: "button",
             class: "fc-btn",
-            style: "display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:9px;background:rgba(157,191,234,.14);border:1px solid rgba(157,191,234,.36);color:#dceaff;font-weight:700;font-size:12.5px;cursor:pointer",
+            style: "flex:none;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 11px;border-radius:9px;background:rgba(157,191,234,.14);border:1px solid rgba(157,191,234,.36);color:#dceaff;font-weight:700;font-size:12px;cursor:pointer",
             title: "Sync DM Folders, Enabled Plugins & Logs with Skycord Mobile"
         }, svgIcon(PHONE_ICON_PATH), h("span", null, "Link Mobile")) : null;
         if (linkMobTopBtn) linkMobTopBtn.addEventListener("click", openLinkMobileModal);

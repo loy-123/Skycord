@@ -5,7 +5,7 @@ window.Skycord.definePlugin({
     name: "Free Nitro",
     description: "Send external & animated custom emojis from any server as crisp inline images (visible to everyone) and unlock client-side stream presets.",
     author: "Skycord",
-    version: "1.0.0",
+    version: "1.1.0",
     category: "Fun",
     enabledByDefault: false,
     webpack: true,
@@ -21,39 +21,62 @@ window.Skycord.definePlugin({
             } catch { return false; }
         };
 
-        // 1. Unlock EmojiStore usability checks dynamically (respects live setting changes!)
+        // Safe patch helper: Discord Webpack 5 ESM namespaces often freeze getters (configurable:false).
+        // Never crash the plugin when a module export is read-only; try prototype / default export too.
+        const safePatch = (mod, fnName, make) => {
+            if (!mod) return false;
+            const candidates = [mod];
+            try { if (mod.default && typeof mod.default === "object") candidates.push(mod.default); } catch { }
+            try {
+                const proto = Object.getPrototypeOf(mod);
+                if (proto && proto !== Object.prototype) candidates.push(proto);
+            } catch { }
+            for (const target of candidates) {
+                try {
+                    if (typeof target[fnName] !== "function") continue;
+                    const desc = Object.getOwnPropertyDescriptor(target, fnName);
+                    if (desc && !desc.configurable && !desc.writable) continue;
+                    api.patch(target, fnName, make);
+                    return true;
+                } catch { }
+            }
+            return false;
+        };
+
+        // 1. Unlock Emoji usability checks dynamically (respects live setting changes!)
         const emojiPerms = api.webpack.findByProps(["isEmojiDisabled", "isEmojiFiltered"], "isEmojiDisabled")
             || api.webpack.findByProps(["getEmojiUnavailableReason"], "getEmojiUnavailableReason");
         if (emojiPerms) {
             for (const fn of ["isEmojiDisabled", "isEmojiFiltered", "isEmojiPremiumLocked"]) {
-                if (typeof emojiPerms[fn] === "function") {
-                    api.patch(emojiPerms, fn, orig => function (...args) {
-                        if (api.settings.get("emojis", true) !== false) return false;
-                        return orig.apply(this, args);
-                    });
-                }
-            }
-            if (typeof emojiPerms.getEmojiUnavailableReason === "function") {
-                api.patch(emojiPerms, "getEmojiUnavailableReason", orig => function (...args) {
-                    const r = orig.apply(this, args);
-                    // 0=DISALLOW_EXTERNAL, 2=PREMIUM_LOCKED, 3=DISALLOW_CUSTOM_ANIMATED
-                    if (api.settings.get("emojis", true) !== false && (r === 0 || r === 2 || r === 3)) return null;
-                    return r;
+                safePatch(emojiPerms, fn, orig => function (...args) {
+                    if (api.settings.get("emojis", true) !== false) return false;
+                    return orig.apply(this, args);
                 });
             }
+            safePatch(emojiPerms, "getEmojiUnavailableReason", orig => function (...args) {
+                const r = orig.apply(this, args);
+                // 0=DISALLOW_EXTERNAL, 2=PREMIUM_LOCKED, 3=DISALLOW_CUSTOM_ANIMATED
+                if (api.settings.get("emojis", true) !== false && (r === 0 || r === 2 || r === 3)) return null;
+                return r;
+            });
         }
 
         // 2. Unlock client-side Go Live stream quality checks dynamically (1080p / Source / 60fps)
         const streamMod = api.webpack.findByProps(["canStreamQuality", "canStreamMidQuality"], "canStreamQuality")
-            || api.webpack.findByProps(["canUseHighVideoUploadQuality"], "canUseHighVideoUploadQuality");
+            || api.webpack.findByProps(["canUseHighVideoUploadQuality"], "canUseHighVideoUploadQuality")
+            || api.webpack.findByProps(["canUseAnimatedEmojis"], "canUseAnimatedEmojis");
         if (streamMod) {
             for (const k of ["canStreamQuality", "canStreamMidQuality", "canStreamHighQuality", "canUseHighVideoUploadQuality"]) {
-                if (typeof streamMod[k] === "function") {
-                    api.patch(streamMod, k, orig => function (...args) {
-                        if (api.settings.get("streamQuality", true) !== false) return true;
-                        return orig.apply(this, args);
-                    });
-                }
+                safePatch(streamMod, k, orig => function (...args) {
+                    if (api.settings.get("streamQuality", true) !== false) return true;
+                    return orig.apply(this, args);
+                });
+            }
+            for (const k of ["canUseAnimatedEmojis", "canUseEmojisEverywhere"]) {
+                safePatch(streamMod, k, orig => function (...args) {
+                    if (api.settings.get("emojis", true) !== false) return true;
+                    return orig.apply(this, args);
+                });
             }
         }
 
@@ -87,6 +110,8 @@ window.Skycord.definePlugin({
                 return msg;
             }
         }, 55);
+
+        return true;
     },
 
     options(api) {
