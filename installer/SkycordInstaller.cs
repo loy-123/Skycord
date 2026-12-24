@@ -51,6 +51,14 @@ namespace SkycordInstaller
         public override string ToString() { return Name + " (" + Version + ")"; }
     }
 
+    public class InstallTarget
+    {
+        public string Kind; // "all" | "discord" | "client"
+        public DiscordInstall Discord;
+        public string Label;
+        public override string ToString() { return Label; }
+    }
+
     public static class Program
     {
         private const string REPO_OWNER = "loy-123";
@@ -58,6 +66,7 @@ namespace SkycordInstaller
         private const string REPO_BRANCH = "main";
         private const string ZIP_URL_PRIMARY = "https://codeload.github.com/loy-123/Skycord/zip/refs/heads/main";
         private const string ZIP_URL_FALLBACK = "https://github.com/loy-123/Skycord/archive/refs/heads/main.zip";
+        private const string CLIENT_EXE_URL = "https://github.com/loy-123/Skycord/releases/download/desktop-latest/Skycord.exe";
         private const string COMMIT_API_URL = "https://api.github.com/repos/loy-123/Skycord/commits/main";
         private const string MARKER = "/*SKYCORD*/";
         private static readonly string[] LEGACY_MARKERS = { "/*BEECORD*/", "/*BLXSTNCORD*/", "/*FAKECORD*/" };
@@ -70,6 +79,7 @@ namespace SkycordInstaller
         private static readonly string TargetThemes = System.IO.Path.Combine(TargetRoot, "themes");
         private static readonly string TargetAssets = System.IO.Path.Combine(TargetRoot, "assets");
         private static readonly string TargetLogs = System.IO.Path.Combine(TargetRoot, "logs");
+        private static readonly string TargetClientExe = System.IO.Path.Combine(TargetRoot, "Skycord.exe");
         private static readonly string LegacyBeecord = System.IO.Path.Combine(AppData, "beecord");
 
         private static Window _win;
@@ -184,17 +194,31 @@ namespace SkycordInstaller
                 {"btn_copy", "Copy"},
                 {"btn_copied", "Copied!"},
                 {"btn_install", "Install Skycord"},
+                {"btn_install_all", "Install All"},
+                {"btn_install_client", "Install Skycord Client"},
                 {"btn_update", "Update / Reinstall"},
                 {"btn_uninstall", "Uninstall"},
                 {"btn_launch", "Launch Discord"},
+                {"btn_launch_client", "Launch Skycord"},
                 {"btn_folder", "Open Folder"},
+                {"target_all", "Install All (Discord + Phoenix + Client)"},
+                {"target_all_meta", "Regular Discord + Phoenix + Skycord.exe"},
+                {"target_client", "Skycord Client Only (Skycord.exe)"},
+                {"target_client_installed", "Skycord.exe installed (Phoenix-Proof)"},
+                {"target_client_ready", "Standalone WebView2 app (Phoenix-Proof)"},
+                {"prog_dl_client_total", "Downloading Skycord Client... {0:F1} / {1:F1} MB"},
+                {"prog_dl_client", "Downloading Skycord Client... {0:F1} MB"},
+                {"prog_client_shortcuts", "Installing Skycord.exe & Desktop shortcuts..."},
                 {"uninst_title", "Uninstall Skycord"},
                 {"uninst_confirm", "Remove Skycord from {0} and restore original Discord files?\n\n(Your config & DM folders in %APPDATA%\\skycord will be kept safely.)"},
+                {"uninst_confirm_all", "Uninstall Skycord from ALL Discord clients, remove Skycord.exe & shortcuts, and restore original Discord files?\n\n(Your config & DM folders in %APPDATA%\\skycord will be kept safely.)"},
+                {"uninst_confirm_client", "Remove standalone Skycord Client (Skycord.exe) and its shortcuts?\n\n(Your config, DM folders & Discord mod stay untouched.)"},
                 {"log_ready", "Skycord Online Installer ready (GitHub: {0}/{1} @ {2})."},
                 {"log_detected", "Detected {0}."},
                 {"log_no_discord", "WARNING: Discord desktop app was not found in %LOCALAPPDATA%\\Discord."},
                 {"log_start", "Starting online installation for {0} ({1})..."},
-                {"log_success", "SUCCESS! Open Discord and click the Cloud icon next to Inbox."}
+                {"log_success", "SUCCESS! Open Discord and click the Cloud icon next to Inbox."},
+                {"log_success_all", "SUCCESS! Installed All: Regular Discord patched + Phoenix handled + standalone Skycord Client (Skycord.exe) ready on Desktop!"}
             };
 
             d["pl"] = new Dictionary<string, string>
@@ -263,17 +287,31 @@ namespace SkycordInstaller
                 {"btn_copy", "Kopiuj"},
                 {"btn_copied", "Skopiowano!"},
                 {"btn_install", "Zainstaluj Skycord"},
+                {"btn_install_all", "Zainstaluj wszystko"},
+                {"btn_install_client", "Zainstaluj Skycord Client"},
                 {"btn_update", "Aktualizuj / Przeinstaluj"},
                 {"btn_uninstall", "Odinstaluj"},
                 {"btn_launch", "Uruchom Discord"},
+                {"btn_launch_client", "Uruchom Skycord"},
                 {"btn_folder", "Otw\u00f3rz folder"},
+                {"target_all", "Install All (Discord + Phoenix + Klient)"},
+                {"target_all_meta", "Zwyk\u0142y Discord + Phoenix + Skycord.exe"},
+                {"target_client", "Tylko Skycord Client (Skycord.exe)"},
+                {"target_client_installed", "Skycord.exe zainstalowany (Phoenix-Proof)"},
+                {"target_client_ready", "Samodzielna aplikacja WebView2 (Phoenix-Proof)"},
+                {"prog_dl_client_total", "Pobieranie Skycord Client... {0:F1} / {1:F1} MB"},
+                {"prog_dl_client", "Pobieranie Skycord Client... {0:F1} MB"},
+                {"prog_client_shortcuts", "Instalowanie Skycord.exe i skr\u00f3t\u00f3w na pulpicie..."},
                 {"uninst_title", "Odinstaluj Skycord"},
                 {"uninst_confirm", "Usun\u0105\u0107 Skycord z {0} i przywr\u00f3ci\u0107 oryginalne pliki Discorda?\n\n(Tw\u00f3j config i foldery DM w %APPDATA%\\skycord pozostan\u0105 bezpieczne.)"},
+                {"uninst_confirm_all", "Odinstalowa\u0107 Skycord ze WSZYSTKICH klient\u00f3w Discorda, usun\u0105\u0107 Skycord.exe oraz skr\u00f3ty i przywr\u00f3ci\u0107 oryginalne pliki?\n\n(Tw\u00f3j config i foldery DM w %APPDATA%\\skycord pozostan\u0105 bezpieczne.)"},
+                {"uninst_confirm_client", "Usun\u0105\u0107 samodzielnego klienta Skycord.exe i jego skr\u00f3ty?\n\n(Tw\u00f3j config, foldery DM i mod na zwyk\u0142ym Discordzie pozostan\u0105 nietkni\u0119te.)"},
                 {"log_ready", "Instalator Online Skycord gotowy (GitHub: {0}/{1} @ {2})."},
                 {"log_detected", "Wykryto: {0}."},
                 {"log_no_discord", "UWAGA: Nie znaleziono aplikacji Discord w %LOCALAPPDATA%\\Discord."},
                 {"log_start", "Rozpoczynam instalacj\u0119 online dla {0} ({1})..."},
-                {"log_success", "GOTOWE! Otw\u00f3rz Discorda i kliknij ikon\u0119 Chmury obok Skrzynki."}
+                {"log_success", "GOTOWE! Otw\u00f3rz Discorda i kliknij ikon\u0119 Chmury obok Skrzynki."},
+                {"log_success_all", "GOTOWE! Zainstalowano wszystko: zwyk\u0142y Discord spatchowany + obs\u0142uga Phoenix + Skycord Client (Skycord.exe) na pulpicie!"}
             };
 
             d["de"] = new Dictionary<string, string>
@@ -342,17 +380,31 @@ namespace SkycordInstaller
                 {"btn_copy", "Kopieren"},
                 {"btn_copied", "Kopiert!"},
                 {"btn_install", "Skycord installieren"},
+                {"btn_install_all", "Alle installieren"},
+                {"btn_install_client", "Skycord Client installieren"},
                 {"btn_update", "Aktualisieren / Neu"},
                 {"btn_uninstall", "Deinstallieren"},
                 {"btn_launch", "Discord starten"},
+                {"btn_launch_client", "Skycord starten"},
                 {"btn_folder", "Ordner \u00f6ffnen"},
+                {"target_all", "Alle (Discord + Phoenix + Client)"},
+                {"target_all_meta", "Discord + Phoenix + Skycord.exe"},
+                {"target_client", "Nur Skycord Client (Skycord.exe)"},
+                {"target_client_installed", "Skycord.exe installiert (Phoenix-Proof)"},
+                {"target_client_ready", "Standalone WebView2-App (Phoenix-Proof)"},
+                {"prog_dl_client_total", "Lade Skycord Client... {0:F1} / {1:F1} MB"},
+                {"prog_dl_client", "Lade Skycord Client... {0:F1} MB"},
+                {"prog_client_shortcuts", "Installiere Skycord.exe & Verkn\u00fcpfungen..."},
                 {"uninst_title", "Skycord deinstallieren"},
                 {"uninst_confirm", "Skycord aus {0} entfernen und Originaldateien wiederherstellen?\n\n(Deine Config & DM-Ordner in %APPDATA%\\skycord bleiben erhalten.)"},
+                {"uninst_confirm_all", "Skycord aus ALLEN Discord-Clients entfernen sowie Skycord.exe & Verkn\u00fcpfungen l\u00f6schen?\n\n(Deine Config & DM-Ordner bleiben erhalten.)"},
+                {"uninst_confirm_client", "Nur den eigenst\u00e4ndigen Skycord Client (Skycord.exe) entfernen?"},
                 {"log_ready", "Skycord Online-Installer bereit (GitHub: {0}/{1} @ {2})."},
                 {"log_detected", "Erkannt: {0}."},
                 {"log_no_discord", "WARNUNG: Discord wurde nicht in %LOCALAPPDATA%\\Discord gefunden."},
                 {"log_start", "Starte Online-Installation f\u00fcr {0} ({1})..."},
-                {"log_success", "ERFOLG! \u00d6ffne Discord und klicke auf das Wolken-Symbol neben dem Posteingang."}
+                {"log_success", "ERFOLG! \u00d6ffne Discord und klicke auf das Wolken-Symbol neben dem Posteingang."},
+                {"log_success_all", "ERFOLG! Alles installiert: Discord gepatcht + Phoenix bereit + Skycord.exe auf dem Desktop!"}
             };
 
             d["es"] = new Dictionary<string, string>
@@ -421,17 +473,31 @@ namespace SkycordInstaller
                 {"btn_copy", "Copiar"},
                 {"btn_copied", "\u00a1Copiado!"},
                 {"btn_install", "Instalar Skycord"},
+                {"btn_install_all", "Instalar todo"},
+                {"btn_install_client", "Instalar Skycord Client"},
                 {"btn_update", "Actualizar / Reinstalar"},
                 {"btn_uninstall", "Desinstalar"},
                 {"btn_launch", "Abrir Discord"},
+                {"btn_launch_client", "Abrir Skycord"},
                 {"btn_folder", "Abrir carpeta"},
+                {"target_all", "Instalar todo (Discord + Phoenix + Cliente)"},
+                {"target_all_meta", "Discord + Phoenix + Skycord.exe"},
+                {"target_client", "Solo Skycord Client (Skycord.exe)"},
+                {"target_client_installed", "Skycord.exe instalado (Phoenix-Proof)"},
+                {"target_client_ready", "App independiente WebView2 (Phoenix-Proof)"},
+                {"prog_dl_client_total", "Descargando Skycord Client... {0:F1} / {1:F1} MB"},
+                {"prog_dl_client", "Descargando Skycord Client... {0:F1} MB"},
+                {"prog_client_shortcuts", "Instalando Skycord.exe y accesos directos..."},
                 {"uninst_title", "Desinstalar Skycord"},
                 {"uninst_confirm", "\u00bfEliminar Skycord de {0} y restaurar los archivos originales de Discord?\n\n(Tu configuraci\u00f3n y carpetas DM en %APPDATA%\\skycord se mantendr\u00e1n a salvo.)"},
+                {"uninst_confirm_all", "\u00bfDesinstalar Skycord de TODOS los clientes Discord y eliminar Skycord.exe y accesos directos?"},
+                {"uninst_confirm_client", "\u00bfEliminar solo Skycord Client (Skycord.exe) y sus accesos directos?"},
                 {"log_ready", "Instalador Online de Skycord listo (GitHub: {0}/{1} @ {2})."},
                 {"log_detected", "Detectado: {0}."},
                 {"log_no_discord", "AVISO: No se encontr\u00f3 Discord en %LOCALAPPDATA%\\Discord."},
                 {"log_start", "Iniciando instalaci\u00f3n online para {0} ({1})..."},
-                {"log_success", "\u00a1\u00c9XITO! Abre Discord y haz clic en el icono de la Nube junto a la Bandeja."}
+                {"log_success", "\u00a1\u00c9XITO! Abre Discord y haz clic en el icono de la Nube junto a la Bandeja."},
+                {"log_success_all", "\u00a1\u00c9XITO! Todo instalado: Discord parcheado + Phoenix listo + Skycord.exe en el escritorio."}
             };
 
             d["fr"] = new Dictionary<string, string>
@@ -500,17 +566,31 @@ namespace SkycordInstaller
                 {"btn_copy", "Copier"},
                 {"btn_copied", "Copi\u00e9 !"},
                 {"btn_install", "Installer Skycord"},
+                {"btn_install_all", "Tout installer"},
+                {"btn_install_client", "Installer Skycord Client"},
                 {"btn_update", "Mettre \u00e0 jour / R\u00e9installer"},
                 {"btn_uninstall", "D\u00e9sinstaller"},
                 {"btn_launch", "Lancer Discord"},
+                {"btn_launch_client", "Lancer Skycord"},
                 {"btn_folder", "Ouvrir dossier"},
+                {"target_all", "Tout installer (Discord + Phoenix + Client)"},
+                {"target_all_meta", "Discord + Phoenix + Skycord.exe"},
+                {"target_client", "Skycord Client uniquement (Skycord.exe)"},
+                {"target_client_installed", "Skycord.exe install\u00e9 (Phoenix-Proof)"},
+                {"target_client_ready", "Application autonome WebView2 (Phoenix-Proof)"},
+                {"prog_dl_client_total", "T\u00e9l\u00e9chargement de Skycord Client... {0:F1} / {1:F1} Mo"},
+                {"prog_dl_client", "T\u00e9l\u00e9chargement de Skycord Client... {0:F1} Mo"},
+                {"prog_client_shortcuts", "Installation de Skycord.exe et des raccourcis..."},
                 {"uninst_title", "D\u00e9sinstaller Skycord"},
                 {"uninst_confirm", "Retirer Skycord de {0} et restaurer les fichiers originaux de Discord ?\n\n(Votre config et vos dossiers MP dans %APPDATA%\\skycord seront conserv\u00e9s.)"},
+                {"uninst_confirm_all", "D\u00e9sinstaller Skycord de TOUS les clients Discord et supprimer Skycord.exe ainsi que ses raccourcis ?"},
+                {"uninst_confirm_client", "Supprimer uniquement Skycord Client (Skycord.exe) et ses raccourcis ?"},
                 {"log_ready", "Installateur en ligne Skycord pr\u00eat (GitHub : {0}/{1} @ {2})."},
                 {"log_detected", "D\u00e9tect\u00e9 : {0}."},
                 {"log_no_discord", "ATTENTION : Discord n'a pas \u00e9t\u00e9 trouv\u00e9 dans %LOCALAPPDATA%\\Discord."},
                 {"log_start", "D\u00e9marrage de l'installation en ligne pour {0} ({1})..."},
-                {"log_success", "SUCC\u00c8S ! Ouvrez Discord et cliquez sur l'ic\u00f4ne Nuage pr\u00e8s de la Bo\u00eete."}
+                {"log_success", "SUCC\u00c8S ! Ouvrez Discord et cliquez sur l'ic\u00f4ne Nuage pr\u00e8s de la Bo\u00eete."},
+                {"log_success_all", "SUCC\u00c8S ! Tout install\u00e9 : Discord patch\u00e9 + Phoenix pr\u00eat + Skycord.exe sur le Bureau !"}
             };
 
             d["ru"] = new Dictionary<string, string>
@@ -579,17 +659,31 @@ namespace SkycordInstaller
                 {"btn_copy", "\u041a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u0442\u044c"},
                 {"btn_copied", "\u0421\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u043d\u043e!"},
                 {"btn_install", "\u0423\u0441\u0442\u0430\u043d\u043e\u0432\u0438\u0442\u044c Skycord"},
+                {"btn_install_all", "\u0423\u0441\u0442\u0430\u043d\u043e\u0432\u0438\u0442\u044c \u0432\u0441\u0451"},
+                {"btn_install_client", "\u0423\u0441\u0442\u0430\u043d\u043e\u0432\u0438\u0442\u044c Skycord Client"},
                 {"btn_update", "\u041e\u0431\u043d\u043e\u0432\u0438\u0442\u044c / \u041f\u0435\u0440\u0435\u0443\u0441\u0442."},
                 {"btn_uninstall", "\u0423\u0434\u0430\u043b\u0438\u0442\u044c"},
                 {"btn_launch", "\u0417\u0430\u043f\u0443\u0441\u0442\u0438\u0442\u044c Discord"},
+                {"btn_launch_client", "\u0417\u0430\u043f\u0443\u0441\u0442\u0438\u0442\u044c Skycord"},
                 {"btn_folder", "\u041e\u0442\u043a\u0440\u044b\u0442\u044c \u043f\u0430\u043f\u043a\u0443"},
+                {"target_all", "\u0412\u0441\u0451 (Discord + Phoenix + \u041a\u043b\u0438\u0435\u043d\u0442)"},
+                {"target_all_meta", "Discord + Phoenix + Skycord.exe"},
+                {"target_client", "\u0422\u043e\u043b\u044c\u043a\u043e Skycord Client (Skycord.exe)"},
+                {"target_client_installed", "Skycord.exe \u0443\u0441\u0442\u0430\u043d\u043e\u0432\u043b\u0435\u043d (Phoenix-Proof)"},
+                {"target_client_ready", "\u0410\u0432\u0442\u043e\u043d\u043e\u043c\u043d\u043e\u0435 \u043f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u0435 WebView2"},
+                {"prog_dl_client_total", "\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430 Skycord Client... {0:F1} / {1:F1} \u041c\u0411"},
+                {"prog_dl_client", "\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430 Skycord Client... {0:F1} \u041c\u0411"},
+                {"prog_client_shortcuts", "\u0423\u0441\u0442\u0430\u043d\u043e\u0432\u043a\u0430 Skycord.exe \u0438 \u044f\u0440\u043b\u044b\u043a\u043e\u0432..."},
                 {"uninst_title", "\u0423\u0434\u0430\u043b\u0438\u0442\u044c Skycord"},
                 {"uninst_confirm", "\u0423\u0434\u0430\u043b\u0438\u0442\u044c Skycord \u0438\u0437 {0} \u0438 \u0432\u043e\u0441\u0441\u0442\u0430\u043d\u043e\u0432\u0438\u0442\u044c \u043e\u0440\u0438\u0433\u0438\u043d\u0430\u043b\u044c\u043d\u044b\u0435 \u0444\u0430\u0439\u043b\u044b Discord?\n\n(\u0412\u0430\u0448 \u043a\u043e\u043d\u0444\u0438\u0433 \u0438 \u043f\u0430\u043f\u043a\u0438 \u041b\u0421 \u0432 %APPDATA%\\skycord \u043e\u0441\u0442\u0430\u043d\u0443\u0442\u0441\u044f \u0432 \u0441\u043e\u0445\u0440\u0430\u043d\u043d\u043e\u0441\u0442\u0438.)"},
+                {"uninst_confirm_all", "\u0423\u0434\u0430\u043b\u0438\u0442\u044c Skycord \u0438\u0437 \u0412\u0421\u0415\u0425 \u043a\u043b\u0438\u0435\u043d\u0442\u043e\u0432 Discord, \u0430 \u0442\u0430\u043a\u0436\u0435 Skycord.exe \u0438 \u044f\u0440\u043b\u044b\u043a\u0438?"},
+                {"uninst_confirm_client", "\u0423\u0434\u0430\u043b\u0438\u0442\u044c \u0442\u043e\u043b\u044c\u043a\u043e Skycord Client (Skycord.exe) \u0438 \u044f\u0440\u043b\u044b\u043a\u0438?"},
                 {"log_ready", "\u041e\u043d\u043b\u0430\u0439\u043d-\u0443\u0441\u0442\u0430\u043d\u043e\u0432\u0449\u0438\u043a Skycord \u0433\u043e\u0442\u043e\u0432 (GitHub: {0}/{1} @ {2})."},
                 {"log_detected", "\u041e\u0431\u043d\u0430\u0440\u0443\u0436\u0435\u043d\u043e: {0}."},
                 {"log_no_discord", "\u0412\u041d\u0418\u041c\u0410\u041d\u0418\u0415: Discord \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d \u0432 %LOCALAPPDATA%\\Discord."},
                 {"log_start", "\u0417\u0430\u043f\u0443\u0441\u043a \u043e\u043d\u043b\u0430\u0439\u043d-\u0443\u0441\u0442\u0430\u043d\u043e\u0432\u043a\u0438 \u0434\u043b\u044f {0} ({1})..."},
-                {"log_success", "\u0413\u041e\u0422\u041e\u0412\u041e! \u041e\u0442\u043a\u0440\u043e\u0439\u0442\u0435 Discord \u0438 \u043d\u0430\u0436\u043c\u0438\u0442\u0435 \u043d\u0430 \u0438\u043a\u043e\u043d\u043a\u0443 \u041e\u0431\u043b\u0430\u043a\u0430 \u0440\u044f\u0434\u043e\u043c \u0441\u043e \u0412\u0445\u043e\u0434\u044f\u0449\u0438\u043c\u0438."}
+                {"log_success", "\u0413\u041e\u0422\u041e\u0412\u041e! \u041e\u0442\u043a\u0440\u043e\u0439\u0442\u0435 Discord \u0438 \u043d\u0430\u0436\u043c\u0438\u0442\u0435 \u043d\u0430 \u0438\u043a\u043e\u043d\u043a\u0443 \u041e\u0431\u043b\u0430\u043a\u0430 \u0440\u044f\u0434\u043e\u043c \u0441\u043e \u0412\u0445\u043e\u0434\u044f\u0449\u0438\u043c\u0438."},
+                {"log_success_all", "\u0413\u041e\u0422\u041e\u0412\u041e! \u0423\u0441\u0442\u0430\u043d\u043e\u0432\u043b\u0435\u043d\u043e \u0432\u0441\u0451: Discord \u043f\u0440\u043e\u043f\u0430\u0442\u0447\u0435\u043d + Phoenix \u0433\u043e\u0442\u043e\u0432 + Skycord.exe \u043d\u0430 \u0440\u0430\u0431\u043e\u0447\u0435\u043c \u0441\u0442\u043e\u043b\u0435!"}
             };
 
             return d;
@@ -1249,11 +1343,11 @@ namespace SkycordInstaller
           <!-- 3 Glass Status Cards -->
           <Grid Grid.Row='1' Margin='0,0,0,11'>
             <Grid.ColumnDefinitions>
-              <ColumnDefinition Width='*'/>
+              <ColumnDefinition Width='1.45*'/>
               <ColumnDefinition Width='10'/>
-              <ColumnDefinition Width='*'/>
+              <ColumnDefinition Width='0.95*'/>
               <ColumnDefinition Width='10'/>
-              <ColumnDefinition Width='*'/>
+              <ColumnDefinition Width='0.9*'/>
             </Grid.ColumnDefinitions>
 
             <!-- Card 1: Discord -->
@@ -1596,8 +1690,23 @@ namespace SkycordInstaller
             _uninstallBtn.Click += async (s, e) => await RunUninstallAsync();
             _launchBtn.Click += (s, e) =>
             {
+                var target = SelectedTarget();
+                if (target != null && target.Kind == "client")
+                {
+                    if (File.Exists(TargetClientExe)) { Log("Launching Skycord Client..."); LaunchSkycordClient(); }
+                    else Log("Skycord Client is not installed yet. Click Install first.");
+                    return;
+                }
+                if (target != null && target.Kind == "all")
+                {
+                    if (_discords.Count > 0) { Log("Launching " + _discords[0].Name + "..."); LaunchDiscord(_discords[0]); }
+                    else if (File.Exists(TargetClientExe)) { Log("Launching Skycord Client..."); LaunchSkycordClient(); }
+                    else Log("Nothing installed yet. Click Install All first.");
+                    return;
+                }
                 var sel = SelectedDiscord();
                 if (sel != null) { Log("Launching " + sel.Name + "..."); LaunchDiscord(sel); }
+                else if (File.Exists(TargetClientExe)) { Log("Launching Skycord Client..."); LaunchSkycordClient(); }
                 else Log("No Discord installation found to launch.");
             };
             _folderBtn.Click += (s, e) =>
@@ -1613,15 +1722,7 @@ namespace SkycordInstaller
                 t.Tick += (s2, e2) => { t.Stop(); _copyLogBtn.Content = T("btn_copy"); };
                 t.Start();
             };
-            _discordCombo.SelectionChanged += (s, e) =>
-            {
-                var sel = SelectedDiscord();
-                if (sel != null)
-                {
-                    bool patched = IsDiscordPatched(sel);
-                    _discordMeta.Text = patched ? T("discord_patched") : T("discord_ready");
-                }
-            };
+            _discordCombo.SelectionChanged += (s, e) => UpdateTargetSelectionUi();
         }
 
         private static void SelectLanguageCard(string langCode)
@@ -1711,10 +1812,45 @@ namespace SkycordInstaller
                 _logHeaderTitle.Text = T("activity_log");
                 _discordLogBtn.Content = T("btn_discord_log");
                 _copyLogBtn.Content = T("btn_copy");
-                _installBtn.Content = _alreadyInstalled ? T("btn_update") : T("btn_install");
                 _uninstallBtn.Content = T("btn_uninstall");
-                _launchBtn.Content = T("btn_launch");
                 _folderBtn.Content = T("btn_folder");
+                UpdateTargetSelectionUi();
+            });
+        }
+
+        private static void UpdateTargetSelectionUi()
+        {
+            UI(() =>
+            {
+                var t = SelectedTarget();
+                bool hasClient = File.Exists(TargetClientExe);
+                if (t == null || t.Kind == "all")
+                {
+                    _discordDot.Fill = BrushOf("#6FE0A0");
+                    _discordMeta.Text = T("target_all_meta");
+                    _installBtn.Content = T("btn_install_all");
+                    _launchBtn.Content = (_discords.Count == 0 && hasClient) ? T("btn_launch_client") : T("btn_launch");
+                }
+                else if (t.Kind == "client")
+                {
+                    _discordDot.Fill = BrushOf(hasClient ? "#6FE0A0" : "#9DBFEA");
+                    _discordMeta.Text = hasClient ? T("target_client_installed") : T("target_client_ready");
+                    _installBtn.Content = hasClient ? T("btn_update") : T("btn_install_client");
+                    _launchBtn.Content = T("btn_launch_client");
+                }
+                else if (t.Discord != null)
+                {
+                    bool patched = IsDiscordPatched(t.Discord);
+                    _discordDot.Fill = BrushOf("#6FE0A0");
+                    _discordMeta.Text = patched ? T("discord_patched") : T("discord_ready");
+                    _installBtn.Content = patched ? T("btn_update") : T("btn_install");
+                    _launchBtn.Content = T("btn_launch");
+                }
+                if (!_busy)
+                {
+                    _installBtn.IsEnabled = true;
+                    _uninstallBtn.IsEnabled = _discords.Count > 0 || hasClient;
+                }
             });
         }
 
@@ -1814,9 +1950,10 @@ namespace SkycordInstaller
             _busy = busy;
             UI(() =>
             {
-                _installBtn.IsEnabled = !busy && _discords.Count > 0;
-                _uninstallBtn.IsEnabled = !busy && _discords.Count > 0;
-                _discordCombo.IsEnabled = !busy && _discords.Count > 0;
+                bool hasClient = File.Exists(TargetClientExe);
+                _installBtn.IsEnabled = !busy;
+                _uninstallBtn.IsEnabled = !busy && (_discords.Count > 0 || hasClient);
+                _discordCombo.IsEnabled = !busy;
                 _chkPreserve.IsEnabled = !busy;
                 _chkIcons.IsEnabled = !busy;
                 _chkRestart.IsEnabled = !busy;
@@ -1824,12 +1961,22 @@ namespace SkycordInstaller
             });
         }
 
+        private static InstallTarget SelectedTarget()
+        {
+            InstallTarget sel = null;
+            if (_win != null)
+            {
+                if (_win.Dispatcher.CheckAccess()) sel = _discordCombo.SelectedItem as InstallTarget;
+                else _win.Dispatcher.Invoke(() => sel = _discordCombo.SelectedItem as InstallTarget);
+            }
+            return sel;
+        }
+
         private static DiscordInstall SelectedDiscord()
         {
-            DiscordInstall sel = null;
-            if (_win.Dispatcher.CheckAccess()) sel = _discordCombo.SelectedItem as DiscordInstall;
-            else _win.Dispatcher.Invoke(() => sel = _discordCombo.SelectedItem as DiscordInstall);
-            return sel ?? (_discords.Count > 0 ? _discords[0] : null);
+            var t = SelectedTarget();
+            if (t != null && t.Discord != null) return t.Discord;
+            return _discords.Count > 0 ? _discords[0] : null;
         }
 
         private static void StartStarfield()
@@ -2003,27 +2150,37 @@ namespace SkycordInstaller
             }
             catch { }
 
-            bool alreadyInstalled = _discords.Any(IsDiscordPatched) && File.Exists(System.IO.Path.Combine(TargetData, "loader.js"));
+            bool hasClientExe = File.Exists(TargetClientExe);
+            bool alreadyInstalled = (_discords.Any(IsDiscordPatched) || hasClientExe) && File.Exists(System.IO.Path.Combine(TargetData, "loader.js"));
             _alreadyInstalled = alreadyInstalled;
             _localPluginsCount = localPlugins;
 
             UI(() =>
             {
+                var prev = _discordCombo.SelectedItem as InstallTarget;
+                string prevKind = prev != null ? prev.Kind : "all";
+                string prevDir = (prev != null && prev.Discord != null) ? prev.Discord.Dir : null;
+
                 _discordCombo.Items.Clear();
-                if (_discords.Count > 0)
+                _discordCombo.Items.Add(new InstallTarget { Kind = "all", Label = T("target_all") });
+                foreach (var d in _discords)
                 {
-                    foreach (var d in _discords) _discordCombo.Items.Add(d);
-                    _discordCombo.SelectedIndex = 0;
-                    _discordDot.Fill = BrushOf("#6FE0A0");
-                    _discordMeta.Text = IsDiscordPatched(_discords[0]) ? T("discord_patched") : T("discord_ready");
+                    _discordCombo.Items.Add(new InstallTarget { Kind = "discord", Discord = d, Label = d.ToString() });
                 }
-                else
+                _discordCombo.Items.Add(new InstallTarget { Kind = "client", Label = T("target_client") });
+
+                int pick = 0;
+                for (int i = 0; i < _discordCombo.Items.Count; i++)
                 {
-                    _discordCombo.Items.Add(T("discord_missing"));
-                    _discordCombo.SelectedIndex = 0;
-                    _discordDot.Fill = BrushOf("#F0747E");
-                    _discordMeta.Text = T("discord_missing_meta");
+                    var it = _discordCombo.Items[i] as InstallTarget;
+                    if (it == null) continue;
+                    if (it.Kind == prevKind && (prevKind != "discord" || (it.Discord != null && it.Discord.Dir == prevDir)))
+                    {
+                        pick = i;
+                        break;
+                    }
                 }
+                _discordCombo.SelectedIndex = pick;
 
                 if (_nodeExe != null)
                 {
@@ -2041,19 +2198,16 @@ namespace SkycordInstaller
                 if (alreadyInstalled)
                 {
                     _heroTitle.Text = T("hero_update");
-                    _installBtn.Content = T("btn_update");
                     _installedCountText.Text = TF("installed_plugins", localPlugins);
                 }
                 else
                 {
                     _heroTitle.Text = T("hero_install");
-                    _installBtn.Content = T("btn_install");
                     _installedCountText.Text = localPlugins > 0 ? TF("local_plugins", localPlugins) : T("not_installed");
                 }
 
-                _installBtn.IsEnabled = _discords.Count > 0;
-                _uninstallBtn.IsEnabled = _discords.Count > 0;
-                SetStep(0, _discords.Count > 0 ? "done" : "err");
+                UpdateTargetSelectionUi();
+                SetStep(0, "done");
                 if (!quiet)
                 {
                     SetStep(1, "idle");
@@ -2126,11 +2280,25 @@ namespace SkycordInstaller
         private static async Task RunInstallAsync()
         {
             if (_busy) return;
-            var targetDiscord = SelectedDiscord();
-            if (targetDiscord == null)
+            var target = SelectedTarget() ?? new InstallTarget { Kind = "all", Label = T("target_all") };
+            bool isAll = target.Kind == "all";
+            bool isClientOnly = target.Kind == "client";
+            bool wantDiscordPatch = isAll || target.Kind == "discord";
+            bool wantSkycordClient = isAll || isClientOnly;
+
+            var discordsToPatch = new List<DiscordInstall>();
+            if (isAll)
             {
-                Log("Cannot install: Discord desktop app not found.");
-                return;
+                discordsToPatch.AddRange(_discords);
+            }
+            else if (target.Kind == "discord")
+            {
+                if (target.Discord == null)
+                {
+                    Log("Cannot install: Discord desktop app not found.");
+                    return;
+                }
+                discordsToPatch.Add(target.Discord);
             }
 
             bool preserveUser = _chkPreserve.IsChecked == true;
@@ -2143,28 +2311,32 @@ namespace SkycordInstaller
             SetStep(0, "done"); SetStep(1, "active"); SetStep(2, "idle"); SetStep(3, "idle");
             SetProgress(4, T("prog_connecting"));
             Log("------------------------------------------------------");
-            Log(TF("log_start", targetDiscord.Name, targetDiscord.Version));
+            if (isAll) Log("Starting INSTALL ALL (Regular Discord + Phoenix + Skycord Client)...");
+            else if (isClientOnly) Log("Starting Skycord Client (Standalone WebView2) installation...");
+            else Log(TF("log_start", target.Discord.Name, target.Discord.Version));
 
             string tmpZip = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "skycord-dl-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".zip");
+            string tmpExe = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "skycord-client-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".exe");
             try
             {
                 await Task.Run(async () =>
                 {
+                    double zipStart = 4.0;
+                    double zipSpan = wantSkycordClient ? 28.0 : 50.0;
+
                     // 1. Download entire Skycord repository ZIP from GitHub
-                    await DownloadArchiveAsync(tmpZip, _cts.Token);
-                    SetStep(1, "done");
-                    SetStep(2, "active");
-                    SetStatusPill(T("pill_installing"), "#9DBFEA", "#132033", "#294369");
+                    await DownloadArchiveAsync(tmpZip, _cts.Token, zipStart, zipSpan);
 
                     // 2. Prepare directories & migrate legacy beecord user data if needed
-                    SetProgress(58, T("prog_prep"));
+                    double prepPct = wantSkycordClient ? 34.0 : 58.0;
+                    SetProgress(prepPct, T("prog_prep"));
                     foreach (var d in new[] { TargetRoot, TargetData, TargetPlugins, TargetThemes, TargetAssets, TargetLogs })
                         Directory.CreateDirectory(d);
                     MigrateLegacyUserData();
 
                     // 3. Extract ALL Skycord files from ZIP with Zip-Slip protection
-                    SetProgress(62, T("prog_extract"));
-                    var counts = ExtractSkycordZip(tmpZip, preserveUser);
+                    SetProgress(prepPct + 2.0, T("prog_extract"));
+                    var counts = ExtractSkycordZip(tmpZip, preserveUser, prepPct + 2.0, wantSkycordClient ? 10.0 : 18.0);
                     Log(string.Format("Extracted {0} total files ({1} plugins, {2} core, {3} themes, {4} assets).",
                         counts.Item1, counts.Item2, counts.Item3, counts.Item4, counts.Item5));
 
@@ -2193,41 +2365,70 @@ namespace SkycordInstaller
                     }
                     catch { }
 
-                    // 4. Clean legacy mods & patch Discord core natively
-                    SetProgress(82, TF("prog_patch", targetDiscord.Name));
-                    CleanLegacyAndVencord(targetDiscord);
-                    PatchDiscordCore(targetDiscord);
-
-                    // 5. Apply custom Skycord icon to Discord & shortcuts
-                    if (applyIcons)
+                    // 4. Download & install standalone Skycord.exe (Phoenix-Proof WebView2 client) when Install All or Client Only
+                    if (wantSkycordClient)
                     {
-                        SetProgress(89, T("prog_icons"));
-                        ApplyDiscordIcons(targetDiscord);
-                    }
-
-                    // 6. Start optional background auto-updater watcher if Node.js is installed
-                    if (_nodeExe != null)
-                    {
-                        SetProgress(93, T("prog_watcher"));
-                        InstallWatcher();
+                        await DownloadSkycordClientAsync(tmpExe, _cts.Token, 48.0, 38.0);
+                        SetStep(1, "done");
+                        SetStep(2, "active");
+                        SetStatusPill(T("pill_installing"), "#9DBFEA", "#132033", "#294369");
+                        SetProgress(88, T("prog_client_shortcuts"));
+                        InstallSkycordClientBinary(tmpExe);
                     }
                     else
                     {
-                        Log("Node.js not found — skipped background watcher (Skycord still works 100% inside Discord!).");
+                        SetStep(1, "done");
+                        SetStep(2, "active");
+                        SetStatusPill(T("pill_installing"), "#9DBFEA", "#132033", "#294369");
                     }
 
-                    // 7. Restart Discord cleanly if requested
+                    // 5. Patch Regular Discord installation(s) + handle Discord Phoenix
+                    if (wantDiscordPatch && discordsToPatch.Count > 0)
+                    {
+                        double patchPct = wantSkycordClient ? 91.0 : 82.0;
+                        foreach (var d in discordsToPatch)
+                        {
+                            SetProgress(patchPct, TF("prog_patch", d.Name));
+                            CleanLegacyAndVencord(d);
+                            PatchDiscordCore(d);
+                            if (applyIcons) ApplyDiscordIcons(d);
+                            if (isAll) CreatePhoenixShortcutIfPresent(d);
+                        }
+                        if (_nodeExe != null)
+                        {
+                            SetProgress(94, T("prog_watcher"));
+                            InstallWatcher();
+                        }
+                        else
+                        {
+                            Log("Node.js not found — skipped background watcher (Skycord still works 100% inside Discord!).");
+                        }
+                    }
+                    else if (isAll && discordsToPatch.Count == 0)
+                    {
+                        Log("No classic Electron Discord app-* found — Skycord Client (Skycord.exe) installed for full Phoenix-proof Desktop access!");
+                    }
+
+                    // 6. Restart Discord or launch Skycord Client cleanly if requested
                     if (autoRestart)
                     {
-                        SetProgress(97, TF("prog_restart", targetDiscord.Name));
-                        RestartDiscord(targetDiscord);
+                        if (wantDiscordPatch && discordsToPatch.Count > 0)
+                        {
+                            SetProgress(97, TF("prog_restart", discordsToPatch[0].Name));
+                            RestartDiscord(discordsToPatch[0]);
+                        }
+                        else if (wantSkycordClient && File.Exists(TargetClientExe))
+                        {
+                            SetProgress(97, "Launching Skycord Client...");
+                            LaunchSkycordClient();
+                        }
                     }
 
                     SetProgress(100, T("prog_success"));
                     SetStep(2, "done");
                     SetStep(3, "done");
                     SetStatusPill(T("pill_installed"), "#6FE0A0", "#0E2017", "#215038");
-                    Log(T("log_success"));
+                    Log(isAll ? T("log_success_all") : T("log_success"));
                 });
 
                 RefreshEnvironment(true);
@@ -2243,11 +2444,12 @@ namespace SkycordInstaller
             finally
             {
                 try { if (File.Exists(tmpZip)) File.Delete(tmpZip); } catch { }
+                try { if (File.Exists(tmpExe)) File.Delete(tmpExe); } catch { }
                 SetBusy(false);
             }
         }
 
-        private static async Task DownloadArchiveAsync(string destZip, CancellationToken ct)
+        private static async Task DownloadArchiveAsync(string destZip, CancellationToken ct, double startPct, double spanPct)
         {
             string[] urls = { ZIP_URL_PRIMARY, ZIP_URL_FALLBACK };
             Exception lastErr = null;
@@ -2283,17 +2485,17 @@ namespace SkycordInstaller
                                         {
                                             double frac = (double)received / totalBytes.Value;
                                             double totMb = totalBytes.Value / (1024.0 * 1024.0);
-                                            SetProgress(5 + frac * 50.0, TF("prog_dl_total", mb, totMb));
+                                            SetProgress(startPct + frac * spanPct, TF("prog_dl_total", mb, totMb));
                                         }
                                         else
                                         {
-                                            double fakePct = Math.Min(54, 8 + mb * 8.0);
-                                            SetProgress(fakePct, TF("prog_dl", mb));
+                                            double fakeFrac = Math.Min(0.95, mb / 6.0);
+                                            SetProgress(startPct + fakeFrac * spanPct, TF("prog_dl", mb));
                                         }
                                     }
                                 }
                                 double finalMb = received / (1024.0 * 1024.0);
-                                SetProgress(55, TF("prog_dl_done", finalMb));
+                                SetProgress(startPct + spanPct, TF("prog_dl_done", finalMb));
                                 Log(string.Format("Downloaded {0:F2} MB cleanly.", finalMb));
                                 return;
                             }
@@ -2309,7 +2511,186 @@ namespace SkycordInstaller
             throw new Exception("Could not download Skycord from GitHub: " + (lastErr != null ? lastErr.Message : "network error"));
         }
 
-        private static Tuple<int, int, int, int, int> ExtractSkycordZip(string zipPath, bool preserveUser)
+        private static async Task DownloadSkycordClientAsync(string destExe, CancellationToken ct, double startPct, double spanPct)
+        {
+            Log("Downloading standalone Skycord Client (Skycord.exe) from GitHub Releases...");
+            using (var handler = new HttpClientHandler { AllowAutoRedirect = true })
+            using (var hc = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(6) })
+            {
+                hc.DefaultRequestHeaders.Add("User-Agent", "Skycord-Installer/2.0");
+                using (var resp = await hc.GetAsync(CLIENT_EXE_URL, HttpCompletionOption.ResponseHeadersRead, ct))
+                {
+                    resp.EnsureSuccessStatusCode();
+                    long? totalBytes = resp.Content.Headers.ContentLength;
+                    using (var src = await resp.Content.ReadAsStreamAsync())
+                    using (var dst = new FileStream(destExe, FileMode.Create, FileAccess.Write, FileShare.None, 131072))
+                    {
+                        var buf = new byte[131072];
+                        long received = 0;
+                        int read;
+                        var lastUi = Stopwatch.StartNew();
+                        while ((read = await src.ReadAsync(buf, 0, buf.Length, ct)) > 0)
+                        {
+                            dst.Write(buf, 0, read);
+                            received += read;
+                            if (lastUi.ElapsedMilliseconds >= 90)
+                            {
+                                lastUi.Restart();
+                                double mb = received / (1024.0 * 1024.0);
+                                if (totalBytes.HasValue && totalBytes.Value > 0)
+                                {
+                                    double frac = (double)received / totalBytes.Value;
+                                    double totMb = totalBytes.Value / (1024.0 * 1024.0);
+                                    SetProgress(startPct + frac * spanPct, TF("prog_dl_client_total", mb, totMb));
+                                }
+                                else
+                                {
+                                    SetProgress(startPct + Math.Min(0.95, mb / 75.0) * spanPct, TF("prog_dl_client", mb));
+                                }
+                            }
+                        }
+                        if (received < 1024 * 1024)
+                            throw new Exception("Downloaded Skycord.exe was invalid or incomplete (" + received + " bytes).");
+                        double finalMb = received / (1024.0 * 1024.0);
+                        SetProgress(startPct + spanPct, string.Format("Skycord Client downloaded ({0:F1} MB).", finalMb));
+                        Log(string.Format("Downloaded Skycord.exe ({0:F1} MB) cleanly.", finalMb));
+                    }
+                }
+            }
+        }
+
+        private static void StopRunningSkycordClient()
+        {
+            int selfPid = Process.GetCurrentProcess().Id;
+            try
+            {
+                foreach (var p in Process.GetProcessesByName("Skycord"))
+                {
+                    try
+                    {
+                        if (p.Id == selfPid) continue;
+                        p.CloseMainWindow();
+                        if (!p.WaitForExit(1200) && !p.HasExited)
+                        {
+                            p.Kill();
+                            p.WaitForExit(3000);
+                        }
+                    }
+                    catch { }
+                    finally { try { p.Dispose(); } catch { } }
+                }
+            }
+            catch { }
+        }
+
+        private static void InstallSkycordClientBinary(string downloadedExe)
+        {
+            StopRunningSkycordClient();
+            Directory.CreateDirectory(TargetRoot);
+            File.Copy(downloadedExe, TargetClientExe, true);
+            string icoPath = System.IO.Path.Combine(TargetAssets, "skycord.ico");
+            string iconLoc = (File.Exists(icoPath) ? icoPath : TargetClientExe) + ",0";
+
+            string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            string startDir = System.IO.Path.Combine(AppData, "Microsoft", "Windows", "Start Menu", "Programs", "Skycord");
+            Directory.CreateDirectory(startDir);
+
+            CreateAppShortcut(System.IO.Path.Combine(desktop, "Skycord.lnk"), TargetClientExe, "", TargetRoot, iconLoc, "Skycord Standalone Desktop (Phoenix-Proof)");
+            CreateAppShortcut(System.IO.Path.Combine(startDir, "Skycord.lnk"), TargetClientExe, "", TargetRoot, iconLoc, "Skycord Standalone Desktop (Phoenix-Proof)");
+            SHChangeNotify(0x08000000, 0x0000, IntPtr.Zero, IntPtr.Zero);
+            Log("Installed Skycord Client -> " + TargetClientExe + " (+ Desktop & Start Menu shortcuts).");
+        }
+
+        private static void CreatePhoenixShortcutIfPresent(DiscordInstall d)
+        {
+            try
+            {
+                if (d == null || !Directory.Exists(d.Dir)) return;
+                if (Directory.GetDirectories(d.Dir, "phoenix-*").Length == 0) return;
+                string rootExe = System.IO.Path.Combine(d.Dir, d.ExeName);
+                if (!File.Exists(rootExe)) return;
+                string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                string ico = System.IO.Path.Combine(d.Dir, "phoenix", "channel-icon.ico");
+                if (!File.Exists(ico)) ico = System.IO.Path.Combine(d.Dir, "app.ico.skycord.bak");
+                if (!File.Exists(ico)) ico = rootExe;
+                CreateAppShortcut(
+                    System.IO.Path.Combine(desktop, "Discord Phoenix.lnk"),
+                    rootExe,
+                    "--distribution=phoenix",
+                    d.Dir,
+                    ico + ",0",
+                    "Official Discord Phoenix (Native)");
+                Log("Created Desktop shortcut 'Discord Phoenix' so you can still launch native Phoenix anytime.");
+            }
+            catch { }
+        }
+
+        private static void CreateAppShortcut(string lnkPath, string targetPath, string args, string workDir, string iconLocation, string desc)
+        {
+            object shell = null;
+            object sc = null;
+            try
+            {
+                Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+                if (shellType == null) return;
+                shell = Activator.CreateInstance(shellType);
+                sc = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { lnkPath });
+                if (sc != null)
+                {
+                    Type t = sc.GetType();
+                    t.InvokeMember("TargetPath", BindingFlags.SetProperty, null, sc, new object[] { targetPath });
+                    if (!string.IsNullOrEmpty(args))
+                        t.InvokeMember("Arguments", BindingFlags.SetProperty, null, sc, new object[] { args });
+                    if (!string.IsNullOrEmpty(workDir))
+                        t.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, sc, new object[] { workDir });
+                    if (!string.IsNullOrEmpty(iconLocation))
+                        t.InvokeMember("IconLocation", BindingFlags.SetProperty, null, sc, new object[] { iconLocation });
+                    if (!string.IsNullOrEmpty(desc))
+                        t.InvokeMember("Description", BindingFlags.SetProperty, null, sc, new object[] { desc });
+                    t.InvokeMember("Save", BindingFlags.InvokeMethod, null, sc, null);
+                }
+            }
+            catch { }
+            finally
+            {
+                if (sc != null) { try { Marshal.FinalReleaseComObject(sc); } catch { } }
+                if (shell != null) { try { Marshal.FinalReleaseComObject(shell); } catch { } }
+            }
+        }
+
+        private static void RemoveSkycordClientFiles(bool includePhoenixShortcut)
+        {
+            StopRunningSkycordClient();
+            try { if (File.Exists(TargetClientExe)) File.Delete(TargetClientExe); } catch { }
+            try
+            {
+                string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                string lnk = System.IO.Path.Combine(desktop, "Skycord.lnk");
+                if (File.Exists(lnk)) File.Delete(lnk);
+                if (includePhoenixShortcut)
+                {
+                    string phLnk = System.IO.Path.Combine(desktop, "Discord Phoenix.lnk");
+                    if (File.Exists(phLnk)) File.Delete(phLnk);
+                }
+                string startDir = System.IO.Path.Combine(AppData, "Microsoft", "Windows", "Start Menu", "Programs", "Skycord");
+                if (Directory.Exists(startDir)) Directory.Delete(startDir, true);
+            }
+            catch { }
+        }
+
+        private static void LaunchSkycordClient()
+        {
+            try
+            {
+                if (File.Exists(TargetClientExe))
+                {
+                    Process.Start(new ProcessStartInfo(TargetClientExe) { UseShellExecute = true, WorkingDirectory = TargetRoot });
+                }
+            }
+            catch (Exception ex) { Log("Failed to launch Skycord Client: " + ex.Message); }
+        }
+
+        private static Tuple<int, int, int, int, int> ExtractSkycordZip(string zipPath, bool preserveUser, double startPct, double spanPct)
         {
             int total = 0, plugins = 0, core = 0, themes = 0, assets = 0;
             string rootFull = System.IO.Path.GetFullPath(TargetRoot);
@@ -2372,7 +2753,7 @@ namespace SkycordInstaller
                     if ((idx % 12) == 0 || idx == entries.Count)
                     {
                         double frac = (double)idx / Math.Max(1, entries.Count);
-                        SetProgress(62 + frac * 18.0, TF("prog_extract_n", idx, entries.Count));
+                        SetProgress(startPct + frac * spanPct, TF("prog_extract_n", idx, entries.Count));
                     }
                 }
             }
@@ -2795,12 +3176,15 @@ namespace SkycordInstaller
         private static async Task RunUninstallAsync()
         {
             if (_busy) return;
-            var targetDiscord = SelectedDiscord();
-            if (targetDiscord == null) return;
+            var target = SelectedTarget() ?? new InstallTarget { Kind = "all" };
+            bool isAll = target.Kind == "all";
+            bool isClientOnly = target.Kind == "client";
 
-            var ans = MessageBox.Show(
-                TF("uninst_confirm", targetDiscord.Name),
-                T("uninst_title"), MessageBoxButton.YesNo, MessageBoxImage.Question);
+            string confirmMsg = isAll
+                ? T("uninst_confirm_all")
+                : (isClientOnly ? T("uninst_confirm_client") : TF("uninst_confirm", target.Discord != null ? target.Discord.Name : "Discord"));
+
+            var ans = MessageBox.Show(confirmMsg, T("uninst_title"), MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (ans != MessageBoxResult.Yes) return;
 
             bool autoRestart = _chkRestart.IsChecked == true;
@@ -2808,38 +3192,59 @@ namespace SkycordInstaller
             SetStatusPill(T("pill_uninstalling"), "#FF9CA4", "#291418", "#612A34");
             SetProgress(20, T("prog_uninst_start"));
             Log("------------------------------------------------------");
-            Log("Uninstalling Skycord from " + targetDiscord.Name + "...");
 
             try
             {
                 await Task.Run(() =>
                 {
-                    RemoveWatcher();
-                    RestoreDiscordIcons(targetDiscord);
-                    RestoreElectronDistribution(targetDiscord);
-                    int restored = 0;
-                    foreach (var file in targetDiscord.CoreIndexFiles)
+                    if (isAll || isClientOnly)
                     {
-                        string bak = file + ".skycord.bak";
-                        if (File.Exists(bak))
+                        Log("Removing Skycord Client (Skycord.exe) & shortcuts...");
+                        RemoveSkycordClientFiles(isAll);
+                    }
+
+                    var toRestore = new List<DiscordInstall>();
+                    if (isAll) toRestore.AddRange(_discords);
+                    else if (!isClientOnly && target.Discord != null) toRestore.Add(target.Discord);
+
+                    if (toRestore.Count > 0)
+                    {
+                        RemoveWatcher();
+                        int restored = 0;
+                        foreach (var d in toRestore)
                         {
-                            File.Copy(bak, file, true);
-                            try { File.Delete(bak); } catch { }
-                            restored++;
-                        }
-                        else if (File.Exists(file))
-                        {
-                            string cur = File.ReadAllText(file, Encoding.UTF8);
-                            if (HasAnyMarker(cur))
+                            Log("Uninstalling Skycord from " + d.Name + "...");
+                            RestoreDiscordIcons(d);
+                            RestoreElectronDistribution(d);
+                            foreach (var file in d.CoreIndexFiles)
                             {
-                                File.WriteAllText(file, "module.exports = require('./core.asar');\n", new UTF8Encoding(false));
-                                restored++;
+                                string bak = file + ".skycord.bak";
+                                if (File.Exists(bak))
+                                {
+                                    File.Copy(bak, file, true);
+                                    try { File.Delete(bak); } catch { }
+                                    restored++;
+                                }
+                                else if (File.Exists(file))
+                                {
+                                    string cur = File.ReadAllText(file, Encoding.UTF8);
+                                    if (HasAnyMarker(cur))
+                                    {
+                                        File.WriteAllText(file, "module.exports = require('./core.asar');\n", new UTF8Encoding(false));
+                                        restored++;
+                                    }
+                                }
                             }
                         }
+                        Log(restored > 0 ? ("Restored " + restored + " Discord core file(s).") : "No Skycord patch found on this Discord build.");
+                        SetProgress(75, T("prog_uninst_clean"));
+                        if (autoRestart && IsProcessRunning(toRestore[0].ExeName)) RestartDiscord(toRestore[0]);
                     }
-                    Log(restored > 0 ? ("Restored " + restored + " Discord core file(s).") : "No Skycord patch found on this Discord build.");
-                    SetProgress(75, T("prog_uninst_clean"));
-                    if (autoRestart && IsProcessRunning(targetDiscord.ExeName)) RestartDiscord(targetDiscord);
+                    else
+                    {
+                        SetProgress(75, T("prog_uninst_clean"));
+                    }
+
                     SetProgress(100, T("prog_uninst_done"));
                     SetStatusPill(T("pill_restored"), "#6FE0A0", "#0E2017", "#215038");
                 });
