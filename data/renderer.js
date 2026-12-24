@@ -1069,8 +1069,9 @@
         window.addEventListener("touchcancel", () => { mobileTouching = false; }, { passive: true, capture: true });
         window.addEventListener("scroll", markMobScroll, { passive: true, capture: true });
     } else {
-        const markDeskScroll = () => { desktopScrollUntil = performance.now() + 140; };
-        window.addEventListener("wheel", markDeskScroll, { passive: true, capture: true });
+        const markDeskInteract = () => { desktopScrollUntil = performance.now() + 150; };
+        window.addEventListener("wheel", markDeskInteract, { passive: true, capture: true });
+        window.addEventListener("keydown", markDeskInteract, { passive: true, capture: true });
     }
     function domFlush() {
         domQueued = false;
@@ -1079,13 +1080,13 @@
         const n = list.length;
         if (!n) return;
         const tNow = performance.now();
-        // Never run background plugin DOM scans mid-scroll -> locked 240-700+ FPS scrolling on desktop & 60fps on mobile!
+        // Never run background plugin DOM scans mid-scroll or mid-typing -> locked 240-700+ FPS!
         if (INFO.mobile && (mobileTouching || tNow < mobileScrollUntil)) {
             scheduleDeferredFlush(240);
             return;
         }
         if (!INFO.mobile && tNow < desktopScrollUntil) {
-            scheduleDeferredFlush(120);
+            scheduleDeferredFlush(130);
             return;
         }
         const lite = isLiteMode();
@@ -1100,8 +1101,8 @@
                 && !!document.querySelector('[class*="navScroller"], [class*="standardSidebarView"]');
         }
         const settingsOpen = !panelCovering && cachedSettingsOpen;
-        const budgetMs = INFO.mobile ? 1.8 : (lite ? 0.9 : 1.15);
-        const minFloor = INFO.mobile ? 1500 : (lite ? 950 : 520);
+        const budgetMs = INFO.mobile ? 1.8 : (lite ? 0.65 : 0.85);
+        const minFloor = INFO.mobile ? 1500 : (lite ? 1000 : 600);
         const start = tNow;
         let minWait = Infinity;
         let startIdx = domCursor % n;

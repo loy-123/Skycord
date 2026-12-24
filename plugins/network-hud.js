@@ -97,7 +97,7 @@ window.Skycord.definePlugin({
         api.on(window, "blur", endDrag);
         api.on(window, "resize", () => clampPos(parseFloat(hud.style.right) || 18, parseFloat(hud.style.top) || 48), { passive: true });
 
-        // Ultra-lightweight uncapped FPS counter (pauses completely when document.hidden)
+        // Ultra-lightweight uncapped FPS counter (updates DOM directly at 500ms cadence, pauses when hidden)
         let frames = 0, lastFpsAt = performance.now(), curFps = 0, raf = 0;
         const step = now => {
             raf = 0;
@@ -108,6 +108,7 @@ window.Skycord.definePlugin({
                 curFps = Math.round((frames * 1000) / Math.max(1, dt));
                 frames = 0;
                 lastFpsAt = now;
+                fpsVal.textContent = String(curFps);
             }
             raf = requestAnimationFrame(step);
         };
@@ -164,7 +165,7 @@ window.Skycord.definePlugin({
             ramVal.textContent = ram != null ? String(ram) : "--";
             dotEl.className = "t-dot" + (curFps > 0 && curFps < 60 || (ping != null && ping > 180) ? " bad" : curFps > 0 && curFps < 144 || (ping != null && ping > 95) ? " mid" : "");
         };
-        const iv = setInterval(update, 500);
+        const iv = setInterval(update, 2000);
         update();
 
         api.cleanup(() => {

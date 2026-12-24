@@ -21,7 +21,7 @@ internal sealed partial class SkycordHost
 {
     private const string RepoZipUrl = "https://github.com/loy-123/Skycord/archive/refs/heads/main.zip";
     private const string DefaultRanksServer = "https://beecord-ranks.stxrdy123.workers.dev";
-    private const string DesktopVersion = "2.3.0";
+    private const string DesktopVersion = "2.4.0";
 
     private readonly MainForm _form;
     private readonly HttpClient _http;
@@ -267,6 +267,7 @@ internal sealed partial class SkycordHost
             args.Add("--disable-gpu-vsync");
             args.Add("--use-angle=d3d11");
             args.Add("--gpu-rasterization-msaa-sample-count=0");
+            args.Add("--force-gpu-mem-available-mb=1024");
             args.Add("--disable-software-rasterizer");
             args.Add("--ignore-gpu-blocklist");
             args.Add("--enable-gpu-rasterization");
@@ -282,10 +283,8 @@ internal sealed partial class SkycordHost
         args.Add($"--js-flags=--max-old-space-size={effRamMb}");
 
         int threads = _bootResources["rasterThreads"]?.GetValue<int>() ?? 0;
-        if (threads >= 1 && threads <= 8)
-        {
-            args.Add($"--num-raster-threads={threads}");
-        }
+        int effThreads = (threads >= 1 && threads <= 8) ? threads : Math.Clamp(Environment.ProcessorCount / 2, 2, 4);
+        args.Add($"--num-raster-threads={effThreads}");
 
         int cacheMb = _bootResources["diskCacheMb"]?.GetValue<int>() ?? 0;
         if (cacheMb >= 32 && cacheMb <= 2048)
