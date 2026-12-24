@@ -172,16 +172,6 @@ window.Skycord.definePlugin({
         api.on(window, "pointerdown", bumpActivity, { passive: true, capture: true });
         api.on(window, "keydown", bumpActivity, { passive: true, capture: true });
         api.on(window, "wheel", bumpActivity, { passive: true, capture: true });
-        let lastMoveBump = 0;
-        api.on(window, "mousemove", () => {
-            const n = Date.now();
-            if (n - lastMoveBump > 2000) {
-                lastMoveBump = n;
-                const wasIdle = (n - lastActiveAt) > 45000;
-                lastActiveAt = n;
-                if (wasIdle && document.hasFocus() && !document.hidden) scheduleReport(350);
-            }
-        }, { passive: true, capture: true });
 
         const isScrolledNearBottom = () => {
             try {

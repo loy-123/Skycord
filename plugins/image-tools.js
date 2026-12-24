@@ -371,6 +371,8 @@ window.Skycord.definePlugin({
                 if (zoomModal && !zoomModal.isConnected) unbindZoomModal();
                 return;
             }
+            const cls = t.className;
+            if (typeof cls === "string" && (cls.includes("avatar") || cls.includes("emoji") || cls.includes("icon"))) return;
             if (zoomModal && zoomModal.isConnected && zoomModal.contains(t)) return;
             const modal = t.closest && t.closest(MODAL_SEL);
             if (!modal || modal.closest("#skycord-panel")) {

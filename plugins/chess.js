@@ -1848,6 +1848,7 @@ window.Skycord.definePlugin({
                         dragGhost.style.left = e.clientX + "px";
                         dragGhost.style.top = e.clientY + "px";
                         document.body.append(dragGhost);
+                        attachChessDrag();
                     } else {
                         selectedSq = -1;
                         legalForSel = [];
@@ -2240,13 +2241,15 @@ window.Skycord.definePlugin({
             renderSidebarBody();
         }
 
-        // ---------- Global Pointer Listeners for Drag-and-Drop ----------
-        api.on(window, "pointermove", e => {
+        // ---------- Pointer Listeners for Drag-and-Drop (attached ONLY while dragging a piece -> 0 idle overhead) ----------
+        let chessDragWired = false;
+        const onChessDragMove = e => {
             if (!dragGhost) return;
             dragGhost.style.left = e.clientX + "px";
             dragGhost.style.top = e.clientY + "px";
-        });
-        api.on(window, "pointerup", e => {
+        };
+        const onChessDragUp = e => {
+            detachChessDrag();
             if (!dragGhost) return;
             dragGhost.remove();
             dragGhost = null;
@@ -2258,9 +2261,22 @@ window.Skycord.definePlugin({
             if (!sqEl) return;
             const to = Number(sqEl.getAttribute("data-sq"));
             if (!Number.isNaN(to) && to !== from) tryPlayerMove(from, to);
-        });
+        };
+        function attachChessDrag() {
+            if (chessDragWired) return;
+            chessDragWired = true;
+            window.addEventListener("pointermove", onChessDragMove, { passive: true });
+            window.addEventListener("pointerup", onChessDragUp);
+        }
+        function detachChessDrag() {
+            if (!chessDragWired) return;
+            chessDragWired = false;
+            window.removeEventListener("pointermove", onChessDragMove);
+            window.removeEventListener("pointerup", onChessDragUp);
+        }
 
         function closeChess() {
+            detachChessDrag();
             stopClocks();
             stopPvpPoll();
             clearTimeout(botThinkTimer);

@@ -386,6 +386,8 @@ window.Skycord.definePlugin({
                 u.classList.remove("bdf-managed-ul");
                 u.style.removeProperty("--bdf-ul-min-h");
             }
+            for (const el of document.querySelectorAll(".bdf-frozen-scroller")) el.classList.remove("bdf-frozen-scroller");
+            for (const el of document.querySelectorAll(".bdf-scroll-host")) el.classList.remove("bdf-scroll-host");
             const rootContainer = document.getElementById("bdf-folders-container");
             if (rootContainer) rootContainer.remove();
         }
@@ -503,7 +505,29 @@ window.Skycord.definePlugin({
         };
 
         api.addStyle(`
-            /* Root wrapper anchored below Discord's top nav items */
+            /* Decoupled GPU-composited folder scroller (ZERO Discord React virtualizer onScroll while scrolling folders!) */
+            .bdf-scroll-host {
+                display: flex !important;
+                flex-direction: column !important;
+                min-height: 0 !important;
+                overflow: hidden !important;
+            }
+            .bdf-frozen-scroller {
+                position: relative !important;
+                flex: 0 0 auto !important;
+                height: auto !important;
+                min-height: 0 !important;
+                max-height: 220px !important;
+                overflow: hidden !important;
+                padding-bottom: 0 !important;
+                margin-bottom: 0 !important;
+            }
+            .bdf-frozen-scroller > ul.bdf-managed-ul {
+                height: auto !important;
+                min-height: 0 !important;
+                padding-bottom: 0 !important;
+                margin-bottom: 0 !important;
+            }
             .bdf-folders-root {
                 display: flex;
                 flex-direction: column;
@@ -512,6 +536,29 @@ window.Skycord.definePlugin({
                 padding: 0;
                 box-sizing: border-box;
                 contain: layout style;
+            }
+            #bdf-folders-container.bdf-folders-own-scroller {
+                flex: 1 1 0 !important;
+                min-height: 0 !important;
+                height: 0;
+                overflow-y: auto !important;
+                overflow-x: hidden !important;
+                overscroll-behavior: contain;
+                padding: 2px 0 132px 0 !important;
+                contain: strict;
+                will-change: scroll-position;
+                scrollbar-width: thin;
+                scrollbar-color: var(--scrollbar-thin-thumb, #262626) transparent;
+            }
+            #bdf-folders-container.bdf-folders-own-scroller::-webkit-scrollbar {
+                width: 6px;
+            }
+            #bdf-folders-container.bdf-folders-own-scroller::-webkit-scrollbar-track {
+                background: transparent;
+            }
+            #bdf-folders-container.bdf-folders-own-scroller::-webkit-scrollbar-thumb {
+                background: var(--scrollbar-thin-thumb, #262626);
+                border-radius: 4px;
             }
 
             .bdf-folder-block {
@@ -544,7 +591,7 @@ window.Skycord.definePlugin({
                 user-select: none;
                 position: relative;
                 box-sizing: border-box;
-                background: linear-gradient(90deg, color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 13%, transparent), transparent 78%);
+                background: color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 10%, transparent);
                 contain: layout style paint;
             }
             .bdf-folder-header.bdf-collapsed {
@@ -706,7 +753,7 @@ window.Skycord.definePlugin({
                 pointer-events: none;
             }
 
-            /* Shared DM Row Style (Folder members & Unfiled DMs) — zero hover transition & content-visibility for 500+ FPS scroll */
+            /* Shared DM Row Style (Folder members & Unfiled DMs) — pure static GPU-friendly rows, zero per-row layout stalls */
             .bdf-dm-item {
                 display: flex;
                 align-items: center;
@@ -723,8 +770,6 @@ window.Skycord.definePlugin({
                 text-decoration: none;
                 color: inherit;
                 contain: layout style;
-                content-visibility: auto;
-                contain-intrinsic-size: 0 42px;
             }
             .bdf-dm-item:hover {
                 background: var(--background-modifier-hover, rgba(255, 255, 255, 0.05));
@@ -1918,6 +1963,7 @@ window.Skycord.definePlugin({
             img.className = "bdf-dm-avatar";
             img.draggable = false;
             img.loading = "lazy";
+            img.decoding = "async";
             img.onerror = function () {
                 if (this.src !== "https://cdn.discordapp.com/embed/avatars/0.png") {
                     this.src = "https://cdn.discordapp.com/embed/avatars/0.png";
@@ -2468,53 +2514,78 @@ window.Skycord.definePlugin({
             }
         }
 
-        // ==================== Main Incremental Render (0-Lag Keyed Reuse) ====================
+        // ==================== Main Incremental Render (0-Lag Keyed Reuse, Decoupled GPU Scroller) ====================
+        function restoreNativeScroller(ul, nativeScroller, mountParent) {
+            if (ul) {
+                ul.classList.remove("bdf-managed-ul");
+                ul.style.removeProperty("--bdf-ul-min-h");
+            }
+            if (nativeScroller) nativeScroller.classList.remove("bdf-frozen-scroller");
+            if (mountParent) mountParent.classList.remove("bdf-scroll-host");
+        }
+
         function render() {
             if (!running) return;
             try {
                 const ul = getDMListUl();
                 if (!ul || !ul.parentElement) return;
 
-                const host = ul.parentElement;
-                const scroller = ul.closest('[class*="scroller_"]') || host;
-                ensureScrollPaging(scroller);
+                const nativeScroller = ul.closest('[class*="scroller_"], [class*="scrollerBase_"]') || ul.parentElement;
+                const mountParent = (nativeScroller && nativeScroller.parentElement) || ul.parentElement;
 
                 resolveStores();
                 extractChannelsFromFiber(ul);
 
                 // Strictly bind folders to the currently logged-in Discord account (hide completely when logged out)
                 if (!syncAccountFolders(ul, false)) {
-                    ul.classList.remove("bdf-managed-ul");
-                    ul.style.removeProperty("--bdf-ul-min-h");
+                    restoreNativeScroller(ul, nativeScroller, mountParent);
                     lastUnfiledIds = [];
-                    const oldRoot = host.querySelector("#bdf-folders-container") || document.getElementById("bdf-folders-container");
+                    const oldRoot = document.getElementById("bdf-folders-container");
                     if (oldRoot) oldRoot.remove();
                     return;
                 }
 
                 const visibleFolders = state.folders.filter(f => f.channelIds && f.channelIds.length > 0);
-                let rootContainer = host.querySelector("#bdf-folders-container") || document.getElementById("bdf-folders-container");
+                let rootContainer = document.getElementById("bdf-folders-container");
 
                 // Zero folders: return full control to Discord's native virtualized list
                 if (visibleFolders.length === 0) {
-                    ul.classList.remove("bdf-managed-ul");
-                    ul.style.removeProperty("--bdf-ul-min-h");
+                    restoreNativeScroller(ul, nativeScroller, mountParent);
                     lastUnfiledIds = [];
                     if (rootContainer) rootContainer.remove();
                     return;
                 }
 
+                // Freeze Discord's virtualized DM scroller at scrollTop=0 (top Friends/Requests/DM header only)
+                // and mount #bdf-folders-container as its own decoupled GPU-composited scroll sibling!
+                const canDecouple = !!(nativeScroller && mountParent && mountParent !== nativeScroller && nativeScroller !== ul);
                 ul.classList.add("bdf-managed-ul");
                 hideNativeUlRows(ul);
-                syncUlTopHeight(ul);
 
                 if (!rootContainer) {
                     rootContainer = document.createElement("div");
                     rootContainer.id = "bdf-folders-container";
                     rootContainer.className = "bdf-folders-root";
                 }
-                if (rootContainer.parentElement !== host || ul.nextElementSibling !== rootContainer) {
-                    host.insertBefore(rootContainer, ul.nextSibling);
+
+                if (canDecouple) {
+                    mountParent.classList.add("bdf-scroll-host");
+                    if (!nativeScroller.classList.contains("bdf-frozen-scroller")) {
+                        nativeScroller.classList.add("bdf-frozen-scroller");
+                        if (nativeScroller.scrollTop !== 0) nativeScroller.scrollTop = 0;
+                    }
+                    rootContainer.classList.add("bdf-folders-own-scroller");
+                    if (rootContainer.parentElement !== mountParent || nativeScroller.nextElementSibling !== rootContainer) {
+                        mountParent.insertBefore(rootContainer, nativeScroller.nextSibling);
+                    }
+                    ensureScrollPaging(rootContainer);
+                } else {
+                    rootContainer.classList.remove("bdf-folders-own-scroller");
+                    syncUlTopHeight(ul);
+                    if (rootContainer.parentElement !== ul.parentElement || ul.nextElementSibling !== rootContainer) {
+                        ul.parentElement.insertBefore(rootContainer, ul.nextSibling);
+                    }
+                    ensureScrollPaging(nativeScroller);
                 }
 
                 let unfiledSection = rootContainer.querySelector("#bdf-unfiled-section");
@@ -2732,6 +2803,20 @@ window.Skycord.definePlugin({
             if (dragState || (t && t.closest && t.closest(DM_AREA_SEL))) e.preventDefault();
         };
 
+        let dragMoveAttached = false;
+        function attachDragMove() {
+            if (dragMoveAttached) return;
+            dragMoveAttached = true;
+            document.addEventListener("mousemove", onDragMouseMove, { passive: true });
+            document.addEventListener("mouseup", onDragMouseUp);
+        }
+        function detachDragMove() {
+            if (!dragMoveAttached) return;
+            dragMoveAttached = false;
+            document.removeEventListener("mousemove", onDragMouseMove);
+            document.removeEventListener("mouseup", onDragMouseUp);
+        }
+
         const onDragMouseDown = (e) => {
             if (!running || e.button !== 0) return;
             const t = e.target;
@@ -2744,6 +2829,7 @@ window.Skycord.definePlugin({
                 const folder = findFolderById(fId);
                 if (folder) {
                     dragState = { type: "folder", folderId: fId, folder, sourceEl: folderHeader, startX: e.clientX, startY: e.clientY, isDragging: false };
+                    attachDragMove();
                     return;
                 }
             }
@@ -2764,6 +2850,7 @@ window.Skycord.definePlugin({
                 startY: e.clientY,
                 isDragging: false
             };
+            attachDragMove();
         };
 
         function performDragHitTest() {
@@ -2912,6 +2999,7 @@ window.Skycord.definePlugin({
         };
 
         const onDragMouseUp = () => {
+            detachDragMove();
             if (!dragState) return;
             try {
                 if (dragMoveRaf) performDragHitTest();
@@ -3009,8 +3097,6 @@ window.Skycord.definePlugin({
 
         document.addEventListener("dragstart", onDragStart, true);
         document.addEventListener("mousedown", onDragMouseDown, true);
-        document.addEventListener("mousemove", onDragMouseMove);
-        document.addEventListener("mouseup", onDragMouseUp);
         document.addEventListener("click", onDragClick, true);
 
         // ==================== Unified Pretty Context Menu ====================
@@ -3555,14 +3641,13 @@ window.Skycord.definePlugin({
                             const added = muts[i].addedNodes;
                             for (let j = 0; j < added.length; j++) tagNativeUlChild(added[j]);
                         }
-                        syncUlTopHeight(ul, false);
-                        scheduleReconcile(240);
+                        if (!stores.privateSort) scheduleReconcile(260);
                     });
                     mutationObserver.observe(ul, { childList: true });
                     requestAnimationFrame(() => { if (running) render(); });
                 } else if (ul.parentElement && activeAccountId && state.folders.length > 0) {
-                    const rootContainer = ul.parentElement.querySelector("#bdf-folders-container");
-                    if (!rootContainer || ul.nextElementSibling !== rootContainer) render();
+                    const rootContainer = document.getElementById("bdf-folders-container");
+                    if (!rootContainer || !rootContainer.isConnected) render();
                 }
             }
             return !!ul;
@@ -3590,10 +3675,9 @@ window.Skycord.definePlugin({
                 activeScroller = null;
             }
 
+            detachDragMove();
             document.removeEventListener("dragstart", onDragStart, true);
             document.removeEventListener("mousedown", onDragMouseDown, true);
-            document.removeEventListener("mousemove", onDragMouseMove);
-            document.removeEventListener("mouseup", onDragMouseUp);
             document.removeEventListener("click", onDragClick, true);
             document.removeEventListener("contextmenu", onFolderCtx, true);
             document.removeEventListener("mousedown", onMenuDocClick, true);
@@ -3621,6 +3705,8 @@ window.Skycord.definePlugin({
                 u.classList.remove("bdf-managed-ul");
                 u.style.removeProperty("--bdf-ul-min-h");
             }
+            for (const el of document.querySelectorAll(".bdf-frozen-scroller")) el.classList.remove("bdf-frozen-scroller");
+            for (const el of document.querySelectorAll(".bdf-scroll-host")) el.classList.remove("bdf-scroll-host");
             const rootContainer = document.getElementById("bdf-folders-container");
             if (rootContainer) rootContainer.remove();
         });

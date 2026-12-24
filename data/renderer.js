@@ -1177,9 +1177,9 @@
         if (t.id === "skycord-panel" || t.id === "bdf-folders-container" || t.id === "skycord-scrolltools"
             || t.id === "skycord-clock" || t.id === "skycord-calltimer" || t.id === "sc-tel-hud" || t.id === "sc-net-hud"
             || t.classList?.contains("bcc-pill") || t.classList?.contains("bc-rank-badge") || t.classList?.contains("sc-qt-float")
-            || t.classList?.contains("bdf-managed-ul") || t.classList?.contains("bdf-dm-item") || t.classList?.contains("bdf-folder-block")
+            || t.classList?.contains("bdf-managed-ul") || t.classList?.contains("bdf-frozen-scroller") || t.classList?.contains("bdf-dm-item") || t.classList?.contains("bdf-folder-block")
             || t.classList?.contains("bc-sfa") || t.classList?.contains("bc-sfa-tag") || t.classList?.contains("bc-enc-dec")) return true;
-        return !!(t.closest && t.closest('[role="textbox"], #skycord-panel, #bdf-folders-container, ul.bdf-managed-ul, #bc-at-popover, #bc-ac-popover, #skycord-spotify, #sc-tel-hud, #sc-net-hud, #skycord-clock, #skycord-calltimer, #sc-zen-pill, #sc-macro-pop, .sc-island, .sc-cmdk-backdrop, .sc-dd-menu, .sc-bm-btn, .sc-qt-float, .sc-mc-bar, .sc-real-uname, .bc-sfa, .bc-sfa-tag, .bc-enc-dec, .bc-cd, .bc-motd, .bc-st-host, .skycord-toast, .bsp-card, .bsp-anim-stage, [data-blx-svg], [class*="typing_"], [class*="tooltip_"], [class*="reactions_"], [class*="buttonContainer_"], [class*="slateTextArea_"]'));
+        return !!(t.closest && t.closest('[role="textbox"], #skycord-panel, #bdf-folders-container, ul.bdf-managed-ul, .bdf-frozen-scroller, #bc-at-popover, #bc-ac-popover, #skycord-spotify, #sc-tel-hud, #sc-net-hud, #skycord-clock, #skycord-calltimer, #sc-zen-pill, #sc-macro-pop, .sc-island, .sc-cmdk-backdrop, .sc-dd-menu, .sc-bm-btn, .sc-qt-float, .sc-mc-bar, .sc-real-uname, .bc-sfa, .bc-sfa-tag, .bc-enc-dec, .bc-cd, .bc-motd, .bc-st-host, .skycord-toast, .bsp-card, .bsp-anim-stage, [data-blx-svg], [class*="typing_"], [class*="tooltip_"], [class*="reactions_"], [class*="buttonContainer_"], [class*="slateTextArea_"]'));
     };
     function addDomWatcher(fn, opts, owner) {
         const throttle = opts && opts.throttle != null ? Math.max(0, Number(opts.throttle) || 0) : DEFAULT_DOM_THROTTLE;
@@ -1188,7 +1188,7 @@
         if (!domMO && document.documentElement) {
             domMO = new MutationObserver(recs => {
                 if (document.hidden || !domWatchers.size) return;
-                if (recs && recs.length && recs.length <= 28) {
+                if (recs && recs.length && recs.length <= 80) {
                     let dirty = false;
                     for (let i = 0; i < recs.length; i++) {
                         if (!isIgnoredDomTarget(recs[i].target)) { dirty = true; break; }

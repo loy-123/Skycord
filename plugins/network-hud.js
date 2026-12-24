@@ -73,28 +73,32 @@ window.Skycord.definePlugin({
             applyCompact();
         });
 
-        // Smooth drag
+        // Smooth drag (mousemove/mouseup attached ONLY during active drag -> 0 idle overhead)
         let dragging = false, sx = 0, sy = 0, sr = 0, st = 0;
+        const onHudMove = e => {
+            if (!dragging) return;
+            clampPos(sr - (e.clientX - sx), st + (e.clientY - sy));
+        };
+        const endDrag = () => {
+            if (!dragging) return;
+            dragging = false;
+            window.removeEventListener("mousemove", onHudMove);
+            window.removeEventListener("mouseup", endDrag);
+            window.removeEventListener("blur", endDrag);
+            api.settings.set("x", Math.round(parseFloat(hud.style.right) || 18));
+            api.settings.set("y", Math.round(parseFloat(hud.style.top) || 48));
+        };
         hud.addEventListener("mousedown", e => {
             if (e.button !== 0) return;
             dragging = true;
             sx = e.clientX; sy = e.clientY;
             sr = parseFloat(hud.style.right) || 18;
             st = parseFloat(hud.style.top) || 48;
+            window.addEventListener("mousemove", onHudMove, { passive: true });
+            window.addEventListener("mouseup", endDrag);
+            window.addEventListener("blur", endDrag);
             e.preventDefault();
         });
-        api.on(window, "mousemove", e => {
-            if (!dragging) return;
-            clampPos(sr - (e.clientX - sx), st + (e.clientY - sy));
-        }, { passive: true });
-        const endDrag = () => {
-            if (!dragging) return;
-            dragging = false;
-            api.settings.set("x", Math.round(parseFloat(hud.style.right) || 18));
-            api.settings.set("y", Math.round(parseFloat(hud.style.top) || 48));
-        };
-        api.on(window, "mouseup", endDrag);
-        api.on(window, "blur", endDrag);
         api.on(window, "resize", () => clampPos(parseFloat(hud.style.right) || 18, parseFloat(hud.style.top) || 48), { passive: true });
 
         // Ultra-lightweight uncapped FPS counter (updates isolated GPU layer at 500ms cadence, pauses when hidden)
@@ -173,6 +177,7 @@ window.Skycord.definePlugin({
         update();
 
         api.cleanup(() => {
+            endDrag();
             clearInterval(iv);
             if (raf) cancelAnimationFrame(raf);
             this.__refresh = null;
