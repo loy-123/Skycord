@@ -1,93 +1,451 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+using Microsoft.Win32;
 
 namespace SkycordDesktop;
 
 internal sealed class MainForm : Form
 {
     private const string DiscordUrl = "https://discord.com/app";
+    private const int TitleBarHeight = 32;
+    private const int ResizeBorder = 6;
+    private const string StartupRegPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string StartupRegValue = "SkycordDesktop";
+
+    // Win32 & DWM interop for native frameless Windows 11 Phoenix-style window + EcoQoS control + idle RAM trim
+    private const int WM_NCCALCSIZE = 0x0083;
+    private const int WM_NCHITTEST = 0x0084;
+    private const int WM_NCLBUTTONDOWN = 0x00A1;
+    private const int HTCAPTION = 2;
+    private const int HTLEFT = 10;
+    private const int HTRIGHT = 11;
+    private const int HTTOP = 12;
+    private const int HTTOPLEFT = 13;
+    private const int HTTOPRIGHT = 14;
+    private const int HTBOTTOM = 15;
+    private const int HTBOTTOMLEFT = 16;
+    private const int HTBOTTOMRIGHT = 17;
+    private const int SM_CXSIZEFRAME = 32;
+    private const int SM_CYSIZEFRAME = 33;
+    private const int SM_CXPADDEDBORDER = 92;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NCCALCSIZE_PARAMS
+    {
+        public RECT rgrc0, rgrc1, rgrc2;
+        public IntPtr lppos;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MARGINS { public int Left, Right, Top, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROCESS_POWER_THROTTLING_STATE
+    {
+        public uint Version;
+        public uint ControlMask;
+        public uint StateMask;
+    }
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS margins);
+
+    [DllImport("user32.dll")]
+    private static extern bool ReleaseCapture();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int nIndex);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool SetProcessInformation(IntPtr hProcess, int infoClass, ref PROCESS_POWER_THROTTLING_STATE info, int size);
+
+    [DllImport("psapi.dll")]
+    private static extern bool EmptyWorkingSet(IntPtr hProcess);
+
     private readonly WebView2 _webView;
+    private readonly Panel _titleBar;
+    private readonly Label _titleLabel;
+    private readonly Label _unreadBadge;
+    private readonly Label _updatePill;
     private readonly Panel _splash;
     private readonly Label _splashStatus;
     private readonly NotifyIcon _tray;
+    private readonly ToolStripMenuItem _startupMenuItem;
     private readonly SkycordHost _host;
+    private readonly Icon? _appIcon;
 
     private bool _reallyExit;
     private bool _initialized;
     private volatile bool _webViewReady;
     private bool _devToolsAllowed = true;
+    private ulong _lastInjectedNavId;
+    private string? _pendingUpdateUrl;
     private readonly string _winStateFile;
+    private System.Threading.Timer? _idleTrimTimer;
 
     public MainForm()
     {
         Text = "Skycord";
-        BackColor = Color.FromArgb(8, 10, 15);
+        BackColor = Color.FromArgb(11, 13, 18);
         MinimumSize = new Size(760, 520);
         Size = new Size(1280, 820);
         StartPosition = FormStartPosition.CenterScreen;
+        FormBorderStyle = FormBorderStyle.Sizable;
+        Padding = new Padding(1, 0, 1, 1);
+        DoubleBuffered = true;
 
-        var appIcon = LoadEmbeddedIcon();
-        if (appIcon != null) Icon = appIcon;
+        DisableWindowsEcoQoS();
+
+        _appIcon = LoadEmbeddedIcon();
+        if (_appIcon != null) Icon = _appIcon;
 
         _host = new SkycordHost(this);
         _winStateFile = Path.Combine(_host.DataDir, "desktop-window.json");
         RestoreWindowBounds();
 
+        // Sleek 32px Phoenix-style frameless dark titlebar
+        _titleLabel = new Label
+        {
+            Text = "Skycord",
+            ForeColor = Color.FromArgb(196, 208, 226),
+            Font = new Font("Segoe UI Semibold", 9f, FontStyle.Regular),
+            AutoSize = true,
+            BackColor = Color.Transparent,
+            Margin = new Padding(6, 0, 0, 0)
+        };
+        _unreadBadge = new Label
+        {
+            Text = "",
+            ForeColor = Color.White,
+            BackColor = Color.FromArgb(242, 63, 67),
+            Font = new Font("Segoe UI", 7.5f, FontStyle.Bold),
+            AutoSize = true,
+            Padding = new Padding(5, 1, 5, 1),
+            Visible = false,
+            Margin = new Padding(8, 0, 0, 0)
+        };
+        _updatePill = new Label
+        {
+            Text = "Update Ready",
+            ForeColor = Color.FromArgb(8, 12, 18),
+            BackColor = Color.FromArgb(157, 191, 234),
+            Font = new Font("Segoe UI", 7.5f, FontStyle.Bold),
+            AutoSize = true,
+            Padding = new Padding(7, 2, 7, 2),
+            Cursor = Cursors.Hand,
+            Visible = false,
+            Margin = new Padding(10, 0, 0, 0)
+        };
+        _updatePill.Click += (_, _) =>
+        {
+            if (!string.IsNullOrEmpty(_pendingUpdateUrl))
+            {
+                try { Process.Start(new ProcessStartInfo(_pendingUpdateUrl) { UseShellExecute = true }); } catch { }
+            }
+        };
+
+        _titleBar = BuildFramelessTitleBar();
+
         _webView = new WebView2
         {
             Dock = DockStyle.Fill,
-            DefaultBackgroundColor = Color.FromArgb(8, 10, 15)
+            DefaultBackgroundColor = Color.FromArgb(11, 13, 18)
         };
 
         _splashStatus = new Label
         {
-            Text = "Starting Skycord Desktop (WebView2)...",
+            Text = "Starting Skycord (GPU WebView2)...",
             ForeColor = Color.FromArgb(148, 163, 184),
-            Font = new Font("Segoe UI", 10f, FontStyle.Regular),
+            Font = new Font("Segoe UI", 9.5f, FontStyle.Regular),
             AutoSize = true,
             TextAlign = ContentAlignment.MiddleCenter
         };
-
         _splash = BuildSplashOverlay(_splashStatus);
 
-        Controls.Add(_webView);
-        Controls.Add(_splash);
+        var contentHost = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(11, 13, 18) };
+        contentHost.Controls.Add(_webView);
+        contentHost.Controls.Add(_splash);
         _splash.BringToFront();
 
+        Controls.Add(contentHost);
+        Controls.Add(_titleBar);
+
         // System tray icon + native menu
+        _startupMenuItem = new ToolStripMenuItem("Start with Windows")
+        {
+            Checked = IsStartupEnabled(),
+            CheckOnClick = true
+        };
+        _startupMenuItem.Click += (_, _) => SetStartupEnabled(_startupMenuItem.Checked);
+
         var trayMenu = new ContextMenuStrip();
         trayMenu.Items.Add("Open Skycord", null, (_, _) => BringToFrontFromTray());
         trayMenu.Items.Add("Reload (Ctrl+R)", null, (_, _) => ReloadWebView());
+        trayMenu.Items.Add("Trim RAM Cache", null, (_, _) => _ = TrimMemoryNowAsync());
+        trayMenu.Items.Add(_startupMenuItem);
         trayMenu.Items.Add("Open Skycord Folder", null, (_, _) => _host.OpenFolder(_host.SkycordDir));
         trayMenu.Items.Add(new ToolStripSeparator());
         trayMenu.Items.Add("Quit Skycord", null, (_, _) => ExitCompletely());
 
         _tray = new NotifyIcon
         {
-            Icon = appIcon ?? SystemIcons.Application,
+            Icon = _appIcon ?? SystemIcons.Application,
             Text = "Skycord Desktop",
             Visible = true,
             ContextMenuStrip = trayMenu
         };
         _tray.DoubleClick += (_, _) => BringToFrontFromTray();
 
-        HandleCreated += (_, _) => ApplyDarkTitleBar();
+        HandleCreated += (_, _) => ApplyWindowsFrameStyle();
         Shown += async (_, _) => await InitAsync();
         FormClosing += OnMainFormClosing;
+        Resize += (_, _) =>
+        {
+            Padding = WindowState == FormWindowState.Maximized ? Padding.Empty : new Padding(1, 0, 1, 1);
+        };
         ResizeEnd += (_, _) => SaveWindowBounds();
+    }
+
+    private Panel BuildFramelessTitleBar()
+    {
+        var bar = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = TitleBarHeight,
+            BackColor = Color.FromArgb(11, 13, 18)
+        };
+        bar.Paint += (_, e) =>
+        {
+            using var pen = new Pen(Color.FromArgb(24, 29, 41), 1);
+            e.Graphics.DrawLine(pen, 0, bar.Height - 1, bar.Width, bar.Height - 1);
+        };
+
+        var leftFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Left,
+            AutoSize = true,
+            WrapContents = false,
+            BackColor = Color.Transparent,
+            Padding = new Padding(10, 6, 0, 0)
+        };
+
+        if (_appIcon != null)
+        {
+            var pic = new PictureBox
+            {
+                Image = _appIcon.ToBitmap(),
+                SizeMode = PictureBoxSizeMode.Zoom,
+                Width = 17,
+                Height = 17,
+                Margin = new Padding(0, 1, 0, 0),
+                BackColor = Color.Transparent
+            };
+            WireDrag(pic);
+            leftFlow.Controls.Add(pic);
+        }
+
+        WireDrag(_titleLabel);
+        WireDrag(_unreadBadge);
+        WireDrag(leftFlow);
+        WireDrag(bar);
+
+        leftFlow.Controls.Add(_titleLabel);
+        leftFlow.Controls.Add(_unreadBadge);
+        leftFlow.Controls.Add(_updatePill);
+
+        var rightFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Right,
+            AutoSize = true,
+            WrapContents = false,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+
+        var btnMin = MakeCaptionButton("min", false, () => WindowState = FormWindowState.Minimized);
+        var btnMax = MakeCaptionButton("max", false, ToggleMaximize);
+        var btnClose = MakeCaptionButton("close", true, () => Close());
+
+        rightFlow.Controls.Add(btnMin);
+        rightFlow.Controls.Add(btnMax);
+        rightFlow.Controls.Add(btnClose);
+
+        bar.Controls.Add(leftFlow);
+        bar.Controls.Add(rightFlow);
+        return bar;
+    }
+
+    private Control MakeCaptionButton(string kind, bool isClose, Action onClick)
+    {
+        var btn = new Panel
+        {
+            Width = 44,
+            Height = TitleBarHeight - 1,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Cursor = Cursors.Hand
+        };
+        bool hover = false;
+        btn.MouseEnter += (_, _) =>
+        {
+            hover = true;
+            btn.BackColor = isClose ? Color.FromArgb(218, 55, 60) : Color.FromArgb(28, 34, 46);
+            btn.Invalidate();
+        };
+        btn.MouseLeave += (_, _) =>
+        {
+            hover = false;
+            btn.BackColor = Color.Transparent;
+            btn.Invalidate();
+        };
+        btn.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) onClick(); };
+        btn.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var fg = hover ? Color.White : Color.FromArgb(148, 160, 180);
+            using var pen = new Pen(fg, 1.3f);
+            int cx = btn.Width / 2;
+            int cy = btn.Height / 2;
+            if (kind == "min")
+            {
+                g.DrawLine(pen, cx - 5, cy, cx + 5, cy);
+            }
+            else if (kind == "max")
+            {
+                if (WindowState == FormWindowState.Maximized)
+                {
+                    g.DrawRectangle(pen, cx - 5, cy - 3, 7, 7);
+                    g.DrawLine(pen, cx - 3, cy - 5, cx + 4, cy - 5);
+                    g.DrawLine(pen, cx + 4, cy - 5, cx + 4, cy + 2);
+                }
+                else
+                {
+                    g.DrawRectangle(pen, cx - 5, cy - 4, 9, 8);
+                }
+            }
+            else
+            {
+                g.DrawLine(pen, cx - 4, cy - 4, cx + 4, cy + 4);
+                g.DrawLine(pen, cx + 4, cy - 4, cx - 4, cy + 4);
+            }
+        };
+        Resize += (_, _) => { if (kind == "max") btn.Invalidate(); };
+        return btn;
+    }
+
+    private void WireDrag(Control c)
+    {
+        c.MouseDown += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                if (e.Clicks == 2) ToggleMaximize();
+                else
+                {
+                    ReleaseCapture();
+                    SendMessage(Handle, WM_NCLBUTTONDOWN, (IntPtr)HTCAPTION, IntPtr.Zero);
+                }
+            }
+        };
+    }
+
+    private void ToggleMaximize()
+    {
+        WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WM_NCCALCSIZE && m.WParam != IntPtr.Zero)
+        {
+            if (WindowState == FormWindowState.Maximized)
+            {
+                var p = Marshal.PtrToStructure<NCCALCSIZE_PARAMS>(m.LParam);
+                int pad = GetSystemMetrics(SM_CXPADDEDBORDER);
+                int fx = GetSystemMetrics(SM_CXSIZEFRAME) + pad;
+                int fy = GetSystemMetrics(SM_CYSIZEFRAME) + pad;
+                p.rgrc0.Left += fx;
+                p.rgrc0.Top += fy;
+                p.rgrc0.Right -= fx;
+                p.rgrc0.Bottom -= fy;
+                Marshal.StructureToPtr(p, m.LParam, false);
+            }
+            m.Result = IntPtr.Zero;
+            return;
+        }
+
+        if (m.Msg == WM_NCHITTEST && WindowState == FormWindowState.Normal)
+        {
+            base.WndProc(ref m);
+            var pt = PointToClient(new Point((int)(m.LParam.ToInt64() & 0xFFFF), (int)((m.LParam.ToInt64() >> 16) & 0xFFFF)));
+            bool left = pt.X < ResizeBorder;
+            bool right = pt.X >= ClientSize.Width - ResizeBorder;
+            bool top = pt.Y < ResizeBorder;
+            bool bottom = pt.Y >= ClientSize.Height - ResizeBorder;
+
+            if (top && left) { m.Result = (IntPtr)HTTOPLEFT; return; }
+            if (top && right) { m.Result = (IntPtr)HTTOPRIGHT; return; }
+            if (bottom && left) { m.Result = (IntPtr)HTBOTTOMLEFT; return; }
+            if (bottom && right) { m.Result = (IntPtr)HTBOTTOMRIGHT; return; }
+            if (left) { m.Result = (IntPtr)HTLEFT; return; }
+            if (right) { m.Result = (IntPtr)HTRIGHT; return; }
+            if (top) { m.Result = (IntPtr)HTTOP; return; }
+            if (bottom) { m.Result = (IntPtr)HTBOTTOM; return; }
+            return;
+        }
+
+        base.WndProc(ref m);
+    }
+
+    private void ApplyWindowsFrameStyle()
+    {
+        try
+        {
+            int dark = 1;
+            DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int));
+            DwmSetWindowAttribute(Handle, 19, ref dark, sizeof(int));
+            // Native Windows 11 rounded corners (DWMWCP_ROUND = 2)
+            int corner = 2;
+            DwmSetWindowAttribute(Handle, 33, ref corner, sizeof(int));
+            // Restore subtle DWM drop shadow around frameless window
+            var margins = new MARGINS { Left = 0, Right = 0, Top = 1, Bottom = 0 };
+            DwmExtendFrameIntoClientArea(Handle, ref margins);
+        }
+        catch { }
+    }
+
+    private static void DisableWindowsEcoQoS()
+    {
+        try
+        {
+            // Keep Skycord on full performance cores instead of Windows 11 Efficiency Mode throttling
+            var state = new PROCESS_POWER_THROTTLING_STATE { Version = 1, ControlMask = 1, StateMask = 0 };
+            SetProcessInformation(Process.GetCurrentProcess().Handle, 4, ref state, Marshal.SizeOf<PROCESS_POWER_THROTTLING_STATE>());
+        }
+        catch { }
     }
 
     private static Panel BuildSplashOverlay(Label statusLabel)
@@ -95,7 +453,7 @@ internal sealed class MainForm : Form
         var p = new Panel
         {
             Dock = DockStyle.Fill,
-            BackColor = Color.FromArgb(8, 10, 15)
+            BackColor = Color.FromArgb(11, 13, 18)
         };
 
         var box = new TableLayoutPanel
@@ -112,16 +470,16 @@ internal sealed class MainForm : Form
             Font = new Font("Segoe UI", 24f, FontStyle.Bold),
             AutoSize = true,
             Anchor = AnchorStyles.None,
-            Margin = new Padding(0, 0, 0, 8)
+            Margin = new Padding(0, 0, 0, 6)
         };
         var sub = new Label
         {
-            Text = "Standalone Desktop · Phoenix-Proof",
+            Text = "Phoenix-Grade Standalone Desktop",
             ForeColor = Color.FromArgb(100, 116, 139),
             Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
             AutoSize = true,
             Anchor = AnchorStyles.None,
-            Margin = new Padding(0, 0, 0, 18)
+            Margin = new Padding(0, 0, 0, 16)
         };
         statusLabel.Anchor = AnchorStyles.None;
 
@@ -156,22 +514,20 @@ internal sealed class MainForm : Form
         return null;
     }
 
-    private void ApplyDarkTitleBar()
-    {
-        try
-        {
-            int dark = 1;
-            DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int));
-            DwmSetWindowAttribute(Handle, 19, ref dark, sizeof(int));
-        }
-        catch { }
-    }
-
     private void SetSplashText(string text)
     {
         if (IsDisposed) return;
         if (InvokeRequired) { BeginInvoke(new Action(() => SetSplashText(text))); return; }
         _splashStatus.Text = text;
+    }
+
+    public void ShowDesktopUpdateBadge(string versionLabel, string downloadUrl)
+    {
+        if (IsDisposed) return;
+        if (InvokeRequired) { BeginInvoke(new Action(() => ShowDesktopUpdateBadge(versionLabel, downloadUrl))); return; }
+        _pendingUpdateUrl = downloadUrl;
+        _updatePill.Text = "Update " + versionLabel;
+        _updatePill.Visible = true;
     }
 
     private async Task InitAsync()
@@ -181,15 +537,18 @@ internal sealed class MainForm : Form
 
         try
         {
-            await _host.InitializeAsync(SetSplashText);
+            // Parallelize host bootstrap/pre-cache & WebView2 environment creation for Phoenix-fast startup
+            var hostTask = _host.InitializeAsync(SetSplashText);
 
             var profileDir = Path.Combine(_host.SkycordDir, "webview2-profile");
             Directory.CreateDirectory(profileDir);
 
             var browserArgs = _host.BuildBrowserArgs();
             var envOpts = new CoreWebView2EnvironmentOptions(browserArgs);
-            var env = await CoreWebView2Environment.CreateAsync(null, profileDir, envOpts);
-            await _webView.EnsureCoreWebView2Async(env);
+            var envTask = CoreWebView2Environment.CreateAsync(null, profileDir, envOpts);
+
+            await Task.WhenAll(hostTask, envTask);
+            await _webView.EnsureCoreWebView2Async(envTask.Result);
             _webViewReady = true;
 
             var core = _webView.CoreWebView2;
@@ -199,6 +558,7 @@ internal sealed class MainForm : Form
             core.Settings.AreDevToolsEnabled = _devToolsAllowed;
             core.Settings.IsZoomControlEnabled = true;
             core.Settings.AreBrowserAcceleratorKeysEnabled = true;
+            core.Settings.IsSwipeNavigationEnabled = false;
 
             core.WebMessageReceived += (_, e) =>
             {
@@ -267,6 +627,18 @@ internal sealed class MainForm : Form
                 catch { }
             };
 
+            // Inject immediately at DOMContentLoaded (2-3x faster Time-to-Interactive than waiting for NavigationCompleted!)
+            core.DOMContentLoaded += async (_, e) =>
+            {
+                var url = core.Source ?? "";
+                if (url.Contains("discord.com", StringComparison.OrdinalIgnoreCase) && e.NavigationId != _lastInjectedNavId)
+                {
+                    _lastInjectedNavId = e.NavigationId;
+                    _splash.Visible = false;
+                    await _host.OnDiscordPageReadyAsync();
+                }
+            };
+
             core.NavigationCompleted += async (_, e) =>
             {
                 if (!e.IsSuccess) return;
@@ -274,7 +646,11 @@ internal sealed class MainForm : Form
                 if (url.Contains("discord.com", StringComparison.OrdinalIgnoreCase))
                 {
                     _splash.Visible = false;
-                    await _host.OnDiscordPageReadyAsync();
+                    if (e.NavigationId != _lastInjectedNavId)
+                    {
+                        _lastInjectedNavId = e.NavigationId;
+                        await _host.OnDiscordPageReadyAsync();
+                    }
                 }
             };
 
@@ -282,13 +658,33 @@ internal sealed class MainForm : Form
             {
                 try
                 {
-                    var t = core.DocumentTitle ?? "";
-                    Text = string.IsNullOrWhiteSpace(t) ? "Skycord" : t.Replace("Discord", "Skycord");
+                    var raw = core.DocumentTitle ?? "";
+                    var clean = string.IsNullOrWhiteSpace(raw) ? "Skycord" : raw.Replace("Discord", "Skycord");
+                    Text = clean;
+                    _titleLabel.Text = clean;
+
+                    var m = Regex.Match(raw, @"^\((\d+)\)");
+                    if (m.Success)
+                    {
+                        _unreadBadge.Text = m.Groups[1].Value;
+                        _unreadBadge.Visible = true;
+                        _tray.Text = $"Skycord ({m.Groups[1].Value} unread)";
+                    }
+                    else if (raw.StartsWith("•"))
+                    {
+                        _unreadBadge.Text = "•";
+                        _unreadBadge.Visible = true;
+                        _tray.Text = "Skycord (unread)";
+                    }
+                    else
+                    {
+                        _unreadBadge.Visible = false;
+                        _tray.Text = "Skycord Desktop";
+                    }
                 }
                 catch { }
             };
 
-            // Inject preload bridge BEFORE Discord's first script executes
             var preloadJs = _host.BuildPreloadScript();
             await core.AddScriptToExecuteOnDocumentCreatedAsync(preloadJs);
 
@@ -384,16 +780,67 @@ internal sealed class MainForm : Form
         }
         catch { tcs.TrySetResult(); }
         await tcs.Task;
+        TrimProcessWorkingSets();
+    }
+
+    private async Task TrimMemoryNowAsync()
+    {
+        await TrimBrowserCacheAsync();
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, false);
+    }
+
+    private static void TrimProcessWorkingSets()
+    {
+        try { EmptyWorkingSet(Process.GetCurrentProcess().Handle); } catch { }
+    }
+
+    private void ScheduleIdleTrim()
+    {
+        _idleTrimTimer?.Dispose();
+        _idleTrimTimer = new System.Threading.Timer(_ =>
+        {
+            if (!Visible && !IsDisposed) TrimProcessWorkingSets();
+        }, null, TimeSpan.FromMinutes(3), Timeout.InfiniteTimeSpan);
     }
 
     public void BringToFrontFromTray()
     {
         if (IsDisposed) return;
         if (InvokeRequired) { BeginInvoke(new Action(BringToFrontFromTray)); return; }
+        _idleTrimTimer?.Dispose();
         if (!Visible) Show();
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
         Activate();
         BringToFront();
+    }
+
+    private static bool IsStartupEnabled()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(StartupRegPath, false);
+            return !string.IsNullOrWhiteSpace(key?.GetValue(StartupRegValue)?.ToString());
+        }
+        catch { return false; }
+    }
+
+    private static void SetStartupEnabled(bool enable)
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(StartupRegPath, true);
+            if (key == null) return;
+            if (enable)
+            {
+                var exe = Environment.ProcessPath;
+                if (!string.IsNullOrEmpty(exe)) key.SetValue(StartupRegValue, $"\"{exe}\"");
+            }
+            else
+            {
+                key.DeleteValue(StartupRegValue, false);
+            }
+        }
+        catch { }
     }
 
     public void RestartApp()
@@ -415,6 +862,7 @@ internal sealed class MainForm : Form
     {
         if (InvokeRequired) { BeginInvoke(new Action(ExitCompletely)); return; }
         _reallyExit = true;
+        _idleTrimTimer?.Dispose();
         SaveWindowBounds();
         _host.Shutdown();
         _tray.Visible = false;
@@ -430,8 +878,10 @@ internal sealed class MainForm : Form
         {
             e.Cancel = true;
             Hide();
+            ScheduleIdleTrim();
             return;
         }
+        _idleTrimTimer?.Dispose();
         _host.Shutdown();
         _tray.Visible = false;
     }

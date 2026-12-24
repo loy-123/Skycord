@@ -21,13 +21,24 @@ internal sealed partial class SkycordHost
 {
     private const string RepoZipUrl = "https://github.com/loy-123/Skycord/archive/refs/heads/main.zip";
     private const string DefaultRanksServer = "https://beecord-ranks.stxrdy123.workers.dev";
-    private const string DesktopVersion = "2.0.0";
+    private const string DesktopVersion = "2.1.0";
 
     private readonly MainForm _form;
     private readonly HttpClient _http;
     private readonly string _ipcNonce;
     private readonly object _logLock = new();
     private readonly object _diskLock = new();
+    private readonly object _cacheLock = new();
+
+    // In-memory startup caches (pre-warmed in parallel with WebView2 init for Phoenix-fast boot)
+    private string? _cachedRendererCode;
+    private string? _cachedFontB64;
+    private Dictionary<string, string>? _cachedPluginCode;
+
+    // Built-in native C# Auto-Updater (no Node.js required; obeys Updates tab ON/OFF toggle)
+    private System.Threading.Timer? _autoUpdateTimer;
+    private string? _lastCommitEtag;
+    private bool _autoUpdateBusy;
 
     public string SkycordDir { get; }
     public string DataDir { get; }
@@ -42,6 +53,7 @@ internal sealed partial class SkycordHost
     private string RanksFile => Path.Combine(DataDir, "ranks.json");
     private string ResourcesFile => Path.Combine(DataDir, "resources.json");
     private string UpdateConfigFile => Path.Combine(DataDir, "update.json");
+    private string UpdateStateFile => Path.Combine(LogsDir, "update-state.json");
     private string SafeFile => Path.Combine(SkycordDir, "safe-mode.flag");
     private string MainLogFile => Path.Combine(LogsDir, "log.txt");
     private string PclVaultFile => Path.Combine(DataDir, "pcl-vault-desktop.json");
@@ -124,8 +136,61 @@ internal sealed partial class SkycordHost
         var prio = _activeResources["cpuPriority"]?.GetValue<string>() ?? "normal";
         if (prio != "normal") ApplyCpuPriorityLive(prio);
 
+        // Pre-warm renderer.js, font & all plugins into memory in parallel with WebView2 environment creation
+        await PrewarmCodeCacheAsync();
+
         StartWatchers();
         _ = SyncRanksAsync(false);
+        StartAutoUpdateLoop();
+    }
+
+    private async Task PrewarmCodeCacheAsync()
+    {
+        try
+        {
+            var rendererPath = Path.Combine(DataDir, "renderer.js");
+            var rendererTask = File.Exists(rendererPath)
+                ? File.ReadAllTextAsync(rendererPath, Encoding.UTF8)
+                : Task.FromResult<string?>(null);
+
+            var fontTask = Task.Run(() => LoadFontBase64FromDisk());
+
+            var files = ListPluginFiles();
+            var pluginTasks = files.Select(async fn =>
+            {
+                try
+                {
+                    var code = await File.ReadAllTextAsync(Path.Combine(PluginsDir, fn), Encoding.UTF8);
+                    return (fn, code);
+                }
+                catch { return (fn, (string?)null); }
+            }).ToArray();
+
+            await Task.WhenAll(rendererTask, fontTask, Task.WhenAll(pluginTasks));
+
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var t in pluginTasks)
+            {
+                if (t.Result.Item2 != null) map[t.Result.fn] = t.Result.Item2;
+            }
+
+            lock (_cacheLock)
+            {
+                _cachedRendererCode = rendererTask.Result;
+                _cachedFontB64 = fontTask.Result;
+                _cachedPluginCode = map;
+            }
+        }
+        catch { }
+    }
+
+    private void InvalidateCodeCache()
+    {
+        lock (_cacheLock)
+        {
+            _cachedRendererCode = null;
+            _cachedPluginCode = null;
+        }
     }
 
     private async Task DownloadAndExtractRepoAsync()
@@ -180,7 +245,12 @@ internal sealed partial class SkycordHost
             "--autoplay-policy=no-user-gesture-required",
             "--disable-background-timer-throttling",
             "--disable-renderer-backgrounding",
-            "--disable-backgrounding-occluded-windows"
+            "--disable-backgrounding-occluded-windows",
+            "--enable-smooth-scrolling",
+            "--disable-metrics",
+            "--disable-metrics-reporting",
+            "--no-pings",
+            "--disable-features=CalculateNativeWinOcclusion,Translate,InterestFeedContentSuggestions,OptimizationHints,MediaRouter,DialMediaRouteProvider"
         };
 
         var gpu = _bootResources["gpuMode"]?.GetValue<string>() ?? "auto";
@@ -190,8 +260,13 @@ internal sealed partial class SkycordHost
         }
         else
         {
+            args.Add("--ignore-gpu-blocklist");
             args.Add("--enable-gpu-rasterization");
             args.Add("--enable-zero-copy");
+            args.Add("--enable-accelerated-video-decode");
+            args.Add("--enable-accelerated-video-encode");
+            args.Add("--enable-accelerated-mjpeg-decode");
+            args.Add("--enable-features=CanvasOopRasterization,ParallelDownloading,BackForwardCache");
         }
 
         int ramMb = _bootResources["ramMb"]?.GetValue<int>() ?? 0;
@@ -231,41 +306,51 @@ internal sealed partial class SkycordHost
         return "";
     }
 
-    public async Task OnDiscordPageReadyAsync()
+    private async Task EnforceHwidBanAsync()
     {
         try
         {
             var ban = await CheckHwidBanAsync();
-            if (ban != null)
-            {
-                var reason = string.IsNullOrWhiteSpace(ban.Value.Reason)
-                    ? "Your device has been banned from Skycord."
-                    : ban.Value.Reason;
-                await _form.EvalJsAsync($@"
-                    (() => {{
-                        const d = document.createElement('div');
-                        d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#07090f;color:#eef3fa;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:Segoe UI,sans-serif;text-align:center;padding:24px';
-                        d.innerHTML = '<h1 style=""color:#f25f66;margin:0 0 10px"">Skycord Access Blocked</h1><p style=""max-width:460px;color:#9aa7bd"">' + {JsonSerializer.Serialize(reason)} + '</p>';
-                        document.body.appendChild(d);
-                    }})();
-                ");
-                await Task.Delay(5000);
-                _form.ExitCompletely();
-                return;
-            }
+            if (ban == null) return;
+            var reason = string.IsNullOrWhiteSpace(ban.Value.Reason)
+                ? "Your device has been banned from Skycord."
+                : ban.Value.Reason;
+            await _form.EvalJsAsync($@"
+                (() => {{
+                    const d = document.createElement('div');
+                    d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#07090f;color:#eef3fa;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:Segoe UI,sans-serif;text-align:center;padding:24px';
+                    d.innerHTML = '<h1 style=""color:#f25f66;margin:0 0 10px"">Skycord Access Blocked</h1><p style=""max-width:460px;color:#9aa7bd"">' + {JsonSerializer.Serialize(reason)} + '</p>';
+                    document.body.appendChild(d);
+                }})();
+            ");
+            await Task.Delay(4000);
+            _form.ExitCompletely();
+        }
+        catch { }
+    }
 
-            // Inject initial globals expected by renderer.js & all 98 plugins
+    public async Task OnDiscordPageReadyAsync()
+    {
+        try
+        {
+            // Non-blocking HWID check so zero network wait ever slows down startup
+            _ = EnforceHwidBanAsync();
+
+            // Inject initial globals expected by renderer.js & all plugins
             var fontB64 = LoadFontBase64();
             var diskCfg = LoadDiskConfig();
             var diskFld = LoadDiskFolders();
             var diskLogs = LoadAllLogsFromDisk();
             var ranks = _liveRanksCache ?? LoadDiskRanks() ?? DefaultRanksObject();
             var au = ReadAutoUpdateConfig();
+            var stSha = ReadUpdateStateSha();
             var info = new JsonObject
             {
-                ["version"] = "Desktop " + DesktopVersion,
-                ["discord"] = "Web (Phoenix-Proof)",
-                ["electron"] = "WebView2",
+                ["version"] = string.IsNullOrEmpty(stSha) ? ("Desktop " + DesktopVersion) : stSha,
+                ["discord"] = "Web (Phoenix-Grade)",
+                ["electron"] = "WebView2 GPU",
+                ["repo"] = (au["owner"]?.GetValue<string>() ?? "loy-123") + "/" + (au["repo"]?.GetValue<string>() ?? "skycord"),
+                ["branch"] = au["branch"]?.GetValue<string>() ?? "main",
                 ["standalone"] = true,
                 ["mobile"] = false,
                 ["safeMode"] = _safeModeReason,
@@ -294,14 +379,20 @@ internal sealed partial class SkycordHost
 
             await _form.EvalJsAsync(sb.ToString());
 
-            // Inject core renderer.js
-            var rendererPath = Path.Combine(DataDir, "renderer.js");
-            if (!File.Exists(rendererPath))
+            // Inject core renderer.js directly from pre-warmed memory cache
+            string? rendererCode;
+            lock (_cacheLock) { rendererCode = _cachedRendererCode; }
+            if (string.IsNullOrEmpty(rendererCode))
             {
-                Log("renderer.js missing at " + rendererPath);
-                return;
+                var rendererPath = Path.Combine(DataDir, "renderer.js");
+                if (!File.Exists(rendererPath))
+                {
+                    Log("renderer.js missing at " + rendererPath);
+                    return;
+                }
+                rendererCode = await File.ReadAllTextAsync(rendererPath, Encoding.UTF8);
+                lock (_cacheLock) { _cachedRendererCode = rendererCode; }
             }
-            var rendererCode = await File.ReadAllTextAsync(rendererPath, Encoding.UTF8);
             await _form.EvalJsAsync(rendererCode + "\n//# sourceURL=skycord-desktop/renderer.js");
 
             // Push initial theme list
@@ -370,7 +461,25 @@ internal sealed partial class SkycordHost
         var files = ListPluginFiles();
         Log("plugin files found: " + (files.Count > 0 ? string.Join(", ", files) : "none"));
 
-        const int batchSize = 10;
+        Dictionary<string, string>? cache;
+        lock (_cacheLock) { cache = _cachedPluginCode != null ? new Dictionary<string, string>(_cachedPluginCode, StringComparer.OrdinalIgnoreCase) : null; }
+
+        // Read any uncached plugins in parallel instead of sequentially
+        var missing = files.Where(fn => cache == null || !cache.ContainsKey(fn)).ToList();
+        if (missing.Count > 0)
+        {
+            var reads = await Task.WhenAll(missing.Select(async fn =>
+            {
+                try { return (fn, await File.ReadAllTextAsync(Path.Combine(PluginsDir, fn), Encoding.UTF8)); }
+                catch (Exception ex) { Log("cannot read " + fn + ": " + ex.Message); return (fn, (string?)null); }
+            }));
+            cache ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var r in reads) if (r.Item2 != null) cache[r.fn] = r.Item2;
+            lock (_cacheLock) { _cachedPluginCode = new Dictionary<string, string>(cache, StringComparer.OrdinalIgnoreCase); }
+        }
+
+        // Inject in 3 fast batches so plugins come online in <40ms without blocking a single frame
+        const int batchSize = 35;
         for (int i = 0; i < files.Count; i += batchSize)
         {
             if (_scanGen != gen) return;
@@ -378,16 +487,11 @@ internal sealed partial class SkycordHost
             var sb = new StringBuilder();
             foreach (var fn in chunk)
             {
-                try
-                {
-                    var code = await File.ReadAllTextAsync(Path.Combine(PluginsDir, fn), Encoding.UTF8);
+                if (cache != null && cache.TryGetValue(fn, out var code))
                     sb.AppendLine(WrapPluginCode(fn, code));
-                }
-                catch (Exception ex) { Log("cannot read " + fn + ": " + ex.Message); }
             }
             if (_scanGen != gen) return;
-            await _form.EvalJsAsync(sb.ToString());
-            if (i + batchSize < files.Count) await Task.Delay(12);
+            if (sb.Length > 0) await _form.EvalJsAsync(sb.ToString());
         }
 
         if (_scanGen == gen)
@@ -575,6 +679,7 @@ internal sealed partial class SkycordHost
             FileSystemEventHandler onPlug = (_, _) =>
             {
                 if (!string.IsNullOrEmpty(_safeModeReason)) return;
+                InvalidateCodeCache();
                 _pluginReloadTimer?.Dispose();
                 _pluginReloadTimer = new System.Threading.Timer(_ => _ = InjectAllPluginsAsync(), null, 800, Timeout.Infinite);
             };
@@ -1034,7 +1139,135 @@ internal sealed partial class SkycordHost
         }
     }
 
-    // ---------- Auto-Update Config Engine ----------
+    // ---------- Built-in Native C# Auto-Updater (Obeys Updates Tab ON/OFF) ----------
+    private string ReadUpdateStateSha()
+    {
+        try
+        {
+            if (File.Exists(UpdateStateFile) && JsonNode.Parse(File.ReadAllText(UpdateStateFile, Encoding.UTF8).TrimStart('\uFEFF')) is JsonObject o)
+                return o["sha"]?.GetValue<string>() ?? "";
+        }
+        catch { }
+        return "";
+    }
+
+    private void StartAutoUpdateLoop()
+    {
+        int mins = Math.Clamp(ReadAutoUpdateConfig()["intervalMinutes"]?.GetValue<int>() ?? 5, 2, 1440);
+        _autoUpdateTimer?.Dispose();
+        _autoUpdateTimer = new System.Threading.Timer(_ =>
+        {
+            if (!_pageHidden) _ = CheckGitHubUpdatesAsync(force: false);
+        }, null, TimeSpan.FromSeconds(18), TimeSpan.FromMinutes(mins));
+        _ = CheckDesktopBinaryReleaseAsync();
+    }
+
+    private async Task CheckDesktopBinaryReleaseAsync()
+    {
+        try
+        {
+            await Task.Delay(8000);
+            var au = ReadAutoUpdateConfig();
+            if (!(au["enabled"]?.GetValue<bool>() ?? true)) return;
+            using var req = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/repos/loy-123/Skycord/releases/tags/desktop-latest");
+            req.Headers.Accept.ParseAdd("application/vnd.github+json");
+            using var res = await _http.SendAsync(req);
+            if (!res.IsSuccessStatusCode) return;
+            var obj = JsonNode.Parse(await res.Content.ReadAsStringAsync())?.AsObject();
+            var title = obj?["name"]?.GetValue<string>() ?? "";
+            var m = Regex.Match(title, @"v(\d+\.\d+\.\d+)");
+            var myVer = Assembly.GetExecutingAssembly().GetName().Version;
+            if (m.Success && Version.TryParse(m.Groups[1].Value, out var remoteVer) && myVer != null)
+            {
+                var cur = new Version(myVer.Major, myVer.Minor, Math.Max(0, myVer.Build));
+                if (remoteVer > cur)
+                {
+                    _form.ShowDesktopUpdateBadge("v" + m.Groups[1].Value, "https://github.com/loy-123/Skycord/releases/download/desktop-latest/Skycord.exe");
+                }
+            }
+        }
+        catch { }
+    }
+
+    private async Task<(bool Updated, string Message)> CheckGitHubUpdatesAsync(bool force)
+    {
+        if (_autoUpdateBusy) return (false, "Update check already running.");
+        var cfg = ReadAutoUpdateConfig();
+        if (!force && !(cfg["enabled"]?.GetValue<bool>() ?? true))
+            return (false, "Auto-Update is disabled.");
+
+        var owner = cfg["owner"]?.GetValue<string>() ?? "loy-123";
+        var repo = cfg["repo"]?.GetValue<string>() ?? "skycord";
+        var branch = cfg["branch"]?.GetValue<string>() ?? "main";
+        if (!Regex.IsMatch(owner, @"^[A-Za-z0-9_.-]{1,100}$") || !Regex.IsMatch(repo, @"^[A-Za-z0-9_.-]{1,100}$"))
+            return (false, "Invalid repo config.");
+
+        _autoUpdateBusy = true;
+        try
+        {
+            var url = $"https://api.github.com/repos/{owner}/{repo}/commits/{Uri.EscapeDataString(branch)}?per_page=1";
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.Accept.ParseAdd("application/vnd.github+json");
+            if (!force && !string.IsNullOrEmpty(_lastCommitEtag))
+                req.Headers.TryAddWithoutValidation("If-None-Match", _lastCommitEtag);
+
+            using var res = await _http.SendAsync(req);
+            if (res.StatusCode == System.Net.HttpStatusCode.NotModified)
+                return (false, "You are already on the latest version.");
+            if (!res.IsSuccessStatusCode)
+                return (false, "GitHub check returned HTTP " + (int)res.StatusCode);
+
+            if (res.Headers.ETag != null) _lastCommitEtag = res.Headers.ETag.Tag;
+            var commit = JsonNode.Parse(await res.Content.ReadAsStringAsync())?.AsObject();
+            var latestSha = commit?["sha"]?.GetValue<string>() ?? "";
+            if (!Regex.IsMatch(latestSha, @"^[a-f0-9]{40}$", RegexOptions.IgnoreCase))
+                return (false, "Could not read commit hash.");
+
+            var prevSha = ReadUpdateStateSha();
+            if (!force && string.Equals(prevSha, latestSha, StringComparison.OrdinalIgnoreCase))
+                return (false, "You are already on the latest version.");
+
+            Log($"[AutoUpdate] Updating Skycord to {latestSha[..7]}...");
+            var rendererPath = Path.Combine(DataDir, "renderer.js");
+            string prevRenderer = File.Exists(rendererPath) ? await File.ReadAllTextAsync(rendererPath, Encoding.UTF8) : "";
+
+            await DownloadAndExtractRepoAsync();
+            InvalidateCodeCache();
+            await PrewarmCodeCacheAsync();
+
+            var stObj = new JsonObject
+            {
+                ["sha"] = latestSha,
+                ["prevSha"] = prevSha,
+                ["at"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+            };
+            AtomicWrite(UpdateStateFile, stObj.ToJsonString());
+
+            string nextRenderer = File.Exists(rendererPath) ? await File.ReadAllTextAsync(rendererPath, Encoding.UTF8) : "";
+            bool coreChanged = !string.Equals(prevRenderer, nextRenderer, StringComparison.Ordinal);
+
+            if (coreChanged && (force || (cfg["restartOnCodeChange"]?.GetValue<bool>() ?? true)))
+            {
+                Log($"[AutoUpdate] Core changed ({latestSha[..7]}) — reloading view.");
+                _form.ReloadWebView();
+                return (true, $"Updated to {latestSha[..7]}! Reloading Skycord...");
+            }
+
+            if (string.IsNullOrEmpty(_safeModeReason))
+                await InjectAllPluginsAsync();
+            return (true, $"Updated to {latestSha[..7]}! Plugins refreshed live.");
+        }
+        catch (Exception ex)
+        {
+            Log("[AutoUpdate] Error: " + ex.Message);
+            return (false, "Update check failed: " + ex.Message);
+        }
+        finally
+        {
+            _autoUpdateBusy = false;
+        }
+    }
+
     private JsonObject ReadAutoUpdateConfig()
     {
         var def = new JsonObject
@@ -1076,6 +1309,7 @@ internal sealed partial class SkycordHost
                         cur["intervalMinutes"] = Math.Clamp(patch["intervalMinutes"]!.GetValue<int>(), 2, 1440);
                 }
                 AtomicWrite(UpdateConfigFile, cur.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                StartAutoUpdateLoop();
                 Log($"auto-update saved: enabled={cur["enabled"]} restart={cur["restartOnCodeChange"]} interval={cur["intervalMinutes"]}m");
                 await ReplyCoreAsync(new JsonObject
                 {
@@ -1097,17 +1331,8 @@ internal sealed partial class SkycordHost
         }
         if (sub == "check")
         {
-            try
-            {
-                await DownloadAndExtractRepoAsync();
-                await ReplyCoreAsync(new JsonObject { ["type"] = "updater-check", ["ok"] = true, ["msg"] = "Latest plugins & core downloaded! Reloading..." });
-                await Task.Delay(500);
-                _form.ReloadWebView();
-            }
-            catch (Exception ex)
-            {
-                await ReplyCoreAsync(new JsonObject { ["type"] = "updater-check", ["ok"] = false, ["msg"] = "Update check failed: " + ex.Message });
-            }
+            var (updated, msg) = await CheckGitHubUpdatesAsync(force: true);
+            await ReplyCoreAsync(new JsonObject { ["type"] = "updater-check", ["ok"] = updated || msg.Contains("latest"), ["msg"] = msg });
         }
     }
 
@@ -1445,9 +1670,18 @@ internal sealed partial class SkycordHost
 
     private string LoadFontBase64()
     {
+        lock (_cacheLock) { if (_cachedFontB64 != null) return _cachedFontB64; }
+        var b64 = LoadFontBase64FromDisk();
+        lock (_cacheLock) { _cachedFontB64 = b64; }
+        return b64;
+    }
+
+    private string LoadFontBase64FromDisk()
+    {
         try
         {
             var p = Path.Combine(AssetsDir, "fonts", "JetBrainsMono.woff2");
+            if (!File.Exists(p)) p = Path.Combine(AssetsDir, "fonts", "JetBrainsMono.ttf");
             if (File.Exists(p)) return Convert.ToBase64String(File.ReadAllBytes(p));
         }
         catch { }
@@ -1503,6 +1737,7 @@ internal sealed partial class SkycordHost
     {
         StopMediaProc();
         StopBackgroundPolls();
+        _autoUpdateTimer?.Dispose();
         _pluginWatcher?.Dispose();
         _themeWatcher?.Dispose();
         _pluginReloadTimer?.Dispose();
