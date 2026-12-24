@@ -14,7 +14,7 @@
 
     const RANKS_API = "https://beecord-ranks.stxrdy123.workers.dev";
     const RAW_BASE = "https://raw.githubusercontent.com/loy-123/Skycord/main";
-    const MOBILE_VERSION = "2.4.1";
+    const MOBILE_VERSION = "2.4.2";
     const PLATFORM = /iPhone|iPad|iPod/i.test(navigator.userAgent || "") || !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.skycord)
         ? "ios"
         : "android";
@@ -1144,6 +1144,38 @@ div[class*="base_"] {
         display: none !important;
     }
 
+    /* Native-feeling Mobile Send Button right next to Emoji & Auto-Translator */
+    .sc-mob-send-btn {
+        all: unset;
+        box-sizing: border-box;
+        width: 34px;
+        height: 34px;
+        margin: 0 2px 0 4px;
+        border-radius: 10px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        align-self: center;
+        flex: none;
+        color: #8f9db3;
+        background: rgba(255, 255, 255, .07);
+        cursor: pointer;
+        transition: background .14s ease, color .14s ease, transform .1s ease;
+    }
+    .sc-mob-send-btn.ready {
+        background: #9dbfea;
+        color: #080a0f;
+    }
+    .sc-mob-send-btn:active {
+        transform: scale(.9);
+    }
+    .sc-mob-send-btn svg {
+        width: 18px;
+        height: 18px;
+        display: block;
+        pointer-events: none;
+    }
+
     /* Mobile Back Button inside Discord's header */
     .sc-mob-back-btn {
         all: unset;
@@ -1664,7 +1696,10 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
         }
         closeToolsSheet();
         syncTabHighlights();
-        if (currentMode === "chat") ensureHeaderBackBtn();
+        if (currentMode === "chat") {
+            ensureHeaderBackBtn();
+            ensureComposerSendBtn();
+        }
     }
 
     window.__scMobSetMode = setMobileMode;
@@ -1713,6 +1748,101 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
             setMobileMode("browse");
         });
         headerChildren.prepend(btn);
+    }
+
+    // Mobile Send Button right next to Emoji & Auto-Translator inside DM / server chat composer
+    function getComposerText(form) {
+        const tb = form && form.querySelector('[role="textbox"][data-slate-editor="true"], [role="textbox"]');
+        if (!tb) return "";
+        return String(tb.innerText || tb.textContent || "").replace(/\u200B|\uFEFF/g, "").trim();
+    }
+    function hasPendingAttach(form) {
+        return !!(form && form.querySelector('[class*="channelAttachmentArea_"] [class*="upload_"], [class*="uploadInput_"]'));
+    }
+    function updateComposerSendState() {
+        const btn = document.querySelector(".sc-mob-send-btn");
+        if (!btn) return;
+        const form = btn.closest('form[class*="form_"], [class*="channelTextArea"]');
+        const ready = !!(getComposerText(form) || hasPendingAttach(form));
+        btn.classList.toggle("ready", ready);
+    }
+    function triggerComposerSend(form) {
+        if (!form) return;
+        const tb = form.querySelector('[role="textbox"][data-slate-editor="true"], [role="textbox"]');
+        const beforeText = getComposerText(form);
+        const hasAtt = hasPendingAttach(form);
+        if (!beforeText && !hasAtt) return;
+
+        // 1. If Discord already mounted its own native submit button, use it
+        const nativeSubmit = form.querySelector('button[class*="submitButton"], button[type="submit"][aria-label*="Send" i]');
+        if (nativeSubmit && !nativeSubmit.classList.contains("sc-mob-send-btn") && !nativeSubmit.disabled) {
+            nativeSubmit.click();
+            setTimeout(updateComposerSendState, 80);
+            return;
+        }
+
+        // 2. Focus Slate editor & fire a real trusted Android Enter key (works with replies, attachments & Auto-Translator!)
+        if (tb) {
+            try { tb.focus(); } catch { }
+            if (window.SkycordNative && typeof window.SkycordNative.sendEnterKey === "function") {
+                try { window.SkycordNative.sendEnterKey(); } catch { }
+            } else {
+                const evInit = { key: "Enter", code: "Enter", keyCode: 13, which: 13, charCode: 13, bubbles: true, cancelable: true };
+                try { tb.dispatchEvent(new KeyboardEvent("keydown", evInit)); } catch { }
+                try { tb.dispatchEvent(new KeyboardEvent("keypress", evInit)); } catch { }
+                try { tb.dispatchEvent(new KeyboardEvent("keyup", evInit)); } catch { }
+            }
+        }
+
+        // 3. Fallback if Slate didn't clear & send text (e.g. iOS WebView synthetic keydown guard)
+        if (beforeText) {
+            setTimeout(() => {
+                const still = getComposerText(form);
+                if (still && still === beforeText) {
+                    const m = /\/channels\/(?:@me|\d+)\/(\d+)/.exec(location.pathname || "");
+                    const chId = m ? m[1] : "";
+                    if (chId && window.Skycord && typeof window.Skycord.sendComposerMessage === "function") {
+                        if (window.Skycord.sendComposerMessage(chId, beforeText) && tb) {
+                            try {
+                                tb.focus();
+                                document.execCommand("selectAll", false, null);
+                                document.execCommand("delete", false, null);
+                            } catch { }
+                        }
+                    }
+                }
+                updateComposerSendState();
+            }, 130);
+        } else {
+            setTimeout(updateComposerSendState, 120);
+        }
+    }
+    function ensureComposerSendBtn() {
+        if (window.innerWidth > 900) return;
+        const area = document.querySelector('form[class*="form_"] [class*="channelTextArea"], [class*="channelTextArea_"]');
+        const bar = area && area.querySelector('[class*="buttons_"]');
+        if (!bar || bar.closest("#skycord-panel, #bc-at-popover")) return;
+        const nativeSend = bar.querySelector('button[class*="submitButton"]:not(.sc-mob-send-btn)');
+        if (nativeSend && nativeSend.offsetWidth > 0) return;
+        let btn = bar.querySelector(".sc-mob-send-btn");
+        if (!btn) {
+            btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "sc-mob-send-btn";
+            btn.setAttribute("aria-label", "Send Message");
+            btn.title = "Send Message";
+            btn.innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>`;
+            btn.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); });
+            btn.addEventListener("mousedown", e => { e.preventDefault(); e.stopPropagation(); });
+            btn.addEventListener("click", e => {
+                e.preventDefault();
+                e.stopPropagation();
+                const form = btn.closest('form[class*="form_"]') || area;
+                triggerComposerSend(form);
+            });
+            bar.appendChild(btn);
+        }
+        updateComposerSendState();
     }
 
     // ---------- 6-Digit PC Cloud Sync Pairing Modal ----------
@@ -1980,7 +2110,15 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
         // Hide bottom tab bar when virtual keyboard opens
         const isTypingTarget = el => !!(el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.getAttribute("role") === "textbox" || el.isContentEditable));
         document.addEventListener("focusin", e => {
-            if (isTypingTarget(e.target) && document.body) document.body.classList.add("sc-mob-kb");
+            if (isTypingTarget(e.target) && document.body) {
+                document.body.classList.add("sc-mob-kb");
+                ensureComposerSendBtn();
+            }
+        }, true);
+        document.addEventListener("input", e => {
+            if (e.target && e.target.closest && e.target.closest('form[class*="form_"]')) {
+                updateComposerSendState();
+            }
         }, true);
         document.addEventListener("focusout", () => {
             setTimeout(() => {
@@ -2004,8 +2142,12 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
         };
         const refreshMobileChrome = () => {
             if (document.hidden) return;
-            if (currentMode === "chat") ensureHeaderBackBtn();
-            else syncPanelsHeight();
+            if (currentMode === "chat") {
+                ensureHeaderBackBtn();
+                ensureComposerSendBtn();
+            } else {
+                syncPanelsHeight();
+            }
             syncTabHighlights();
         };
         const origPushState = history.pushState;

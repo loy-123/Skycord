@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -294,6 +295,17 @@ class MainActivity : Activity() {
     }
 
     inner class SkycordNativeBridge {
+        @JavascriptInterface
+        fun sendEnterKey() {
+            runOnUiThread {
+                try {
+                    webView.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+                    webView.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+                } catch (_: Exception) {
+                }
+            }
+        }
+
         @JavascriptInterface
         fun getDeviceName(): String {
             return try {

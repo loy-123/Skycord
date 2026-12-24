@@ -6956,6 +6956,25 @@
             if (p && p.def && typeof p.def.__toggleRpc === "function") { p.def.__toggleRpc(); return true; }
             return false;
         },
+        sendComposerMessage(channelId, text) {
+            try {
+                const ma = findByProps(["sendMessage", "editMessage"], "sendMessage");
+                if (ma && typeof ma.sendMessage === "function" && /^\d{15,22}$/.test(String(channelId || ""))) {
+                    ma.sendMessage(String(channelId), {
+                        content: String(text || ""),
+                        tts: false,
+                        invalidEmojis: [],
+                        validNonShortcutEmojis: []
+                    }, undefined, {});
+                    try {
+                        const da = findByProps(["clearDraft"], "clearDraft");
+                        if (da && typeof da.clearDraft === "function") da.clearDraft(String(channelId), 0);
+                    } catch { }
+                    return true;
+                }
+            } catch { }
+            return false;
+        },
         openProfiles: () => openPanel(0, "profiles"),
         openProfile: () => openPanel(0, "profile"),
         openPerformance: () => openPanel(0, "performance"),
