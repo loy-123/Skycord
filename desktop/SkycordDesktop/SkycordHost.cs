@@ -21,7 +21,7 @@ internal sealed partial class SkycordHost
 {
     private const string RepoZipUrl = "https://github.com/loy-123/Skycord/archive/refs/heads/main.zip";
     private const string DefaultRanksServer = "https://beecord-ranks.stxrdy123.workers.dev";
-    private const string DesktopVersion = "2.2.0";
+    private const string DesktopVersion = "2.3.0";
 
     private readonly MainForm _form;
     private readonly HttpClient _http;
@@ -249,10 +249,11 @@ internal sealed partial class SkycordHost
             "--disable-renderer-backgrounding",
             "--disable-backgrounding-occluded-windows",
             "--enable-smooth-scrolling",
+            "--renderer-process-limit=2",
             "--disable-metrics",
             "--disable-metrics-reporting",
             "--no-pings",
-            "--disable-features=CalculateNativeWinOcclusion,Translate,InterestFeedContentSuggestions,OptimizationHints,MediaRouter,DialMediaRouteProvider"
+            "--disable-features=CalculateNativeWinOcclusion,Translate,InterestFeedContentSuggestions,OptimizationHints,MediaRouter,DialMediaRouteProvider,UseEcoQoSForBackgroundProcess"
         };
 
         var gpu = _bootResources["gpuMode"]?.GetValue<string>() ?? "auto";
@@ -265,6 +266,8 @@ internal sealed partial class SkycordHost
             args.Add("--disable-frame-rate-limit");
             args.Add("--disable-gpu-vsync");
             args.Add("--use-angle=d3d11");
+            args.Add("--gpu-rasterization-msaa-sample-count=0");
+            args.Add("--disable-software-rasterizer");
             args.Add("--ignore-gpu-blocklist");
             args.Add("--enable-gpu-rasterization");
             args.Add("--enable-zero-copy");
@@ -275,10 +278,8 @@ internal sealed partial class SkycordHost
         }
 
         int ramMb = _bootResources["ramMb"]?.GetValue<int>() ?? 0;
-        if (ramMb >= 256 && ramMb <= 8192)
-        {
-            args.Add($"--js-flags=--max-old-space-size={ramMb}");
-        }
+        int effRamMb = (ramMb >= 256 && ramMb <= 8192) ? ramMb : 640;
+        args.Add($"--js-flags=--max-old-space-size={effRamMb}");
 
         int threads = _bootResources["rasterThreads"]?.GetValue<int>() ?? 0;
         if (threads >= 1 && threads <= 8)

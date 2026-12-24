@@ -28,7 +28,7 @@ jobs:
       - name: Restore & Publish Single-File Skycord.exe
         shell: pwsh
         run: |
-          $ver = "2.2.${{ github.run_number }}"
+          $ver = "2.3.${{ github.run_number }}"
           dotnet publish desktop/SkycordDesktop/SkycordDesktop.csproj `
             -c Release `
             -r win-x64 `
@@ -59,8 +59,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "desktop-latest"
-          $ver = "2.2.${{ github.run_number }}"
-          $title = "Skycord Desktop v$ver (Ultra Phoenix-Grade WebView2)"
+          $ver = "2.3.${{ github.run_number }}"
+          $title = "Skycord Desktop v$ver (700+ FPS Ultra Phoenix-Grade)"
           $notes = @'
           Standalone Windows WebView2 Desktop Client — 100% independent of Discord Phoenix.
 

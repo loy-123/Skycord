@@ -144,13 +144,16 @@ function buildResourceSwitches(cfg) {
         switches.push(["disable-gpu-rasterization", null]);
         switches.push(["disable-smooth-scrolling", null]);
     } else {
-        // Unlocked 240-700+ FPS GPU pipeline (Direct3D 11 ANGLE + GPU rasterization + zero-copy)
+        // Unlocked 240-700+ FPS GPU pipeline (Direct3D 11 ANGLE + zero-MSAA GPU rasterization + zero-copy)
         switches.push(["disable-frame-rate-limit", null]);
         switches.push(["disable-gpu-vsync", null]);
         switches.push(["use-angle", "d3d11"]);
+        switches.push(["gpu-rasterization-msaa-sample-count", "0"]);
+        switches.push(["disable-software-rasterizer", null]);
         switches.push(["enable-gpu-rasterization", null]);
         switches.push(["enable-zero-copy", null]);
         switches.push(["ignore-gpu-blocklist", null]);
+        switches.push(["disable-features", "UseEcoQoSForBackgroundProcess"]);
     }
     if (cfg.noBgThrottle) {
         switches.push(["disable-renderer-backgrounding", null]);
@@ -236,7 +239,7 @@ function resourcesNeedRestart(a, b) {
         || a.diskCacheMb !== b.diskCacheMb || a.noBgThrottle !== b.noBgThrottle || a.v8OptimizeSize !== b.v8OptimizeSize;
 }
 
-const MANAGED_CLI_RE = /^--(?:js-flags|num-raster-threads|disk-cache-size|disable-frame-rate-limit|disable-gpu-vsync|use-angle|enable-gpu-rasterization|disable-gpu-rasterization|enable-zero-copy|ignore-gpu-blocklist|disable-smooth-scrolling|disable-gpu|disable-renderer-backgrounding|disable-background-timer-throttling|disable-backgrounding-occluded-windows)(?:=|$)/i;
+const MANAGED_CLI_RE = /^--(?:js-flags|num-raster-threads|disk-cache-size|disable-frame-rate-limit|disable-gpu-vsync|use-angle|gpu-rasterization-msaa-sample-count|disable-software-rasterizer|enable-gpu-rasterization|disable-gpu-rasterization|enable-zero-copy|ignore-gpu-blocklist|disable-smooth-scrolling|disable-gpu|disable-renderer-backgrounding|disable-background-timer-throttling|disable-backgrounding-occluded-windows)(?:=|$)/i;
 
 function relaunchDiscordWithResources(cfg) {
     try {

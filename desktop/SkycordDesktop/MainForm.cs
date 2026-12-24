@@ -89,6 +89,14 @@ internal sealed class MainForm : Form
     [DllImport("psapi.dll")]
     private static extern bool EmptyWorkingSet(IntPtr hProcess);
 
+    [DllImport("winmm.dll")]
+    private static extern uint timeBeginPeriod(uint uPeriod);
+
+    [DllImport("winmm.dll")]
+    private static extern uint timeEndPeriod(uint uPeriod);
+
+    private bool _hiResTimerActive;
+
     private readonly WebView2 _webView;
     private readonly Panel _titleBar;
     private readonly Label _titleLabel;
@@ -127,6 +135,7 @@ internal sealed class MainForm : Form
         DoubleBuffered = true;
 
         DisableWindowsEcoQoS();
+        try { if (timeBeginPeriod(1) == 0) _hiResTimerActive = true; } catch { }
 
         _appIcon = LoadEmbeddedIcon();
         if (_appIcon != null) Icon = _appIcon;
@@ -899,6 +908,7 @@ internal sealed class MainForm : Form
         if (InvokeRequired) { BeginInvoke(new Action(ExitCompletely)); return; }
         _reallyExit = true;
         _idleTrimTimer?.Dispose();
+        if (_hiResTimerActive) { try { timeEndPeriod(1); } catch { } _hiResTimerActive = false; }
         SaveWindowBounds();
         _host.Shutdown();
         _tray.Visible = false;

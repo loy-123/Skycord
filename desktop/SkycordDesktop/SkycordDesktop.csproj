@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Skycord</AssemblyName>
     <RootNamespace>SkycordDesktop</RootNamespace>
-    <Version>2.2.0</Version>
+    <Version>2.3.0</Version>
     <Product>Skycord Desktop</Product>
     <Company>Skycord</Company>
     <Description>Skycord Standalone Desktop Client (Phoenix-Grade WebView2)</Description>
