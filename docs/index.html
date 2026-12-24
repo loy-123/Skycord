@@ -255,16 +255,16 @@ h1 span{color:var(--acc)}
 
   <section class="card">
     <div class="card-h">
-      <span>Included in Skycord Mobile</span>
-      <span>Auto-Sync</span>
+      <span>Included in Skycord</span>
+      <span>PC ↔ Mobile Sync</span>
     </div>
     <div class="grid">
+      <div class="feat"><div class="feat-t">Phoenix-Proof PC App</div><div class="feat-d">Standalone Windows WebView2 client — all 98 plugins &amp; CSS themes</div></div>
       <div class="feat"><div class="feat-t">Auto-Translator</div><div class="feat-d">Two-way live translation incl. Tagalog, Polish &amp; Auto-Detect</div></div>
-      <div class="feat"><div class="feat-t">Read Receipts</div><div class="feat-d">Instant [read] timestamps synced with Skycord users</div></div>
-      <div class="feat"><div class="feat-t">Message Logger</div><div class="feat-d">Keeps deleted messages visible right in chat &amp; logs</div></div>
-      <div class="feat"><div class="feat-t">Custom Profile</div><div class="feat-d">Free decorations, badges, effects, themes &amp; @handles</div></div>
-      <div class="feat"><div class="feat-t">Sky Chess &amp; ELO</div><div class="feat-d">Play friends or bots right inside Discord</div></div>
-      <div class="feat"><div class="feat-t">DM Folders &amp; Ranks</div><div class="feat-d">Organize DMs + live Skycord rank badges everywhere</div></div>
+      <div class="feat"><div class="feat-t">Read Receipts &amp; Logs</div><div class="feat-d">Instant [read] timestamps &amp; deleted message / friendship logger</div></div>
+      <div class="feat"><div class="feat-t">Custom Profile &amp; RPC</div><div class="feat-d">Free decorations, badges, effects, GIF Rich Presence &amp; @handles</div></div>
+      <div class="feat"><div class="feat-t">Sky Chess &amp; ELO</div><div class="feat-d">Play friends or bots right inside Discord with global leaderboard</div></div>
+      <div class="feat"><div class="feat-t">DM Folders &amp; Cloud Sync</div><div class="feat-d">Two-way synced DM folders, plugins &amp; logs across PC and phone</div></div>
     </div>
   </section>
 
@@ -274,20 +274,21 @@ h1 span{color:var(--acc)}
   </div>
 
   <footer class="foot">
-    Skycord · <a href="https://github.com/loy-123/Skycord" target="_blank" rel="noopener">GitHub</a> · <a href="https://github.com/loy-123/Skycord/releases/tag/mobile-latest" target="_blank" rel="noopener">All Releases</a>
+    Skycord · <a href="https://github.com/loy-123/Skycord" target="_blank" rel="noopener">GitHub</a> · <a href="https://github.com/loy-123/Skycord/releases" target="_blank" rel="noopener">All Releases</a>
   </footer>
 </div>
 <div class="toast" id="toast"></div>
 
 <script>
 (() => {
-  const RELEASE_BASE = "https://github.com/loy-123/Skycord/releases/download/mobile-latest";
+  const MOBILE_RELEASE_BASE = "https://github.com/loy-123/Skycord/releases/download/mobile-latest";
+  const DESKTOP_RELEASE_BASE = "https://github.com/loy-123/Skycord/releases/download/desktop-latest";
   const PLATFORMS = {
     android: {
       name: "Android",
       btn: "Download Skycord for Android",
       file: "Skycord-Android.apk",
-      url: RELEASE_BASE + "/Skycord-Android.apk",
+      url: MOBILE_RELEASE_BASE + "/Skycord-Android.apk",
       meta: "Skycord-Android.apk · Android 7.0+ · Live plugin sync",
       badge: "1-Tap APK",
       steps: [
@@ -300,7 +301,7 @@ h1 span{color:var(--acc)}
       name: "iOS (iPhone & iPad)",
       btn: "Download Skycord for iOS (.IPA)",
       file: "Skycord-iOS.ipa",
-      url: RELEASE_BASE + "/Skycord-iOS.ipa",
+      url: MOBILE_RELEASE_BASE + "/Skycord-iOS.ipa",
       meta: "Skycord-iOS.ipa · iOS 15+ · SideStore / AltStore / Sideloadly",
       badge: "IPA + Source",
       steps: [
@@ -312,14 +313,14 @@ h1 span{color:var(--acc)}
     windows: {
       name: "Windows PC",
       btn: "Download Skycord for Windows",
-      file: "skycord-installer.exe",
-      url: "https://github.com/loy-123/Skycord/raw/main/skycord-installer.exe",
-      meta: "skycord-installer.exe · Windows 10/11 · Full Desktop Suite",
-      badge: "1-Click EXE",
+      file: "Skycord.exe",
+      url: DESKTOP_RELEASE_BASE + "/Skycord.exe",
+      meta: "Skycord.exe · Windows 10/11 · Standalone WebView2 (Phoenix-Proof)",
+      badge: "Standalone EXE",
       steps: [
-        "Click <b>Download Skycord for Windows</b> above to save <b>skycord-installer.exe</b>.",
-        "Run the installer, pick your language, and click <b>Install Skycord</b>.",
-        "Discord restarts automatically with all Skycord plugins, themes &amp; voice tools ready."
+        "Click <b>Download Skycord for Windows</b> above to save <b>Skycord.exe</b> (works completely independently of Discord Phoenix).",
+        "Double-click <b>Skycord.exe</b> — on first launch it automatically downloads all 98 Skycord plugins &amp; themes.",
+        "Sign in to Discord once and enjoy full GPU-accelerated Skycord with Spotify controls, themes &amp; two-way mobile sync."
       ]
     }
   };
@@ -389,28 +390,29 @@ h1 span{color:var(--acc)}
   statusTxt.textContent = `Detected: ${PLATFORMS[active].name}`;
   selectPlatform(active);
 
-  // Live check GitHub Releases for exact APK/IPA sizes and build status
-  fetch("https://api.github.com/repos/loy-123/Skycord/releases/tags/mobile-latest", { cache: "no-store" })
-    .then(r => r.ok ? r.json() : null)
-    .then(rel => {
-      if (!rel || !Array.isArray(rel.assets)) {
-        statusDot.classList.add("wait");
-        statusTxt.textContent = `${PLATFORMS[active].name} · Mobile build starting on GitHub...`;
-        return;
+  // Live check GitHub Releases for exact Windows EXE / Android APK / iOS IPA sizes
+  Promise.all([
+    fetch("https://api.github.com/repos/loy-123/Skycord/releases/tags/mobile-latest", { cache: "no-store" }).then(r => r.ok ? r.json() : null).catch(() => null),
+    fetch("https://api.github.com/repos/loy-123/Skycord/releases/tags/desktop-latest", { cache: "no-store" }).then(r => r.ok ? r.json() : null).catch(() => null)
+  ]).then(([mobRel, deskRel]) => {
+    for (const rel of [mobRel, deskRel]) {
+      if (rel && Array.isArray(rel.assets)) {
+        for (const a of rel.assets) {
+          if (a && a.name) releaseAssets[a.name] = a;
+        }
       }
-      for (const a of rel.assets) {
-        if (a && a.name) releaseAssets[a.name] = a;
-      }
-      const hasApk = !!releaseAssets["Skycord-Android.apk"];
-      const hasIpa = !!releaseAssets["Skycord-iOS.ipa"];
-      if (hasApk || hasIpa) {
-        statusDot.classList.remove("wait");
-        const ver = (rel.name || "Mobile Ready").replace(/^Skycord\s+/i, "");
-        statusTxt.textContent = `${ver} · Detected ${PLATFORMS[active].name}`;
-      }
-      selectPlatform(active);
-    })
-    .catch(() => {});
+    }
+    const targetRel = active === "windows" ? deskRel : mobRel;
+    if (targetRel && Array.isArray(targetRel.assets) && targetRel.assets.length) {
+      statusDot.classList.remove("wait");
+      const ver = (targetRel.name || "Ready").replace(/^Skycord\s+/i, "");
+      statusTxt.textContent = `${ver} · Detected ${PLATFORMS[active].name}`;
+    } else if (!mobRel && !deskRel) {
+      statusDot.classList.add("wait");
+      statusTxt.textContent = `${PLATFORMS[active].name} · Build starting on GitHub...`;
+    }
+    selectPlatform(active);
+  }).catch(() => {});
 })();
 </script>
 </body>

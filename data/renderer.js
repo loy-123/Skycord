@@ -2634,6 +2634,49 @@
         });
         const codePane = h("div", null, codeEl, msgEl);
 
+        // Standalone Desktop: allow claiming an existing bound Skycord account via 6-digit code
+        let claimReqId = "";
+        let claimStatusEl = null;
+        let claimBtn = null;
+        if (INFO && INFO.standalone) {
+            const claimBox = h("div", {
+                style: "margin-top:4px;margin-bottom:14px;padding:12px;border-radius:11px;background:#070a10;border:1px solid rgba(157,191,234,.2);text-align:left"
+            });
+            const claimLbl = h("div", { style: "font-size:11.5px;font-weight:700;color:#b8c7df;margin-bottom:8px" },
+                "Already have Skycord on another PC or phone? Enter 6-digit code:");
+            const claimRow = h("div", { style: "display:flex;gap:7px" });
+            const claimInp = h("input", {
+                type: "text",
+                maxlength: "7",
+                placeholder: "123 456",
+                style: "flex:1;min-width:0;height:34px;padding:0 10px;border-radius:8px;border:1px solid rgba(157,191,234,.28);background:#0e121b;color:#fff;font:700 14px/1 var(--ig-mono,Consolas,monospace);letter-spacing:.14em;text-align:center;outline:none"
+            });
+            claimBtn = h("button", {
+                type: "button",
+                style: "flex:none;height:34px;padding:0 13px;border-radius:8px;border:0;background:#9dbfea;color:#080a0f;font-weight:800;font-size:12px;cursor:pointer"
+            }, "Link PC");
+            claimStatusEl = h("div", { style: "font-size:11.5px;color:#808ea6;margin-top:7px;min-height:14px" }, "");
+            const submitClaim = () => {
+                const digits = String(claimInp.value || "").replace(/\D/g, "");
+                if (digits.length !== 6) {
+                    claimStatusEl.style.color = "#f25f66";
+                    claimStatusEl.textContent = "Enter all 6 digits from your other Skycord device.";
+                    return;
+                }
+                claimReqId = "pc_" + Date.now();
+                claimBtn.disabled = true;
+                claimBtn.textContent = "Linking...";
+                claimStatusEl.style.color = "#9dbfea";
+                claimStatusEl.textContent = "Verifying code & syncing your folders, plugins and logs...";
+                emitIpc("cmd:sync:pair-claim:" + JSON.stringify({ reqId: claimReqId, code: digits, userId: uid }));
+            };
+            claimBtn.addEventListener("click", submitClaim);
+            claimInp.addEventListener("keydown", e => { if (e.key === "Enter") submitClaim(); });
+            claimRow.append(claimInp, claimBtn);
+            claimBox.append(claimLbl, claimRow, claimStatusEl);
+            codePane.append(claimBox);
+        }
+
         // Tab 2: Linked Devices pane (Device name + platform + last active — ZERO IP!)
         const devListEl = h("div", {
             style: "display:flex;flex-direction:column;gap:8px;max-height:230px;overflow-y:auto;text-align:left;margin-bottom:12px"
@@ -2726,10 +2769,26 @@
                 renderDevices();
             }
         };
+        const onClaimRes = ev => {
+            const d = ev && ev.detail;
+            if (!d || !claimReqId || d.reqId !== claimReqId) return;
+            if (claimBtn) { claimBtn.disabled = false; claimBtn.textContent = "Link PC"; }
+            if (d.ok) {
+                if (claimStatusEl) {
+                    claimStatusEl.style.color = "#86efac";
+                    claimStatusEl.textContent = "Linked & synced! Reloading Skycord...";
+                }
+                setTimeout(() => { try { location.reload(); } catch { } }, 700);
+            } else if (claimStatusEl) {
+                claimStatusEl.style.color = "#f25f66";
+                claimStatusEl.textContent = String((d && d.error) || "Invalid or expired 6-digit code.");
+            }
+        };
         const cleanup = () => {
             if (respTimer) { clearTimeout(respTimer); respTimer = 0; }
             window.removeEventListener("skycord-pair-res", onRes);
             window.removeEventListener("skycord-sync-devices-res", onDevRes);
+            window.removeEventListener("skycord-pair-claim-res", onClaimRes);
             bg.remove();
         };
         closeBtn.addEventListener("click", cleanup);
@@ -2754,13 +2813,20 @@
                 codeEl.textContent = "ERROR";
                 codeEl.style.color = "#f25f66";
                 const errStr = String((d && d.error) || "");
-                msgEl.textContent = /401|404|unauthorized/i.test(errStr)
-                    ? "Deploy the updated server/ranks-worker.js in Cloudflare Workers Dashboard (Edit code → Deploy) and try again."
-                    : (errStr || "Could not generate code. Fully restart Discord from the system tray (Quit Discord) and try again.");
+                if (INFO && INFO.standalone && /403|bound|another/i.test(errStr)) {
+                    codeEl.textContent = "LINK PC";
+                    codeEl.style.color = "#f0b232";
+                    msgEl.textContent = "This account is already bound to another Skycord install. Generate a 6-digit code on your other PC/phone and enter it below.";
+                } else {
+                    msgEl.textContent = /401|404|unauthorized/i.test(errStr)
+                        ? "Deploy the updated server/ranks-worker.js in Cloudflare Workers Dashboard (Edit code → Deploy) and try again."
+                        : (errStr || "Could not generate code. Fully restart Skycord from the system tray and try again.");
+                }
             }
         };
         window.addEventListener("skycord-pair-res", onRes);
         window.addEventListener("skycord-sync-devices-res", onDevRes);
+        window.addEventListener("skycord-pair-claim-res", onClaimRes);
         respTimer = setTimeout(() => {
             respTimer = 0;
             window.removeEventListener("skycord-pair-res", onRes);
