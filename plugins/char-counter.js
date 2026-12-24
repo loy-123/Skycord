@@ -11,7 +11,7 @@ window.Skycord.definePlugin({
     start(api) {
         api.addStyle(`
         .bcc-pill{
-            position:fixed;z-index:1000;pointer-events:none;opacity:0;visibility:hidden;
+            position:fixed;z-index:1000;pointer-events:none;opacity:0;visibility:hidden;contain:layout style paint;
             padding:2px 8px;white-space:nowrap;
             border-radius:var(--radius-md,6px);
             font-family:var(--font-primary,"gg sans","Noto Sans",sans-serif);
@@ -103,11 +103,11 @@ window.Skycord.definePlugin({
         let updateTimer = 0;
         let updateRaf = 0;
         const scheduleUpdate = () => {
-            if (updateTimer || updateRaf) return;
+            if (updateTimer) return;
             updateTimer = setTimeout(() => {
                 updateTimer = 0;
-                updateRaf = requestAnimationFrame(() => { updateRaf = 0; update(); });
-            }, 45);
+                update();
+            }, 90);
         };
 
         const countComposerChars = box => {
@@ -118,14 +118,20 @@ window.Skycord.definePlugin({
                 const c = raw.charCodeAt(i);
                 if (c !== 0xFEFF && c !== 0x200B && c !== 10) n++;
             }
-            // Count multi-line breaks (Slate blocks) & custom emoji markup (<:name:123456789012345678>)
-            const blocks = box.querySelectorAll('[data-slate-node="element"]').length;
-            if (blocks > 1) n += blocks - 1;
-            for (const em of box.querySelectorAll('img[data-name], img[class*="emoji"]')) {
-                const nm = em.getAttribute("data-name") || em.getAttribute("alt") || "";
-                const id = em.getAttribute("data-id") || "";
-                if (id) n += nm.replace(/:/g, "").length + id.length + 4;
-                else if (nm) n += nm.length;
+            // Fast path: only scan Slate blocks / emoji imgs when actually present
+            if (box.childElementCount > 1) {
+                const blocks = box.querySelectorAll('[data-slate-node="element"]').length;
+                if (blocks > 1) n += blocks - 1;
+            }
+            const imgs = box.getElementsByTagName("img");
+            if (imgs.length) {
+                for (let i = 0; i < imgs.length; i++) {
+                    const em = imgs[i];
+                    const nm = em.getAttribute("data-name") || em.getAttribute("alt") || "";
+                    const id = em.getAttribute("data-id") || "";
+                    if (id) n += nm.replace(/:/g, "").length + id.length + 4;
+                    else if (nm) n += nm.length;
+                }
             }
             return n;
         };

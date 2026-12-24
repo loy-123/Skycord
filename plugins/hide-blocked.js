@@ -23,9 +23,11 @@ window.Skycord.definePlugin({
         const DIV_RE = /(?:\bblocked messages?\b|\bignored messages?\b|zablokowan\w*\s+wiadomoś|ignorowan\w*\s+wiadomoś)/i;
         const scan = (full = false) => {
             if (document.hidden) return;
+            const listRoot = document.querySelector('ol[data-list-id="chat-messages"]');
+            if (!listRoot) return;
             let n = 0;
             const sel = full ? 'li[id^="chat-messages-"]' : 'li[id^="chat-messages-"]:not([data-bc-checked])';
-            for (const li of document.querySelectorAll(sel)) {
+            for (const li of listRoot.querySelectorAll(sel)) {
                 li.setAttribute("data-bc-checked", "1");
                 const m = /chat-messages-(\d+)-(\d+)/.exec(li.id);
                 if (!m || !messages) continue;
@@ -33,8 +35,10 @@ window.Skycord.definePlugin({
                 if (author && isHidden(author)) { li.setAttribute("data-bc-blocked", "1"); n++; }
                 else if (full) li.removeAttribute("data-bc-blocked");
             }
-            // "N Blocked/Ignored Messages" buttons/dividers (EN + PL)
-            for (const b of document.querySelectorAll('[class*="blocked"], [class*="ignored"]')) {
+            // "N Blocked/Ignored Messages" buttons/dividers scoped strictly to chat list (zero full-document scan!)
+            const divSel = full ? '[class*="blocked"], [class*="ignored"]' : '[class*="blocked"]:not([data-bc-div-chk]), [class*="ignored"]:not([data-bc-div-chk])';
+            for (const b of listRoot.querySelectorAll(divSel)) {
+                b.setAttribute("data-bc-div-chk", "1");
                 if (DIV_RE.test(b.textContent || "")) {
                     const host = b.closest('li,[class*="divider"]');
                     if (host) host.setAttribute("data-bc-blocked-div", "1");
@@ -50,7 +54,7 @@ window.Skycord.definePlugin({
                 }
             }
         } catch { }
-        api.dom.observe(() => scan(false), { throttle: 350 });
+        api.dom.observe(() => scan(false), { throttle: 850 });
         scan(true);
         api.cleanup(() => {
             this.__rescan = null;

@@ -1047,6 +1047,15 @@
     const domWatchers = new Set();
     let domQueued = false, domMO = null, domFlushes = 0, deferredFlushTimer = 0, domCursor = 0;
     let cachedSettingsOpen = false;
+    const queueDomFlush = () => {
+        if (domQueued || document.hidden || !domWatchers.size) return;
+        domQueued = true;
+        if (typeof requestIdleCallback === "function") {
+            requestIdleCallback(domFlush, { timeout: 220 });
+        } else {
+            setTimeout(domFlush, 16);
+        }
+    };
     function scheduleDeferredFlush(waitMs) {
         if (deferredFlushTimer) return;
         deferredFlushTimer = setTimeout(() => {
@@ -1055,10 +1064,9 @@
                 let anyPending = false;
                 for (const w of domWatchers) { if (w.pending) { anyPending = true; break; } }
                 if (!anyPending) return;
-                domQueued = true;
-                requestAnimationFrame(domFlush);
+                queueDomFlush();
             }
-        }, Math.max(90, waitMs));
+        }, Math.max(80, waitMs));
     }
     let mobileTouching = false, mobileScrollUntil = 0, desktopScrollUntil = 0, lastSettingsCheckAt = 0;
     if (INFO.mobile) {
@@ -1069,9 +1077,12 @@
         window.addEventListener("touchcancel", () => { mobileTouching = false; }, { passive: true, capture: true });
         window.addEventListener("scroll", markMobScroll, { passive: true, capture: true });
     } else {
-        const markDeskInteract = () => { desktopScrollUntil = performance.now() + 150; };
+        const markDeskInteract = () => { desktopScrollUntil = Math.max(desktopScrollUntil, performance.now() + 160); };
+        const markNavQuiet = () => { desktopScrollUntil = Math.max(desktopScrollUntil, performance.now() + 260); };
         window.addEventListener("wheel", markDeskInteract, { passive: true, capture: true });
         window.addEventListener("keydown", markDeskInteract, { passive: true, capture: true });
+        window.addEventListener("pointerdown", markNavQuiet, { passive: true, capture: true });
+        window.addEventListener("popstate", markNavQuiet, { passive: true });
     }
     function domFlush() {
         domQueued = false;
@@ -1080,13 +1091,13 @@
         const n = list.length;
         if (!n) return;
         const tNow = performance.now();
-        // Never run background plugin DOM scans mid-scroll or mid-typing -> locked 240-700+ FPS!
+        // Never run background plugin DOM scans during channel clicks, typing, or active scrolling -> locked high FPS!
         if (INFO.mobile && (mobileTouching || tNow < mobileScrollUntil)) {
             scheduleDeferredFlush(240);
             return;
         }
         if (!INFO.mobile && tNow < desktopScrollUntil) {
-            scheduleDeferredFlush(130);
+            scheduleDeferredFlush(Math.min(260, Math.max(80, Math.ceil(desktopScrollUntil - tNow))));
             return;
         }
         const lite = isLiteMode();
@@ -1101,8 +1112,8 @@
                 && !!document.querySelector('[class*="navScroller"], [class*="standardSidebarView"]');
         }
         const settingsOpen = !panelCovering && cachedSettingsOpen;
-        const budgetMs = INFO.mobile ? 1.8 : (lite ? 0.65 : 0.85);
-        const minFloor = INFO.mobile ? 1500 : (lite ? 1000 : 600);
+        const budgetMs = INFO.mobile ? 1.8 : (lite ? 0.6 : 0.75);
+        const minFloor = INFO.mobile ? 1500 : (lite ? 1000 : 620);
         const start = tNow;
         let minWait = Infinity;
         let startIdx = domCursor % n;
@@ -1115,11 +1126,11 @@
             const now = performance.now();
             if (ran > 0 && now - start > budgetMs) {
                 domCursor = idx;
-                minWait = Math.min(minWait, lite ? 60 : 40);
+                minWait = Math.min(minWait, lite ? 80 : 48);
                 break;
             }
             // While Skycord's own panel or Discord Settings is open, throttle background chat watchers
-            // so scrolling and transitions stay locked at 60+ FPS.
+            // so scrolling and transitions stay locked at high FPS.
             let effThrottle = Math.max(minFloor, w.throttle || 0);
             if ((panelCovering || settingsOpen) && w.owner !== "core-ui") effThrottle = Math.max(effThrottle, panelCovering ? 2200 : 1800);
             if (effThrottle && now - w.last < effThrottle) {
@@ -1127,9 +1138,16 @@
                 if (rem < minWait) minWait = rem;
                 continue;
             }
+            const tBefore = performance.now();
             runWatcher(w);
+            const took = performance.now() - tBefore;
             ran++;
             domCursor = (idx + 1) % n;
+            // If a single watcher took >2ms, immediately yield so we never stall consecutive frames
+            if (took > 2.0) {
+                minWait = Math.min(minWait, 48);
+                break;
+            }
         }
         if (minWait < Infinity && !document.hidden) scheduleDeferredFlush(minWait);
     }
@@ -1169,10 +1187,7 @@
                     if (!dirty) return;
                 }
                 for (const item of domWatchers) item.pending = true;
-                if (!domQueued) {
-                    domQueued = true;
-                    requestAnimationFrame(domFlush);
-                }
+                queueDomFlush();
             });
             domMO.observe(document.documentElement, { childList: true, subtree: true });
             document.addEventListener("visibilitychange", () => {
@@ -1182,10 +1197,7 @@
                 }
                 if (domWatchers.size) {
                     for (const item of domWatchers) item.pending = true;
-                    if (!domQueued) {
-                        domQueued = true;
-                        requestAnimationFrame(domFlush);
-                    }
+                    queueDomFlush();
                 }
             });
         }
@@ -7414,14 +7426,28 @@
         const scan = () => {
             if (document.hidden || (panel && panel.isConnected)) return;
             const r = reg(); const bee = skycordUsers();
-            for (const el of document.querySelectorAll('[id^="chat-messages-"] [class*="username_"]')) {
-                const row = el.closest && el.closest('[id^="chat-messages-"]');
-                const rowId = row ? row.id : "";
-                if (el.__bcChecked && el.__bcRowId === rowId && (!el.__bcBadge || el.__bcBadge.isConnected)) continue;
-                el.__bcRowId = rowId;
-                attachBadge(el, authorId(el), r, bee, "__bcAuthor", false);
+            const chatOl = document.querySelector('ol[data-list-id="chat-messages"]');
+            if (chatOl) {
+                for (const el of chatOl.querySelectorAll('[id^="chat-messages-"] [class*="username_"]')) {
+                    const row = el.closest && el.closest('[id^="chat-messages-"]');
+                    const rowId = row ? row.id : "";
+                    if (el.__bcChecked && el.__bcRowId === rowId && (!el.__bcBadge || el.__bcBadge.isConnected)) continue;
+                    el.__bcRowId = rowId;
+                    attachBadge(el, authorId(el), r, bee, "__bcAuthor", false);
+                }
             }
-            const profs = [...document.querySelectorAll(PROF_SEL)];
+            // Scope profile popout/modal scans strictly to Discord's active layer & profile panel containers (0ms when closed!)
+            const profHosts = [];
+            for (const lc of document.querySelectorAll('div[class*="layerContainer_"], aside[class*="profilePanel_"]')) {
+                if (lc.childElementCount > 0) profHosts.push(lc);
+            }
+            if (!profHosts.length) return;
+            const profs = [];
+            for (const hst of profHosts) {
+                if (hst.matches && hst.matches(PROF_SEL)) profs.push(hst);
+                for (const p of hst.querySelectorAll(PROF_SEL)) profs.push(p);
+            }
+            if (!profs.length) return;
             const innerProfs = profs.filter(p => !profs.some(o => o !== p && p.contains(o)));
             for (const prof of innerProfs) {
                 const nameEl = prof.querySelector('[class*="userText_"] [class*="nickname_"], [class*="nicknameIcons_"] [class*="nickname_"], [class*="nicknameIcons_"] > span, [class*="nicknameIcons_"] > h1, [class*="nicknameIcons_"] > h2, [class*="nickname_"], [class*="displayName_"], [class*="userTagUsername_"]');

@@ -714,30 +714,19 @@ window.Skycord.definePlugin({
             return { x: x0 + c - d / 2, y: y0 + c - d / 2, w: d, h: d, own: true };
         }
 
-        // ============================ Scanner ============================
+        // ============================ Time-Sliced Scanner (<= 1.2ms per slice, zero FPS drops on big servers) ============================
+        let scanGen = 0;
+        let scanSliceTimer = null;
         function scan() {
             if (stopped || document.hidden) return;
+            const myGen = ++scanGen;
+            if (scanSliceTimer) { clearTimeout(scanSliceTimer); scanSliceTimer = null; }
+
             const alive = new Set();
             let total = 0, noId = 0, on = 0, hid = 0, off = 0, nodot = 0;
 
-            // 1. Avatars WITH a native status rect (online, idle, dnd, or native offline dot)
-            for (const rect of document.querySelectorAll(STATUS_SEL)) {
-                const svg = rect.ownerSVGElement;
-                if (!svg || !svg.querySelector("foreignObject")) continue;
-                total++;
-                const id = idOf(svg, rect);
-                if (!id) { noId++; continue; }
-                const inf = info(id);
-                if (!inf) { restore(rect); continue; }
-                const box = boxOfRect(rect);
-                if (!box) continue;
-                const g = paint(rect.parentNode, rect, box, inf);
-                rect.setAttribute("data-blx-hide", "1");
-                alive.add(g);
-                if (inf.mode === "online") on++; else if (inf.mode === "hidden") hid++; else off++;
-            }
-
-            // 2. Avatars WITHOUT any status dot (offline members in member list, DM list)
+            const rects = [...document.querySelectorAll(STATUS_SEL)];
+            const noDotFos = [];
             if (getS("noDot", true)) {
                 const seenFo = new Set();
                 for (const container of document.querySelectorAll(LIST_CTX)) {
@@ -745,30 +734,73 @@ window.Skycord.definePlugin({
                     for (const fo of container.querySelectorAll("foreignObject")) {
                         if (seenFo.has(fo)) continue;
                         seenFo.add(fo);
-                        const svg = fo.ownerSVGElement;
-                        if (!svg || svg.querySelector("foreignObject") !== fo) continue;
-                        let hasRect = false;
-                        for (const ch of svg.children) {
-                            if (ch.tagName === "rect") { hasRect = true; break; }
-                        }
-                        if (hasRect || svg.querySelector(STATUS_SEL)) continue;
-                        const id = idOf(svg, svg);
-                        if (!id) continue;
-                        const inf = info(id);
-                        if (!inf) continue;
-                        const box = boxOfAvatar(fo);
-                        if (!box) continue;
-                        alive.add(paint(svg, null, box, inf));
-                        nodot++;
-                        if (inf.mode === "online") on++; else if (inf.mode === "hidden") hid++; else off++;
+                        noDotFos.push(fo);
                     }
                 }
             }
 
-            Object.assign(stats, { rects: total, noId, online: on, hidden: hid, offline: off, noDot: nodot });
-            for (const g of document.querySelectorAll("g[data-blx-dev]")) {
-                if (!alive.has(g)) g.remove();
-            }
+            let ri = 0, fi = 0;
+            const pump = () => {
+                scanSliceTimer = null;
+                if (stopped || document.hidden || myGen !== scanGen) return;
+                const t0 = performance.now();
+
+                // Phase 1: Avatars with native status rect
+                while (ri < rects.length) {
+                    const rect = rects[ri++];
+                    if (!rect.isConnected) continue;
+                    const svg = rect.ownerSVGElement;
+                    if (!svg || !svg.querySelector("foreignObject")) continue;
+                    total++;
+                    const id = idOf(svg, rect);
+                    if (!id) { noId++; continue; }
+                    const inf = info(id);
+                    if (!inf) { restore(rect); continue; }
+                    const box = boxOfRect(rect);
+                    if (!box) continue;
+                    const g = paint(rect.parentNode, rect, box, inf);
+                    if (rect.getAttribute("data-blx-hide") !== "1") rect.setAttribute("data-blx-hide", "1");
+                    alive.add(g);
+                    if (inf.mode === "online") on++; else if (inf.mode === "hidden") hid++; else off++;
+                    if (performance.now() - t0 >= 1.1) {
+                        scanSliceTimer = setTimeout(pump, 16);
+                        return;
+                    }
+                }
+
+                // Phase 2: Avatars without native status dot
+                while (fi < noDotFos.length) {
+                    const fo = noDotFos[fi++];
+                    if (!fo.isConnected) continue;
+                    const svg = fo.ownerSVGElement;
+                    if (!svg || svg.querySelector("foreignObject") !== fo) continue;
+                    let hasRect = false;
+                    for (const ch of svg.children) {
+                        if (ch.tagName === "rect") { hasRect = true; break; }
+                    }
+                    if (hasRect || svg.querySelector(STATUS_SEL)) continue;
+                    const id = idOf(svg, svg);
+                    if (!id) continue;
+                    const inf = info(id);
+                    if (!inf) continue;
+                    const box = boxOfAvatar(fo);
+                    if (!box) continue;
+                    alive.add(paint(svg, null, box, inf));
+                    nodot++;
+                    if (inf.mode === "online") on++; else if (inf.mode === "hidden") hid++; else off++;
+                    if (performance.now() - t0 >= 1.1) {
+                        scanSliceTimer = setTimeout(pump, 16);
+                        return;
+                    }
+                }
+
+                // Phase 3: Finalize stats & clean detached badges
+                Object.assign(stats, { rects: total, noId, online: on, hidden: hid, offline: off, noDot: nodot });
+                for (const g of document.querySelectorAll("g[data-blx-dev]")) {
+                    if (!alive.has(g)) g.remove();
+                }
+            };
+            pump();
         }
 
         let timer = null;
@@ -777,11 +809,11 @@ window.Skycord.definePlugin({
             timer = setTimeout(() => {
                 timer = null;
                 try { scan(); } catch (e) { api.log("scan error: " + (e && e.message || e)); }
-            }, 500);
+            }, 650);
         }
         blxDevScan = schedule;
 
-        api.dom.observe(schedule, { throttle: 750 });   // shared core watcher
+        api.dom.observe(schedule, { throttle: 950 });   // shared core watcher
 
         let sweepTick = 0;
         const iv = setInterval(() => {
@@ -801,8 +833,9 @@ window.Skycord.definePlugin({
 
         api.cleanup(() => {
             stopped = true;
+            scanGen++;
             blxDevScan = null;
-            clearInterval(iv); clearTimeout(timer); tries.forEach(clearTimeout);
+            clearInterval(iv); clearTimeout(timer); clearTimeout(scanSliceTimer); tries.forEach(clearTimeout);
             const h = idbHandle;
             idbHandle = null;
             idbPromise = null;

@@ -46,6 +46,8 @@ window.Skycord.definePlugin({
             out.gain.exponentialRampToValueAtTime(0.0001, t + dur);
             out.connect(a.destination);
             const jitter = 1 + (Math.random() - 0.5) * 0.15;
+            let endedHooked = false;
+            const cleanupAudio = () => { try { out.disconnect(); } catch { } };
             if (s.noise) {
                 const src = a.createBufferSource();
                 src.buffer = getNoiseBuf(a);
@@ -53,6 +55,8 @@ window.Skycord.definePlugin({
                 f.type = "bandpass"; f.frequency.value = s.freq * jitter; f.Q.value = 1.2;
                 const g = a.createGain(); g.gain.value = s.noise;
                 src.connect(f).connect(g).connect(out);
+                src.onended = cleanupAudio;
+                endedHooked = true;
                 src.start(t, 0, dur);
             }
             if (s.tone) {
@@ -62,6 +66,7 @@ window.Skycord.definePlugin({
                 o.frequency.exponentialRampToValueAtTime(s.freq / 8, t + dur);
                 const g = a.createGain(); g.gain.value = s.tone * 0.6;
                 o.connect(g).connect(out);
+                if (!endedHooked) o.onended = cleanupAudio;
                 o.start(t); o.stop(t + dur);
             }
         };

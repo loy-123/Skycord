@@ -47,13 +47,18 @@ window.Skycord.definePlugin({
             }
             el.setAttribute("data-bc-ts", text);
         };
-        const scanNew = root => {
-            if (!root.querySelectorAll) return;
-            for (const el of root.querySelectorAll('li[id^="chat-messages-"] time[datetime]:not([data-bc-ts])')) fix(el);
+        const scanNew = () => {
+            const ol = document.querySelector('ol[data-list-id="chat-messages"]');
+            if (!ol) return;
+            for (const el of ol.querySelectorAll('li[id^="chat-messages-"] time[datetime]:not([data-bc-ts])')) fix(el);
         };
-        const scanAll = () => { for (const el of document.querySelectorAll('li[id^="chat-messages-"] time[datetime]')) fix(el); };
+        const scanAll = () => {
+            const ol = document.querySelector('ol[data-list-id="chat-messages"]');
+            if (!ol) return;
+            for (const el of ol.querySelectorAll('li[id^="chat-messages-"] time[datetime]')) fix(el);
+        };
         // shared core watcher only stamps new timestamps; 60 s interval refreshes relative "today/yesterday" labels
-        api.dom.observe(() => scanNew(document), { throttle: 700 });
+        api.dom.observe(scanNew, { throttle: 800 });
         const midIv = setInterval(() => { if (!document.hidden) scanAll(); }, 60000);
         this.__rescan = scanAll;
         api.cleanup(() => {

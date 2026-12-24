@@ -302,8 +302,10 @@ window.Skycord.definePlugin({
 
             if (!otherReaders.length) { clearReceiptsDom(); return; }
 
-            // Collect my visible messages in DOM order
-            const rows = document.querySelectorAll(`li[id^="chat-messages-${cid}-"]`);
+            // Collect my visible messages scoped strictly to chat list (never scan full document!)
+            const chatOl = document.querySelector('ol[data-list-id="chat-messages"]');
+            if (!chatOl) return;
+            const rows = chatOl.querySelectorAll(`li[id^="chat-messages-${cid}-"]`);
             const myRows = [];
             for (const li of rows) {
                 const m = /chat-messages-(\d+)-(\d+)/.exec(li.id);
@@ -374,8 +376,8 @@ window.Skycord.definePlugin({
                 }
             }
 
-            // Remove any stale badges on non-matching rows
-            for (const el of document.querySelectorAll(".sc-rr-tag, .sc-rr-block")) {
+            // Remove any stale badges on non-matching rows inside chat list
+            for (const el of chatOl.querySelectorAll(".sc-rr-tag, .sc-rr-block")) {
                 const li = el.closest('li[id^="chat-messages-"]');
                 if (!li) { el.remove(); continue; }
                 const m = /chat-messages-(\d+)-(\d+)/.exec(li.id);
@@ -384,19 +386,24 @@ window.Skycord.definePlugin({
         };
 
         // ---- Listeners ----
+        let chRenderTimer = 0;
+        const scheduleRender = ms => {
+            clearTimeout(chRenderTimer);
+            chRenderTimer = setTimeout(() => { chRenderTimer = 0; if (!stopped) renderReceipts(); }, ms);
+        };
         api.flux.subscribe("CHANNEL_SELECT", () => {
             if (stopped) return;
             bumpActivity();
-            scheduleReport(120);
+            scheduleReport(260);
             pollCurrentChannel(true);
-            requestAnimationFrame(renderReceipts);
+            scheduleRender(220);
         });
         api.flux.subscribe("MESSAGE_CREATE", ev => {
             if (stopped || !ev) return;
             const cid = SCS.getChannelId ? SCS.getChannelId() : null;
             if (cid && String(ev.channelId) === String(cid)) {
-                scheduleReport(80);
-                requestAnimationFrame(renderReceipts);
+                scheduleReport(120);
+                scheduleRender(60);
                 // Fast follow-up poll right after sending a message so [read] jumps immediately
                 const me = getMe();
                 const authorId = ev.message && ev.message.author ? String(ev.message.author.id) : "";
@@ -421,7 +428,7 @@ window.Skycord.definePlugin({
             if (document.hasFocus() && !document.hidden && isScrolledNearBottom()) scheduleReport(150);
         }, { passive: true, capture: true });
 
-        api.dom.observe(renderReceipts, { throttle: 160 });
+        api.dom.observe(renderReceipts, { throttle: 550 });
         const pollIv = setInterval(() => {
             pollCurrentChannel(false);
             reportCurrentRead();
@@ -433,6 +440,7 @@ window.Skycord.definePlugin({
         api.cleanup(() => {
             stopped = true;
             clearTimeout(reportTimer);
+            clearTimeout(chRenderTimer);
             clearInterval(pollIv);
             for (const p of pendingReqs.values()) clearTimeout(p.t);
             pendingReqs.clear();
