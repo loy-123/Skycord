@@ -2284,6 +2284,7 @@
         ["Mods", "profile", "Custom Profile", () => ICON_PROFILE, () => ""],
         ["Mods", "themes", "Themes", () => ICON_THEMES, () => themeState.list.length],
         ["Skycord", "performance", "Performance", () => ICON_PERF, () => (resState && resState.needsRestart) ? "!" : ""],
+        ["Skycord", "updates", "Updates", () => ICON_UPDATES, () => autoUpdateState.enabled ? "" : "off"],
         ["Skycord", "logs", "Logs", () => ICON_LOGS, () => { let n = 0; for (const s of logSources.values()) { try { n += (s.list() || []).length; } catch { } } return n; }],
         ["Skycord", "status", "System", () => ICON_STATUS, () => {
             const n = [...plugins.values()].filter(p => isEnabled(p) && p.status !== "ok" && p.status !== "waiting").length + Object.keys(loadErrors).length;
@@ -2294,6 +2295,7 @@
     const ICON_PROFILES = "M12 2L2 7l10 5 10-5-10-5zm0 11.18L4.26 9.31 2 10.5l10 5 10-5-2.26-1.19L12 13.18zm0 4L4.26 13.31 2 14.5l10 5 10-5-2.26-1.19L12 17.18z";
     const ICON_STATUS = "M3 13h4l3-8 4 14 3-6h4v-2h-5.2l-1.6 3.2L10 1 6.3 11H3z";
     const ICON_PERF = "M12 3a9 9 0 0 0-9 9c0 2.75 1.24 5.21 3.19 6.86l1.42-1.42A7 7 0 1 1 19 12c0 1.93-.78 3.68-2.05 4.95l1.42 1.42A8.96 8.96 0 0 0 21 12a9 9 0 0 0-9-9zm0 6a3 3 0 0 0-1 5.82V15h2v-.18A3 3 0 0 0 12 9zm3.54-1.54-3.18 3.18 1.41 1.41 3.18-3.18-1.41-1.41z";
+    const ICON_UPDATES = "M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z";
     // small version badge in the sidebar: shows the commit the auto-updater last installed.
     // Hover for the repo + install time; click to copy the full SHA.
     function buildVersionBadge() {
@@ -5365,10 +5367,50 @@
         if (!silent) toast("Applying Discord resource settings…", "#ffffff", 1800);
     }
 
+    // ---------- Auto-Update state & Updates tab ----------
+    const _initAu = (INFO && INFO.autoUpdate && typeof INFO.autoUpdate === "object") ? INFO.autoUpdate : {};
+    const autoUpdateState = {
+        enabled: _initAu.enabled !== false,
+        restartOnCodeChange: _initAu.restartOnCodeChange !== false,
+        intervalMinutes: Number(_initAu.intervalMinutes) || 5,
+        checking: false,
+        lastMsg: ""
+    };
+    function saveAutoUpdate(patch) {
+        Object.assign(autoUpdateState, patch);
+        log("cmd:updater:set:" + JSON.stringify({
+            enabled: !!autoUpdateState.enabled,
+            restartOnCodeChange: !!autoUpdateState.restartOnCodeChange,
+            intervalMinutes: autoUpdateState.intervalMinutes
+        }));
+        updateSidebarCounts();
+        if (panel && panelView === "updates") refreshPanel();
+    }
+
     // ---------- Status tab: health check, problems, performance, tools ----------
     let lastCoreMsg = null;
     window.addEventListener("skycord-core", e => {
         const d = e.detail || {};
+        if (d.type === "updater") {
+            if (d.ok && d.autoUpdate) {
+                autoUpdateState.enabled = d.autoUpdate.enabled !== false;
+                autoUpdateState.restartOnCodeChange = d.autoUpdate.restartOnCodeChange !== false;
+                autoUpdateState.intervalMinutes = Number(d.autoUpdate.intervalMinutes) || 5;
+                toast(autoUpdateState.enabled ? "Auto-Update enabled" : "Auto-Update disabled", autoUpdateState.enabled ? "#4ade80" : "#f0b232", 2400);
+            } else if (!d.ok) {
+                toast(d.msg || "Could not update auto-update settings", "#f25f66", 3200);
+            }
+            updateSidebarCounts();
+            if (panel && panelView === "updates") refreshPanel();
+            return;
+        }
+        if (d.type === "updater-check") {
+            autoUpdateState.checking = false;
+            autoUpdateState.lastMsg = d.msg || (d.ok ? "Update check finished." : "Update check failed.");
+            toast(autoUpdateState.lastMsg, d.ok ? "#4ade80" : "#f25f66", 3200);
+            if (panel && panelView === "updates") refreshPanel();
+            return;
+        }
         if (d.type === "settings") {
             lastCoreMsg = { msg: d.msg, ok: !!d.ok, t: Date.now() };
             toast(d.msg, d.ok ? "#80d09c" : "#e88080", 3500);
@@ -5580,6 +5622,75 @@
                 summaryBar,
                 presetsGrid,
                 controlsCard));
+    }
+
+    function buildUpdates() {
+        const tool = (label, icon, fn, sec) => { const b = btn(label, icon, fn, sec); b.classList.add("st-sm"); return b; };
+        const auOn = !!autoUpdateState.enabled;
+        const sha = INFO.version ? String(INFO.version).slice(0, 7) : "dev";
+        const repoStr = INFO.repo ? (INFO.repo + (INFO.branch ? " (" + INFO.branch + ")" : "")) : "loy-123/skycord (main)";
+        const updatedStr = INFO.versionAt ? new Date(INFO.versionAt).toLocaleString() : "Local / latest install";
+
+        const hero = h("div", { class: "sc-sys-hero" },
+            h("div", { class: "sc-sys-state" },
+                h("span", { class: "sc-sys-dot " + (auOn ? "" : "warn") }),
+                h("div", null,
+                    h("b", null, auOn ? "Auto-Update Enabled" : "Auto-Update Disabled"),
+                    h("small", null, auOn
+                        ? ("Checking GitHub every " + autoUpdateState.intervalMinutes + " min · build " + sha)
+                        : ("Automatic updates are paused · staying on build " + sha)))),
+            h("div", { style: "display:flex;gap:7px;flex-wrap:wrap" },
+                tool(autoUpdateState.checking ? "Checking…" : "Check Now", ICO.refresh, () => {
+                    if (autoUpdateState.checking) return;
+                    autoUpdateState.checking = true;
+                    autoUpdateState.lastMsg = "Checking GitHub for updates…";
+                    log("cmd:updater:check");
+                    refreshPanel();
+                }, false),
+                tool("What's New", ICO.sparkles, () => playSkycordIntro(true, true), true)));
+
+        const intervalChoices = [5, 15, 30, 60];
+        const intervalWrap = h("div", { style: "display:flex;gap:6px;flex-wrap:wrap" },
+            intervalChoices.map(mins => {
+                const active = autoUpdateState.intervalMinutes === mins;
+                return h("button", {
+                    type: "button",
+                    style: "height:30px;padding:0 11px;border-radius:8px;border:1px solid " + (active ? "rgba(157,191,234,.55)" : "rgba(255,255,255,.1)")
+                        + ";background:" + (active ? "rgba(157,191,234,.2)" : "rgba(255,255,255,.04)")
+                        + ";color:" + (active ? "#fff" : "#9aa8be") + ";font-size:12px;font-weight:700;cursor:pointer",
+                    onclick: () => saveAutoUpdate({ intervalMinutes: mins })
+                }, mins + " min");
+            })
+        );
+
+        const controlsCard = h("div", { class: "sc-detail-card" },
+            row(h("div", { class: "sc-perf-rowmeta" },
+                h("span", null, "Automatic Updates"),
+                h("small", null, "Turn off to stop Skycord from automatically downloading new commits from GitHub.")),
+                toggle(auOn, v => saveAutoUpdate({ enabled: !!v }))),
+            row(h("div", { class: "sc-perf-rowmeta" },
+                h("span", null, "Auto-Restart on Core Update"),
+                h("small", null, "Automatically restart Discord when core files (loader/renderer) change.")),
+                toggle(!!autoUpdateState.restartOnCodeChange, v => saveAutoUpdate({ restartOnCodeChange: !!v }))),
+            row(h("div", { class: "sc-perf-rowmeta" },
+                h("span", null, "Check Interval"),
+                h("small", null, "How often the background updater checks for new updates when enabled.")),
+                intervalWrap),
+            autoUpdateState.lastMsg ? h("div", { class: "st-none", style: "margin-top:8px;color:#9dbfea" }, autoUpdateState.lastMsg) : null);
+
+        const infoStrip = h("div", { class: "sc-sys-about" },
+            h("span", null, h("b", null, "Source: "), repoStr),
+            h("span", null, h("b", null, "Build: "), sha, " · ", updatedStr));
+
+        return h("div", panelAttrs(), closeBtn(),
+            h("div", { class: "fc-wrap" },
+                h("div", { class: "fc-top" },
+                    h("div", { class: "fc-top-left" },
+                        h("h1", null, "Updates"),
+                        h("p", { class: "fc-sub" }, "Control Skycord auto-updates, restart behavior & manual checks"))),
+                hero,
+                controlsCard,
+                infoStrip));
     }
 
     function buildStatus() {
@@ -6359,7 +6470,7 @@
     function buildViewEl() {
         return (panelView === "status" || panelView === "credits") ? buildStatus() : panelView === "logs" ? buildLogs() : panelView === "themes" ? buildThemes()
             : panelView === "profile" ? buildCustomProfile() : panelView === "profiles" ? buildProfiles()
-            : panelView === "performance" ? buildPerformance() : buildPanel();
+            : panelView === "performance" ? buildPerformance() : panelView === "updates" ? buildUpdates() : buildPanel();
     }
 
     // Warm shell & Plugins grid cache: makes reopening Skycord and switching back to Plugins instant (<1ms)

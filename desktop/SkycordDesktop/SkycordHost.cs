@@ -41,6 +41,7 @@ internal sealed partial class SkycordHost
     private string FoldersFile => Path.Combine(DataDir, "folders.json");
     private string RanksFile => Path.Combine(DataDir, "ranks.json");
     private string ResourcesFile => Path.Combine(DataDir, "resources.json");
+    private string UpdateConfigFile => Path.Combine(DataDir, "update.json");
     private string SafeFile => Path.Combine(SkycordDir, "safe-mode.flag");
     private string MainLogFile => Path.Combine(LogsDir, "log.txt");
     private string PclVaultFile => Path.Combine(DataDir, "pcl-vault-desktop.json");
@@ -152,6 +153,7 @@ internal sealed partial class SkycordHost
                 // Never overwrite per-user runtime files
                 if (rel.Equals("config.json", StringComparison.OrdinalIgnoreCase)
                     || rel.Equals(Path.Combine("data", "folders.json"), StringComparison.OrdinalIgnoreCase)
+                    || (rel.Equals(Path.Combine("data", "update.json"), StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(SkycordDir, rel)))
                     || rel.Equals(Path.Combine("themes", "urls.json"), StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
@@ -258,6 +260,7 @@ internal sealed partial class SkycordHost
             var diskFld = LoadDiskFolders();
             var diskLogs = LoadAllLogsFromDisk();
             var ranks = _liveRanksCache ?? LoadDiskRanks() ?? DefaultRanksObject();
+            var au = ReadAutoUpdateConfig();
             var info = new JsonObject
             {
                 ["version"] = "Desktop " + DesktopVersion,
@@ -266,6 +269,12 @@ internal sealed partial class SkycordHost
                 ["standalone"] = true,
                 ["mobile"] = false,
                 ["safeMode"] = _safeModeReason,
+                ["autoUpdate"] = new JsonObject
+                {
+                    ["enabled"] = au["enabled"]?.GetValue<bool>() ?? true,
+                    ["restartOnCodeChange"] = au["restartOnCodeChange"]?.GetValue<bool>() ?? true,
+                    ["intervalMinutes"] = au["intervalMinutes"]?.GetValue<int>() ?? 5
+                },
                 ["resources"] = JsonNode.Parse(_activeResources.ToJsonString()),
                 ["bootResources"] = JsonNode.Parse(_bootResources.ToJsonString())
             };
@@ -424,8 +433,10 @@ internal sealed partial class SkycordHost
         try
         {
             if (cmd.StartsWith("cmd:pcl:")) { await HandlePclCommandAsync(cmd); return; }
-            if (IsPclLocked() && (cmd.StartsWith("cmd:safe-mode:") || cmd.StartsWith("cmd:open-") || cmd is "cmd:settings:import" or "cmd:settings:export" or "cmd:rescan" or "cmd:resources:restart"))
+            if (IsPclLocked() && (cmd.StartsWith("cmd:safe-mode:") || cmd.StartsWith("cmd:updater:") || cmd.StartsWith("cmd:open-") || cmd is "cmd:settings:import" or "cmd:settings:export" or "cmd:rescan" or "cmd:resources:restart"))
                 return;
+
+            if (cmd.StartsWith("cmd:updater:")) { await HandleUpdaterCommandAsync(cmd); return; }
 
             if (cmd.StartsWith("cmd:themes:")) { await HandleThemesCommandAsync(cmd); return; }
             if (cmd == "cmd:boot-ok") return;
@@ -1020,6 +1031,83 @@ internal sealed partial class SkycordHost
         if (sub == "restart")
         {
             _form.RestartApp();
+        }
+    }
+
+    // ---------- Auto-Update Config Engine ----------
+    private JsonObject ReadAutoUpdateConfig()
+    {
+        var def = new JsonObject
+        {
+            ["enabled"] = true,
+            ["owner"] = "loy-123",
+            ["repo"] = "skycord",
+            ["branch"] = "main",
+            ["intervalMinutes"] = 5,
+            ["restartOnCodeChange"] = true,
+            ["token"] = ""
+        };
+        try
+        {
+            if (File.Exists(UpdateConfigFile) && JsonNode.Parse(File.ReadAllText(UpdateConfigFile, Encoding.UTF8).TrimStart('\uFEFF')) is JsonObject o)
+            {
+                foreach (var kv in o)
+                    if (kv.Value != null) def[kv.Key] = JsonNode.Parse(kv.Value.ToJsonString());
+            }
+        }
+        catch { }
+        return def;
+    }
+
+    private async Task HandleUpdaterCommandAsync(string cmd)
+    {
+        var sub = cmd.Substring(12);
+        if (sub.StartsWith("set:"))
+        {
+            try
+            {
+                var patch = JsonNode.Parse(sub.Substring(4))?.AsObject();
+                var cur = ReadAutoUpdateConfig();
+                if (patch != null)
+                {
+                    if (patch["enabled"] != null) cur["enabled"] = patch["enabled"]!.GetValue<bool>();
+                    if (patch["restartOnCodeChange"] != null) cur["restartOnCodeChange"] = patch["restartOnCodeChange"]!.GetValue<bool>();
+                    if (patch["intervalMinutes"] != null)
+                        cur["intervalMinutes"] = Math.Clamp(patch["intervalMinutes"]!.GetValue<int>(), 2, 1440);
+                }
+                AtomicWrite(UpdateConfigFile, cur.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                Log($"auto-update saved: enabled={cur["enabled"]} restart={cur["restartOnCodeChange"]} interval={cur["intervalMinutes"]}m");
+                await ReplyCoreAsync(new JsonObject
+                {
+                    ["type"] = "updater",
+                    ["ok"] = true,
+                    ["autoUpdate"] = new JsonObject
+                    {
+                        ["enabled"] = cur["enabled"]?.GetValue<bool>() ?? true,
+                        ["restartOnCodeChange"] = cur["restartOnCodeChange"]?.GetValue<bool>() ?? true,
+                        ["intervalMinutes"] = cur["intervalMinutes"]?.GetValue<int>() ?? 5
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                await ReplyCoreAsync(new JsonObject { ["type"] = "updater", ["ok"] = false, ["msg"] = ex.Message });
+            }
+            return;
+        }
+        if (sub == "check")
+        {
+            try
+            {
+                await DownloadAndExtractRepoAsync();
+                await ReplyCoreAsync(new JsonObject { ["type"] = "updater-check", ["ok"] = true, ["msg"] = "Latest plugins & core downloaded! Reloading..." });
+                await Task.Delay(500);
+                _form.ReloadWebView();
+            }
+            catch (Exception ex)
+            {
+                await ReplyCoreAsync(new JsonObject { ["type"] = "updater-check", ["ok"] = false, ["msg"] = "Update check failed: " + ex.Message });
+            }
         }
     }
 

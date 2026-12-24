@@ -2707,7 +2707,7 @@ namespace SkycordInstaller
             var preserveFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
                 "config.json", "resources.json",
-                "data/folders.json", "data/client-auth.bin", "data/blxvol.dll", "data/blxvol.v2.dll",
+                "data/folders.json", "data/update.json", "data/client-auth.bin", "data/blxvol.dll", "data/blxvol.v2.dll",
                 "themes/urls.json"
             };
 

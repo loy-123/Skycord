@@ -420,7 +420,9 @@ function install() {
     // 1. Copy core system files (preserve live user folders.json & compiled DLL cache)
     console.log("[1/5] Installing core system files (data/)...");
     if (fs.existsSync(sourceDataDir)) {
-        copyDirRecursive(sourceDataDir, targetDataDir, new Set(["folders.json", "blxvol.dll", "blxvol.v2.dll"]));
+        const skipData = new Set(["folders.json", "blxvol.dll", "blxvol.v2.dll"]);
+        if (fs.existsSync(path.join(targetDataDir, "update.json"))) skipData.add("update.json");
+        copyDirRecursive(sourceDataDir, targetDataDir, skipData);
     }
     const dataFiles = fs.existsSync(targetDataDir) ? fs.readdirSync(targetDataDir) : [];
     console.log(`      Installed ${dataFiles.length} system file(s).`);

@@ -2157,6 +2157,39 @@ function classifyCommitLine(line) {
     return { tag, text };
 }
 
+const updateConfigFile = path.join(skycordDir, "data", "update.json");
+function readAutoUpdateConfig() {
+    const def = { enabled: true, owner: "loy-123", repo: "skycord", branch: "main", intervalMinutes: 5, restartOnCodeChange: true, token: "" };
+    try {
+        if (fs.existsSync(updateConfigFile)) {
+            const c = JSON.parse(fs.readFileSync(updateConfigFile, "utf8").replace(/^\uFEFF/, ""));
+            if (c && typeof c === "object") {
+                return Object.assign({}, def, c, {
+                    enabled: c.enabled !== false,
+                    restartOnCodeChange: c.restartOnCodeChange !== false,
+                    intervalMinutes: Math.max(2, Math.min(1440, Number(c.intervalMinutes) || 5))
+                });
+            }
+        }
+    } catch { }
+    return def;
+}
+function saveAutoUpdateConfig(patch) {
+    const cur = readAutoUpdateConfig();
+    const next = Object.assign({}, cur);
+    if (typeof patch.enabled === "boolean") next.enabled = patch.enabled;
+    if (typeof patch.restartOnCodeChange === "boolean") next.restartOnCodeChange = patch.restartOnCodeChange;
+    if (patch.intervalMinutes !== undefined) {
+        const m = Number(patch.intervalMinutes);
+        if (Number.isFinite(m) && m >= 2 && m <= 1440) next.intervalMinutes = Math.round(m);
+    }
+    const tmp = updateConfigFile + ".tmp";
+    fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + "\r\n", "utf8");
+    fs.renameSync(tmp, updateConfigFile);
+    log("auto-update config saved: enabled=" + next.enabled + " restartOnCodeChange=" + next.restartOnCodeChange + " interval=" + next.intervalMinutes + "m");
+    return next;
+}
+
 function readSkycordVersion() {
     const out = { sha: null, at: null, repo: null, branch: null, updateNotes: null };
     const readJson = f => JSON.parse(fs.readFileSync(f, "utf8").replace(/^﻿/, ""));   // tolerate a UTF-8 BOM
@@ -2696,7 +2729,52 @@ app.on("browser-window-created", (_event, win) => {
         }
         const cmd = mAuthCmd[2];
         if (cmd.startsWith("cmd:pcl:")) { pclCommand(wc, cmd); return; }
-        if (isPclLocked() && (cmd.startsWith("cmd:safe-mode:") || cmd.startsWith("cmd:open-") || cmd === "cmd:settings:import" || cmd === "cmd:settings:export" || cmd === "cmd:rescan" || cmd === "cmd:resources:restart")) {
+        if (isPclLocked() && (cmd.startsWith("cmd:safe-mode:") || cmd.startsWith("cmd:updater:") || cmd.startsWith("cmd:open-") || cmd === "cmd:settings:import" || cmd === "cmd:settings:export" || cmd === "cmd:rescan" || cmd === "cmd:resources:restart")) {
+            return;
+        }
+        if (cmd.startsWith("cmd:updater:")) {
+            const sub = cmd.slice(12);
+            if (sub.startsWith("set:")) {
+                try {
+                    const next = saveAutoUpdateConfig(JSON.parse(sub.slice(4)));
+                    replyTo(wc, {
+                        type: "updater", ok: true,
+                        autoUpdate: { enabled: next.enabled, restartOnCodeChange: next.restartOnCodeChange, intervalMinutes: next.intervalMinutes }
+                    });
+                } catch (e) {
+                    replyTo(wc, { type: "updater", ok: false, msg: "Failed to save update settings: " + (e && e.message || e) });
+                }
+                return;
+            }
+            if (sub === "check") {
+                (async () => {
+                    try {
+                        const watcherPath = path.join(skycordDir, "data", "watcher.js");
+                        const node = await findNodeExeAsync();
+                        if (!node || !fs.existsSync(watcherPath)) {
+                            replyTo(wc, { type: "updater-check", ok: false, msg: "Node.js or watcher.js not found on this PC." });
+                            return;
+                        }
+                        const beforeSha = readSkycordVersion().sha || "";
+                        require("child_process").execFile(node, [watcherPath, "--once", "--force"], { windowsHide: true, timeout: 60000 }, (err) => {
+                            if (err) {
+                                replyTo(wc, { type: "updater-check", ok: false, msg: "Update check failed: " + err.message });
+                                return;
+                            }
+                            const afterSha = readSkycordVersion().sha || "";
+                            replyTo(wc, {
+                                type: "updater-check", ok: true,
+                                msg: (afterSha && afterSha !== beforeSha)
+                                    ? ("Updated to " + afterSha.slice(0, 7) + "! Plugins reload live.")
+                                    : "You are already on the latest version."
+                            });
+                        });
+                    } catch (e) {
+                        replyTo(wc, { type: "updater-check", ok: false, msg: "Update check failed: " + (e && e.message || e) });
+                    }
+                })();
+                return;
+            }
             return;
         }
         if (cmd.startsWith("cmd:themes:")) { themesCommand(wc, cmd); return; }
@@ -2983,9 +3061,11 @@ app.on("browser-window-created", (_event, win) => {
             const diskRanks = liveRanksCache || loadDiskRanks();
             const safe = checkSafeMode();
             const ver = readSkycordVersion();
+            const auCfg = readAutoUpdateConfig();
             const info = { discord: safeCall(() => app.getVersion()), electron: process.versions.electron, chrome: process.versions.chrome,
                 dir: skycordDir, safeMode: safe, bootFailures: readBoot().pending || 0,
                 version: ver.sha, versionAt: ver.at, repo: ver.repo, branch: ver.branch,
+                autoUpdate: { enabled: auCfg.enabled, restartOnCodeChange: auCfg.restartOnCodeChange, intervalMinutes: auCfg.intervalMinutes },
                 updateNotes: ver.updateNotes,
                 pcl: pclPublicState(),
                 hardware: HW_INFO, resources: activeResources, bootResources,

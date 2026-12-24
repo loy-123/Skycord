@@ -302,7 +302,7 @@ let isSyncing = false;
 async function syncFromRepo(force) {
     if (isSyncing) return;
     const cfg = readUpdateConfig();
-    if (!cfg || cfg.enabled === false || !cfg.owner || !cfg.repo || /YOUR_GITHUB/i.test(String(cfg.owner))) return; // not configured yet
+    if (!cfg || (!force && cfg.enabled === false) || !cfg.owner || !cfg.repo || /YOUR_GITHUB/i.test(String(cfg.owner))) return; // not configured yet or auto-update disabled
     if (!/^[A-Za-z0-9_.-]{1,100}$/.test(String(cfg.owner)) || !/^[A-Za-z0-9_.-]{1,100}$/.test(String(cfg.repo))) {
         log("[Update] rejected invalid owner/repo in update.json");
         return;
