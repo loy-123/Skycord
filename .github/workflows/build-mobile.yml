@@ -108,16 +108,10 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Sync mobile bridge, bundled core/plugins/themes & 1024x1024 AppIcon
+      - name: Sync mobile bridge & 1024x1024 AppIcon
         run: |
-          mkdir -p mobile/ios/Skycord/skycord/data \
-                   mobile/ios/Skycord/skycord/plugins \
-                   mobile/ios/Skycord/skycord/themes \
-                   mobile/ios/Skycord/Assets.xcassets/AppIcon.appiconset
+          mkdir -p mobile/ios/Skycord/Assets.xcassets/AppIcon.appiconset
           cp -f mobile/shared/skycord-mobile-bridge.js mobile/ios/Skycord/skycord-mobile-bridge.js
-          cp -f data/renderer.js mobile/ios/Skycord/skycord/data/renderer.js
-          cp -f plugins/*.js mobile/ios/Skycord/skycord/plugins/
-          cp -f themes/*.css mobile/ios/Skycord/skycord/themes/ 2>/dev/null || true
           sips -z 1024 1024 assets/skycord.png --out mobile/ios/Skycord/Assets.xcassets/AppIcon.appiconset/AppIcon.png
 
       - name: Generate Xcode project & build unsigned IPA
@@ -139,6 +133,13 @@ jobs:
           rm -rf Payload Skycord-iOS.ipa
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/Skycord.app Payload/Skycord.app
+          mkdir -p Payload/Skycord.app/skycord/data \
+                   Payload/Skycord.app/skycord/plugins \
+                   Payload/Skycord.app/skycord/themes
+          cp -f ../../data/renderer.js Payload/Skycord.app/skycord/data/renderer.js
+          cp -f ../../plugins/*.js Payload/Skycord.app/skycord/plugins/
+          cp -f ../../themes/*.css Payload/Skycord.app/skycord/themes/ 2>/dev/null || true
+          test -f Payload/Skycord.app/skycord/data/renderer.js
           zip -qry Skycord-iOS.ipa Payload
 
       - name: Publish iOS IPA to mobile-latest
