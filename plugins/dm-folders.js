@@ -562,11 +562,6 @@ window.Skycord.definePlugin({
                 border-radius: 4px;
             }
 
-            #bdf-folders-container.bdf-scrolling .bdf-folder-block,
-            #bdf-folders-container.bdf-scrolling .bdf-unfiled-list {
-                pointer-events: none !important;
-            }
-
             .bdf-folder-block {
                 display: flex;
                 flex-direction: column;
@@ -2429,41 +2424,19 @@ window.Skycord.definePlugin({
         let activeScroller = null;
         let scrollingUntil = 0;
         let scrollPageTimer = 0;
-        let scrollHoverTimer = 0;
-        let scrollHoverOff = false;
         let lastHasHeader = null;
         let lastAppliedMinH = "";
-        const clearScrollHoverOff = () => {
-            if (scrollHoverTimer) { clearTimeout(scrollHoverTimer); scrollHoverTimer = 0; }
-            if (scrollHoverOff && activeScroller) {
-                scrollHoverOff = false;
-                activeScroller.classList.remove("bdf-scrolling");
-            }
-        };
-        const markScrollHoverOff = () => {
-            if (!activeScroller || activeScroller.id !== "bdf-folders-container") return;
-            if (!scrollHoverOff) {
-                scrollHoverOff = true;
-                activeScroller.classList.add("bdf-scrolling");
-            }
-            if (scrollHoverTimer) clearTimeout(scrollHoverTimer);
-            scrollHoverTimer = setTimeout(clearScrollHoverOff, 110);
-        };
         const onScrollerWheel = () => {
             scrollingUntil = performance.now() + 260;
-            markScrollHoverOff();
             releaseScrollLock();
         };
         const onScrollerPointerDown = (e) => {
-            // Instantly restore pointer-events on children if user clicks mid-scroll (0 missed clicks)
-            if (scrollHoverOff) clearScrollHoverOff();
             // Release lock if user grabs the scrollbar directly
             if (e && activeScroller && e.target === activeScroller) releaseScrollLock();
         };
         const onScrollerScroll = () => {
             if (!running || !activeScroller) return;
             scrollingUntil = performance.now() + 240;
-            markScrollHoverOff();
             if (scrollLockTop >= 0 && Date.now() <= scrollLockUntil) {
                 if (Math.abs(activeScroller.scrollTop - scrollLockTop) > 1) {
                     activeScroller.scrollTop = scrollLockTop;
@@ -2483,7 +2456,6 @@ window.Skycord.definePlugin({
         };
         function ensureScrollPaging(scroller) {
             if (!scroller || scroller === activeScroller) return;
-            clearScrollHoverOff();
             if (activeScroller) {
                 activeScroller.removeEventListener("scroll", onScrollerScroll);
                 activeScroller.removeEventListener("wheel", onScrollerWheel);
@@ -3694,7 +3666,6 @@ window.Skycord.definePlugin({
             clearTimeout(reconcileTimer);
             clearTimeout(slowReconcileTimer);
             clearTimeout(scrollPageTimer);
-            clearScrollHoverOff();
             if (mutationObserver) mutationObserver.disconnect();
             releaseScrollLock();
             if (activeScroller) {

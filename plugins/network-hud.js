@@ -22,7 +22,8 @@ window.Skycord.definePlugin({
             }
             #sc-tel-hud:hover { border-color: rgba(255, 255, 255, .32); }
             #sc-tel-hud:active { cursor: grabbing; }
-            #sc-tel-hud .t-dot { width: 6px; height: 6px; border-radius: 50%; background: #4ade80; flex: none; }
+            #sc-tel-hud .t-dot { width: 6px; height: 6px; border-radius: 50%; background: #4ade80; flex: none; will-change: opacity; animation: sc-tel-keepalive 4s linear infinite alternate; }
+            @keyframes sc-tel-keepalive { from { opacity: .94; } to { opacity: 1; } }
             #sc-tel-hud .t-dot.mid { background: #facc15; }
             #sc-tel-hud .t-dot.bad { background: #f25f66; }
             #sc-tel-hud .t-kv { display: inline-flex; align-items: baseline; gap: 4px; }

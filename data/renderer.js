@@ -1077,40 +1077,13 @@
         window.addEventListener("touchcancel", () => { mobileTouching = false; }, { passive: true, capture: true });
         window.addEventListener("scroll", markMobScroll, { passive: true, capture: true });
     } else {
-        let chatScrollOl = null, chatScrollTimer = 0;
-        const clearChatScroll = () => {
-            if (chatScrollTimer) { clearTimeout(chatScrollTimer); chatScrollTimer = 0; }
-            if (chatScrollOl) {
-                chatScrollOl.classList.remove("sc-chat-scrolling");
-                chatScrollOl = null;
-            }
-        };
-        const markDeskScroll = e => {
+        const markDeskScroll = () => {
             const until = Math.max(desktopScrollUntil, performance.now() + 240);
             desktopScrollUntil = until;
             window.__skycordScrollUntil = until;
-            // Suppress chat message :hover / React hover-bar mount churn while actively wheel-scrolling messages
-            if (e && e.type === "wheel" && e.target && e.target.closest) {
-                const sc = e.target.closest('[class*="messagesWrapper_"] [class*="scroller_"], [class*="chatContent_"] [class*="scroller_"]');
-                if (sc) {
-                    const ol = (chatScrollOl && chatScrollOl.isConnected) ? chatScrollOl : sc.querySelector('ol[data-list-id="chat-messages"]');
-                    if (ol) {
-                        if (chatScrollOl !== ol) {
-                            clearChatScroll();
-                            chatScrollOl = ol;
-                            ol.classList.add("sc-chat-scrolling");
-                        }
-                        if (chatScrollTimer) clearTimeout(chatScrollTimer);
-                        chatScrollTimer = setTimeout(clearChatScroll, 110);
-                    }
-                }
-            }
         };
         const markDeskKey = () => { desktopScrollUntil = Math.max(desktopScrollUntil, performance.now() + 200); };
-        const markNavQuiet = () => {
-            clearChatScroll();
-            desktopScrollUntil = Math.max(desktopScrollUntil, performance.now() + 300);
-        };
+        const markNavQuiet = () => { desktopScrollUntil = Math.max(desktopScrollUntil, performance.now() + 300); };
         window.addEventListener("wheel", markDeskScroll, { passive: true, capture: true });
         window.addEventListener("scroll", markDeskScroll, { passive: true, capture: true });
         window.addEventListener("keydown", markDeskKey, { passive: true, capture: true });
@@ -1558,7 +1531,6 @@
 
     /* global zero-stutter compositor containment across Discord lists & chrome (Classic + Standalone) */
     li[id^="chat-messages-"],div[class*="messageListItem_"],div[class*="member_"],li[class*="channel_"],div[class*="privateChannels_"] li{contain:layout style}
-    ol[data-list-id="chat-messages"].sc-chat-scrolling>li{pointer-events:none!important}
     #app-mount [class*="title_"],#app-mount [class*="header_"],#app-mount [class*="sidebar_"],#app-mount [class*="panels_"],#app-mount [class*="searchBar_"]{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 
     /* main 2-column OneClient Mods shell: left rail + right workspace */

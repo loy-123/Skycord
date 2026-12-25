@@ -145,13 +145,13 @@ window.Skycord.definePlugin({
         .bsp-marq.scroll .bsp-title{animation:bsp-marq var(--dur,8s) ease-in-out infinite alternate;will-change:transform}
         .bsp-artist{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:12px;line-height:16px;color:var(--text-muted,#949ba4)}
 
-        /* Static crisp soundbar indicator (zero infinite 1000-FPS GPU layer churn) */
+        /* Lightweight 4-bar compositor-only soundbar (tiny GPU cost; keeps Viz compositor awake, zero 72-bar waveform churn) */
         .bsp-eq{display:flex;align-items:flex-end;gap:2px;width:15px;height:14px;flex:none;opacity:.9}
-        .bsp-eq i{flex:1;height:100%;border-radius:1px;background:var(--ac);transform:scaleY(.22);transform-origin:bottom}
-        .bsp-card.playing .bsp-eq i:nth-child(1){transform:scaleY(.62)}
-        .bsp-card.playing .bsp-eq i:nth-child(2){transform:scaleY(1)}
-        .bsp-card.playing .bsp-eq i:nth-child(3){transform:scaleY(.48)}
-        .bsp-card.playing .bsp-eq i:nth-child(4){transform:scaleY(.84)}
+        .bsp-eq i{flex:1;height:100%;border-radius:1px;background:var(--ac);transform:scaleY(.22);transform-origin:bottom;will-change:transform}
+        .bsp-card.playing .bsp-eq i{animation:bsp-eq .9s ease-in-out infinite alternate}
+        .bsp-card.playing .bsp-eq i:nth-child(2){animation-duration:.65s;animation-delay:-.2s}
+        .bsp-card.playing .bsp-eq i:nth-child(3){animation-duration:1.1s;animation-delay:-.45s}
+        .bsp-card.playing .bsp-eq i:nth-child(4){animation-duration:.8s;animation-delay:-.1s}
 
         .bsp-ctl{position:relative;display:flex;align-items:center;justify-content:center;gap:8px;margin-top:8px}
         .bsp-btn{position:relative;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--header-primary,#f2f3f5);
