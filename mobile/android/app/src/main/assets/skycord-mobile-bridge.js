@@ -14,7 +14,7 @@
 
     const RANKS_API = "https://beecord-ranks.stxrdy123.workers.dev";
     const RAW_BASE = "https://raw.githubusercontent.com/loy-123/Skycord/main";
-    const MOBILE_VERSION = "3.0.0";
+    const MOBILE_VERSION = "3.0.1";
     const PLATFORM = /iPhone|iPad|iPod/i.test(navigator.userAgent || "") || !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.skycord)
         ? "ios"
         : "android";
@@ -1281,9 +1281,20 @@
         }
     }
 
+    // Keep #skycord-mobile-css ALWAYS after any injected desktop .theme.css so mobile layout rules never get clobbered
+    function keepMobileStylesOnTop() {
+        try {
+            const st = document.getElementById("skycord-mobile-css");
+            const head = document.head || document.documentElement;
+            if (st && head && head.lastElementChild !== st) {
+                head.appendChild(st);
+            }
+        } catch { }
+    }
+
     // ---------- Native-Style Mobile Shell CSS ----------
     function injectMobileStyles() {
-        if (document.getElementById("skycord-mobile-css")) return;
+        if (document.getElementById("skycord-mobile-css")) { keepMobileStylesOnTop(); return; }
         const st = document.createElement("style");
         st.id = "skycord-mobile-css";
         st.textContent = `
@@ -1303,7 +1314,7 @@ html, body {
 }
 
 /* Reserve exact space for top safe-area & bottom native tab bar */
-#app-mount {
+html body #app-mount {
     position: fixed !important;
     top: var(--sc-safe-top) !important;
     left: 0 !important;
@@ -1313,17 +1324,17 @@ html, body {
     width: 100vw !important;
     overflow: hidden !important;
 }
-body.sc-mob-kb #app-mount,
-body.sc-mob-auth #app-mount {
+html body.sc-mob-kb #app-mount,
+html body.sc-mob-auth #app-mount {
     bottom: 0px !important;
 }
-body.sc-mob-auth #sc-mob-tabbar,
-body.sc-mob-auth #sc-mob-drawer-bg {
+html body.sc-mob-auth #sc-mob-tabbar,
+html body.sc-mob-auth #sc-mob-drawer-close {
     display: none !important;
 }
 /* Clean centered mobile Login / 2FA / Register screens */
-body.sc-mob-auth [class*="authBox_"],
-body.sc-mob-auth [class*="authBoxExpanded_"] {
+html body.sc-mob-auth [class*="authBox_"],
+html body.sc-mob-auth [class*="authBoxExpanded_"] {
     width: calc(100vw - 24px) !important;
     max-width: 440px !important;
     max-height: calc(100dvh - var(--sc-safe-top) - var(--sc-safe-bot) - 24px) !important;
@@ -1331,40 +1342,52 @@ body.sc-mob-auth [class*="authBoxExpanded_"] {
     padding: 20px 18px !important;
     box-sizing: border-box !important;
 }
-body.sc-mob-auth [class*="centeringWrapper_"],
-body.sc-mob-auth [class*="mainLoginContainer_"] {
+html body.sc-mob-auth [class*="centeringWrapper_"],
+html body.sc-mob-auth [class*="mainLoginContainer_"] {
     flex-direction: column !important;
     gap: 16px !important;
 }
 
 /* Kill Discord's desktop top titlebar completely WITHOUT breaking 3-row CSS Grid (titleBar / notice / page) */
-div[class*="base_"] > div[class*="bar_"],
-div[class*="bar_"][class*="systemBar_"],
-div[class*="titleBar_"],
-#bc-topbar-plugins-btn,
-#sc-rpc-topbar-btn {
+html body div[class*="base_"] > div[class*="bar_"],
+html body div[class*="bar_"][class*="systemBar_"],
+html body div[class*="titleBar_"],
+html body #bc-topbar-plugins-btn,
+html body #sc-rpc-topbar-btn {
     display: none !important;
     height: 0 !important;
     min-height: 0 !important;
     overflow: hidden !important;
 }
-div[class*="base_"] {
+html body div[class*="base_"] {
     grid-template-rows: [top] 0px [titleBarEnd] min-content [noticeEnd] 1fr [end] !important;
     height: 100% !important;
     min-height: 0 !important;
 }
 
-/* Mobile WebView 60/120fps GPU Turbo: ZERO universal wildcards, targeted blur removal + layout containment */
+/* Mobile WebView 60/120fps GPU Turbo: ZERO universal wildcards, clean mobile sans-serif typography, targeted blur removal */
 @media (max-width: 900px) {
-    #skycord-panel,
-    #skycord-panel .ig-window,
-    section[class*="panels_"],
-    [class*="layerContainer_"] [class*="popout_"],
-    [class*="layerContainer_"] [class*="menu_"],
-    [class*="layerContainer_"] [class*="modal_"],
-    .bdf-ctxmenu,
-    #sc-mob-tools,
-    #sc-mob-sync-box {
+    /* Keep dark theme colors & accents from Celestial/Christmas ImGui, but use crisp proportional mobile sans-serif
+       instead of wide system monospace so labels, tabs, menus & settings never clip or stretch on 360-430px screens */
+    html:not(.platform-overlay),
+    html:not(.platform-overlay).theme-dark,
+    html:not(.platform-overlay).theme-darker,
+    html:not(.platform-overlay).theme-midnight,
+    html:not(.platform-overlay).visual-refresh {
+        --font-primary: "gg sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+        --font-display: "gg sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+        --font-headline: "gg sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+    }
+
+    html body #skycord-panel,
+    html body #skycord-panel .ig-window,
+    html body section[class*="panels_"],
+    html body [class*="layerContainer_"] [class*="popout_"],
+    html body [class*="layerContainer_"] [class*="menu_"],
+    html body [class*="layerContainer_"] [class*="modal_"],
+    html body .bdf-ctxmenu,
+    html body #sc-mob-tools,
+    html body #sc-mob-sync-box {
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
     }
@@ -1379,8 +1402,7 @@ div[class*="base_"] {
         min-height: 0 !important;
     }
     .bdf-frozen-scroller {
-        max-height: 195px !important;
-        -webkit-overflow-scrolling: touch !important;
+        max-height: 185px !important;
     }
     #bdf-folders-container.bdf-folders-own-scroller {
         padding: 2px 0 22px 0 !important;
@@ -1388,19 +1410,55 @@ div[class*="base_"] {
         overscroll-behavior-y: contain !important;
     }
 
-    /* Hide Member List / User Profile / Active Now by default in Chat so messages get 100% width;
-       when toggled via Discord's native header buttons (or Quick Tools), slide in as a crisp drawer! */
-    body:not(.sc-mob-drawer-open) div[class*="membersWrap_"],
-    body:not(.sc-mob-drawer-open) div[class*="nowPlayingColumn_"],
-    body:not(.sc-mob-drawer-open) div[class*="profilePanel_"],
-    body:not(.sc-mob-drawer-open) aside[class*="profilePanel_"],
-    .sc-ch-hdr-btn {
+    /* Hide desktop-only inline header pills (accessible cleanly inside Quick Tools sheet so 380px chat header stays spacious!) */
+    html body .sc-ch-hdr-btn,
+    html body .sc-fh-pill,
+    html body .sc-wr-hdrbtn,
+    html body .sc-mc-bar {
         display: none !important;
     }
-    body.sc-mob-chat.sc-mob-drawer-open div[class*="membersWrap_"],
-    body.sc-mob-chat.sc-mob-drawer-open div[class*="nowPlayingColumn_"],
-    body.sc-mob-chat.sc-mob-drawer-open div[class*="profilePanel_"],
-    body.sc-mob-chat.sc-mob-drawer-open aside[class*="profilePanel_"] {
+    /* Keep floating desktop plugin widgets out of the way of chat header, back button & bottom nav */
+    html body #sc-tel-hud {
+        top: calc(var(--sc-safe-top) + 52px) !important;
+        right: 8px !important;
+        left: auto !important;
+        bottom: auto !important;
+        font-size: 10px !important;
+        padding: 3px 7px !important;
+        gap: 5px !important;
+        opacity: .84 !important;
+        pointer-events: none !important;
+        max-width: calc(100vw - 16px) !important;
+    }
+    html body .bmr-btn.bmr-float {
+        top: calc(var(--sc-safe-top) + 54px) !important;
+        left: 8px !important;
+        z-index: 60 !important;
+    }
+    html body #skycord-calltimer.bc-ct-float {
+        left: 8px !important;
+        bottom: calc(var(--sc-tabbar-h) + var(--sc-safe-bot) + 64px) !important;
+        width: auto !important;
+        max-width: calc(100vw - 16px) !important;
+    }
+
+    /* Hide Member List / User Profile / Active Now by default so chat messages get 100% full width;
+       when toggled via Discord's native header button (or Tools -> Members/Profile), open cleanly over chat! */
+    html body:not(.sc-mob-drawer-open) div[class*="membersWrap_"],
+    html body:not(.sc-mob-drawer-open) div[class*="nowPlayingColumn_"],
+    html body:not(.sc-mob-drawer-open) div[class*="profilePanel_"],
+    html body:not(.sc-mob-drawer-open) aside[class*="profilePanel_"] {
+        display: none !important;
+    }
+    html body.sc-mob-chat.sc-mob-drawer-open main[class*="chatContent_"],
+    html body.sc-mob-chat.sc-mob-drawer-open div[class*="peopleColumn_"] {
+        opacity: .42 !important;
+        transition: opacity .15s ease !important;
+    }
+    html body.sc-mob-chat.sc-mob-drawer-open div[class*="membersWrap_"],
+    html body.sc-mob-chat.sc-mob-drawer-open div[class*="nowPlayingColumn_"],
+    html body.sc-mob-chat.sc-mob-drawer-open div[class*="profilePanel_"],
+    html body.sc-mob-chat.sc-mob-drawer-open aside[class*="profilePanel_"] {
         display: flex !important;
         flex-direction: column !important;
         position: fixed !important;
@@ -1411,24 +1469,24 @@ div[class*="base_"] {
         min-width: 0 !important;
         max-width: 86vw !important;
         height: auto !important;
-        z-index: 90 !important;
+        z-index: 96000 !important;
         background: var(--background-base-lower, #0b0e16) !important;
-        border-left: 1px solid rgba(157, 191, 234, .18) !important;
-        box-shadow: -14px 0 40px rgba(0, 0, 0, .72) !important;
+        border-left: 1px solid rgba(157, 191, 234, .22) !important;
+        box-shadow: -14px 0 42px rgba(0, 0, 0, .78) !important;
         overflow-y: auto !important;
         overflow-x: hidden !important;
         -webkit-overflow-scrolling: touch !important;
     }
-    body.sc-mob-chat.sc-mob-drawer-open div[class*="membersWrap_"] [class*="members_"],
-    body.sc-mob-chat.sc-mob-drawer-open div[class*="profilePanel_"] > *,
-    body.sc-mob-chat.sc-mob-drawer-open aside[class*="profilePanel_"] > * {
+    html body.sc-mob-chat.sc-mob-drawer-open div[class*="membersWrap_"] [class*="members_"],
+    html body.sc-mob-chat.sc-mob-drawer-open div[class*="profilePanel_"] > *,
+    html body.sc-mob-chat.sc-mob-drawer-open aside[class*="profilePanel_"] > * {
         width: 100% !important;
         max-width: 100% !important;
         min-width: 0 !important;
     }
 
     /* Clean layout container */
-    div[class*="base_"] > div[class*="content_"] {
+    html body div[class*="base_"] > div[class*="content_"] {
         display: flex !important;
         width: 100vw !important;
         max-width: 100vw !important;
@@ -1438,15 +1496,15 @@ div[class*="base_"] {
     }
 
     /* ================= MODE 1: MAIN / BROWSE (Full-screen Servers + Channels/DMs) ================= */
-    body.sc-mob-browse div[class*="base_"] > div[class*="content_"] > :not([class*="sidebar_"]):not(nav[class*="guilds_"]),
-    body.sc-mob-browse div[class*="page_"],
-    body.sc-mob-browse div[class*="chat_"],
-    body.sc-mob-browse main[class*="chatContent_"],
-    body.sc-mob-browse main[class*="container_"],
-    body.sc-mob-browse div[class*="sidebarResizeHandle_"] {
+    html body.sc-mob-browse div[class*="base_"] > div[class*="content_"] > :not([class*="sidebar_"]):not(nav[class*="guilds_"]),
+    html body.sc-mob-browse div[class*="page_"],
+    html body.sc-mob-browse div[class*="chat_"],
+    html body.sc-mob-browse main[class*="chatContent_"],
+    html body.sc-mob-browse main[class*="container_"],
+    html body.sc-mob-browse div[class*="sidebarResizeHandle_"] {
         display: none !important;
     }
-    body.sc-mob-browse div[class*="sidebar_"] {
+    html body.sc-mob-browse div[class*="sidebar_"] {
         display: flex !important;
         flex-direction: row !important;
         align-items: stretch !important;
@@ -1461,28 +1519,29 @@ div[class*="base_"] {
         max-width: none !important;
         min-width: 0 !important;
         height: 100% !important;
+        border-right: 0 !important;
         background: var(--background-base-lower, #090c12) !important;
         z-index: 2 !important;
         overflow: hidden !important;
     }
-    body.sc-mob-browse nav[class*="guilds_"] {
+    html body.sc-mob-browse nav[class*="guilds_"] {
         display: flex !important;
         position: relative !important;
         inset: auto !important;
         top: 0 !important;
         align-self: flex-start !important;
-        width: 68px !important;
-        min-width: 68px !important;
-        max-width: 68px !important;
-        flex: 0 0 68px !important;
+        width: 66px !important;
+        min-width: 66px !important;
+        max-width: 66px !important;
+        flex: 0 0 66px !important;
         height: calc(100% - var(--sc-panels-h)) !important;
         box-sizing: border-box !important;
         padding-bottom: 0 !important;
         margin-bottom: 0 !important;
         background: var(--background-base-lowest, #06080d) !important;
-        border-right: 1px solid rgba(255,255,255,.06) !important;
+        border-right: 1px solid rgba(255,255,255,.07) !important;
     }
-    body.sc-mob-browse div[class*="sidebarList_"] {
+    html body.sc-mob-browse div[class*="sidebarList_"] {
         display: flex !important;
         flex-direction: column !important;
         justify-content: flex-start !important;
@@ -1503,8 +1562,8 @@ div[class*="base_"] {
         background: var(--background-base-lower, #090c12) !important;
         overflow: hidden !important;
     }
-    body.sc-mob-browse div[class*="sidebar_"] > div[class*="container_"],
-    body.sc-mob-browse nav[class*="privateChannels_"] {
+    html body.sc-mob-browse div[class*="sidebar_"] > div[class*="container_"],
+    html body.sc-mob-browse nav[class*="privateChannels_"] {
         display: flex !important;
         flex-direction: column !important;
         justify-content: flex-start !important;
@@ -1521,19 +1580,20 @@ div[class*="base_"] {
         max-width: none !important;
         height: 100% !important;
         box-sizing: border-box !important;
+        border-right: 0 !important;
         background: var(--background-base-lower, #090c12) !important;
     }
-    body.sc-mob-browse div[class*="sidebarList_"]::after,
-    body.sc-mob-browse nav[class*="privateChannels_"]::after {
+    html body.sc-mob-browse div[class*="sidebarList_"]::after,
+    html body.sc-mob-browse nav[class*="privateChannels_"]::after {
         display: none !important;
     }
-    body.sc-mob-browse div[class*="sidebarList_"] [class*="scroller_"],
-    body.sc-mob-browse nav[class*="privateChannels_"] [class*="scroller_"] {
+    html body.sc-mob-browse div[class*="sidebarList_"] [class*="scroller_"],
+    html body.sc-mob-browse nav[class*="privateChannels_"] [class*="scroller_"] {
         padding-bottom: 16px !important;
         margin-bottom: 0 !important;
     }
-    /* Dock Discord's bottom user/voice bar cleanly at the bottom of Main view (above our bottom nav) */
-    body.sc-mob-browse section[class*="panels_"] {
+    /* Dock Discord's bottom user/voice bar cleanly at the bottom of Main view (above our bottom nav) — never clips Settings gear! */
+    html body.sc-mob-browse section[class*="panels_"] {
         position: fixed !important;
         left: 0 !important;
         right: 0 !important;
@@ -1544,25 +1604,58 @@ div[class*="base_"] {
         border-radius: 0 !important;
         margin: 0 !important;
         padding: 4px 10px !important;
-        background: rgba(10, 13, 20, .98) !important;
-        border-top: 1px solid rgba(255,255,255,.08) !important;
+        background: var(--background-base-lowest, #0a0d14) !important;
+        border-top: 1px solid rgba(255,255,255,.09) !important;
         z-index: 50 !important;
         box-sizing: border-box !important;
+        overflow: hidden !important;
+    }
+    html body.sc-mob-browse section[class*="panels_"] > div[class*="container_"] {
+        display: flex !important;
+        align-items: center !important;
+        gap: 4px !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        padding: 0 !important;
+    }
+    html body.sc-mob-browse section[class*="panels_"] [class*="avatarWrapper_"] {
+        flex: 1 1 0% !important;
+        min-width: 0 !important;
+        overflow: hidden !important;
+        margin-right: 4px !important;
+    }
+    html body.sc-mob-browse section[class*="panels_"] [class*="nameTag_"] {
+        min-width: 0 !important;
+        overflow: hidden !important;
+    }
+    html body.sc-mob-browse section[class*="panels_"] [class*="buttons_"] {
+        display: flex !important;
+        align-items: center !important;
+        flex: 0 0 auto !important;
+        gap: 1px !important;
+    }
+    html body.sc-mob-browse section[class*="panels_"] [class*="buttons_"] button,
+    html body.sc-mob-browse section[class*="panels_"] [class*="buttons_"] [role="button"] {
+        min-width: 28px !important;
+        width: auto !important;
+        padding-left: 3px !important;
+        padding-right: 3px !important;
     }
 
     /* ================= MODE 2: CHAT / FRIENDS (Full-screen Content, full-height chat messages!) ================= */
-    body.sc-mob-chat div[class*="base_"] {
+    html body.sc-mob-chat div[class*="base_"] {
         grid-template-columns: [start] 0px [guildsEnd] 0px [channelsEnd] 1fr [end] !important;
         grid-template-rows: [top] 0px [titleBarEnd] min-content [noticeEnd] 1fr [end] !important;
     }
-    body.sc-mob-chat div[class*="sidebar_"],
-    body.sc-mob-chat nav[class*="guilds_"],
-    body.sc-mob-chat div[class*="sidebarList_"],
-    body.sc-mob-chat div[class*="sidebarResizeHandle_"],
-    body.sc-mob-chat section[class*="panels_"] {
+    html body.sc-mob-chat div[class*="sidebar_"],
+    html body.sc-mob-chat nav[class*="guilds_"],
+    html body.sc-mob-chat div[class*="sidebarList_"],
+    html body.sc-mob-chat div[class*="sidebarResizeHandle_"],
+    html body.sc-mob-chat section[class*="panels_"] {
         display: none !important;
     }
-    body.sc-mob-chat div[class*="base_"] > div[class*="content_"] > :not([class*="sidebar_"]):not(nav[class*="guilds_"]) {
+    html body.sc-mob-chat div[class*="base_"] > div[class*="content_"] > :not([class*="sidebar_"]):not(nav[class*="guilds_"]) {
         display: flex !important;
         flex-direction: column !important;
         flex: 1 1 100% !important;
@@ -1572,7 +1665,7 @@ div[class*="base_"] {
         height: 100% !important;
         min-height: 0 !important;
     }
-    body.sc-mob-chat div[class*="page_"] {
+    html body.sc-mob-chat div[class*="page_"] {
         display: flex !important;
         flex-direction: column !important;
         flex: 1 1 0% !important;
@@ -1582,9 +1675,9 @@ div[class*="base_"] {
         height: 100% !important;
         min-height: 0 !important;
         grid-column: 1 / -1 !important;
-        grid-row: 2 / -1 !important;
+        grid-row: noticeEnd / end !important;
     }
-    body.sc-mob-chat div[class*="chat_"] {
+    html body.sc-mob-chat div[class*="chat_"] {
         display: flex !important;
         flex-direction: column !important;
         flex: 1 1 0% !important;
@@ -1594,15 +1687,15 @@ div[class*="base_"] {
         height: 100% !important;
         min-height: 0 !important;
     }
-    body.sc-mob-chat div[class*="chat_"] > div[class*="content_"] {
+    html body.sc-mob-chat div[class*="chat_"] > div[class*="content_"] {
         display: flex !important;
         flex: 1 1 0% !important;
         min-height: 0 !important;
         min-width: 0 !important;
         height: auto !important;
     }
-    body.sc-mob-chat main[class*="chatContent_"],
-    body.sc-mob-chat main[class*="container_"] {
+    html body.sc-mob-chat main[class*="chatContent_"],
+    html body.sc-mob-chat main[class*="container_"] {
         display: flex !important;
         flex-direction: column !important;
         flex: 1 1 0% !important;
@@ -1612,17 +1705,46 @@ div[class*="base_"] {
         height: 100% !important;
         min-height: 0 !important;
     }
-    body.sc-mob-chat div[class*="messagesWrapper_"] {
+    html body.sc-mob-chat div[class*="messagesWrapper_"] {
         display: flex !important;
         flex: 1 1 0% !important;
         min-height: 0 !important;
     }
-    body.sc-mob-chat div[class*="wrapper_"][class*="minimum_"],
-    body.sc-mob-chat div[class*="subtitleContainer_"] {
+    html body.sc-mob-chat div[class*="wrapper_"][class*="minimum_"],
+    html body.sc-mob-chat div[class*="subtitleContainer_"] {
         flex: 0 0 auto !important;
     }
+    /* Clean full-width Friends list & Add Friend page */
+    html body.sc-mob-chat div[class*="tabBody_"],
+    html body.sc-mob-chat div[class*="peopleColumn_"] {
+        width: 100% !important;
+        max-width: 100vw !important;
+        min-width: 0 !important;
+        flex: 1 1 100% !important;
+    }
+    html body.sc-mob-chat div[class*="peopleListItem_"] {
+        margin-left: 8px !important;
+        margin-right: 8px !important;
+        padding-left: 8px !important;
+        padding-right: 8px !important;
+    }
+    html body.sc-mob-chat div[class*="addFriendInputWrapper_"] {
+        flex-wrap: wrap !important;
+        gap: 8px !important;
+        padding: 8px 10px !important;
+    }
+
     /* ================= NATIVE 2-SCREEN DISCORD USER & SERVER SETTINGS ON PHONES ================= */
-    [data-sc-mob-set-dialog="1"] {
+    /* Neutralize desktop modal transform/padding/centering on ancestor layers so Settings fills viewport cleanly */
+    html body [data-sc-mob-set-layer="1"] {
+        transform: none !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        align-items: stretch !important;
+        justify-content: stretch !important;
+        max-width: 100vw !important;
+    }
+    html body [data-sc-mob-set-dialog="1"] {
         position: fixed !important;
         top: var(--sc-safe-top) !important;
         left: 0 !important;
@@ -1634,14 +1756,17 @@ div[class*="base_"] {
         height: auto !important;
         max-height: none !important;
         margin: 0 !important;
+        padding: 0 !important;
         border-radius: 0 !important;
         border: 0 !important;
+        transform: none !important;
         overflow: hidden !important;
-        background: #0a0d14 !important;
+        background: var(--background-base-lower, #0a0d14) !important;
         z-index: 90000 !important;
+        box-sizing: border-box !important;
     }
     /* Keep Discord's "Save Changes" settings banner clean & reachable above the bottom nav */
-    [class*="noticeRegion_"] {
+    html body [class*="noticeRegion_"] {
         left: 8px !important;
         right: 8px !important;
         bottom: calc(var(--sc-tabbar-h) + var(--sc-safe-bot) + 8px) !important;
@@ -1649,12 +1774,12 @@ div[class*="base_"] {
         padding: 0 !important;
         z-index: 99100 !important;
     }
-    [class*="noticeRegion_"] [class*="container_"] {
+    html body [class*="noticeRegion_"] [class*="container_"] {
         flex-wrap: wrap !important;
         gap: 8px !important;
         padding: 10px 12px !important;
     }
-    [data-sc-mob-settings] {
+    html body [data-sc-mob-settings] {
         display: flex !important;
         flex-direction: row !important;
         width: 100vw !important;
@@ -1665,9 +1790,9 @@ div[class*="base_"] {
         padding-top: 50px !important;
         box-sizing: border-box !important;
         overflow: hidden !important;
-        background: #0a0d14 !important;
+        background: var(--background-base-lower, #0a0d14) !important;
     }
-    [data-sc-mob-settings="menu"] > [data-sc-mob-set-side="1"] {
+    html body [data-sc-mob-settings="menu"] > [data-sc-mob-set-side="1"] {
         display: flex !important;
         flex-direction: column !important;
         flex: 1 1 100% !important;
@@ -1676,25 +1801,31 @@ div[class*="base_"] {
         min-width: 0 !important;
         height: 100% !important;
         min-height: 0 !important;
-        padding: 8px 10px 24px !important;
+        padding: 8px 12px 28px !important;
         border-right: 0 !important;
+        border: 0 !important;
         box-sizing: border-box !important;
         overflow-y: auto !important;
         overflow-x: hidden !important;
+        -webkit-overflow-scrolling: touch !important;
     }
-    [data-sc-mob-settings="menu"] > [data-sc-mob-set-side="1"] > * {
+    html body [data-sc-mob-settings="menu"] > [data-sc-mob-set-side="1"] > *,
+    html body [data-sc-mob-settings="menu"] > [data-sc-mob-set-side="1"] [class*="sidebar_"],
+    html body [data-sc-mob-settings="menu"] > [data-sc-mob-set-side="1"] [class*="sidebarRegionScroller_"],
+    html body [data-sc-mob-settings="menu"] > [data-sc-mob-set-side="1"] [class*="navScroller"] {
         width: 100% !important;
         max-width: 100% !important;
         min-width: 0 !important;
+        flex: 1 1 auto !important;
         box-sizing: border-box !important;
     }
-    [data-sc-mob-settings="menu"] > [data-sc-mob-set-content="1"] {
+    html body [data-sc-mob-settings="menu"] > [data-sc-mob-set-content="1"] {
         display: none !important;
     }
-    [data-sc-mob-settings="page"] > [data-sc-mob-set-side="1"] {
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-side="1"] {
         display: none !important;
     }
-    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] {
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] {
         display: flex !important;
         flex-direction: column !important;
         flex: 1 1 100% !important;
@@ -1703,42 +1834,49 @@ div[class*="base_"] {
         min-width: 0 !important;
         height: 100% !important;
         min-height: 0 !important;
+        border: 0 !important;
         box-sizing: border-box !important;
         overflow-y: auto !important;
         overflow-x: hidden !important;
+        -webkit-overflow-scrolling: touch !important;
     }
-    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="contentColumn_"],
-    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="customColumn_"],
-    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="contentRegionScroller_"],
-    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="scroller_"] {
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] > *,
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="contentColumn_"],
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="customColumn_"],
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="contentRegionScroller_"],
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="scroller_"] {
         width: 100% !important;
         max-width: 100vw !important;
         min-width: 0 !important;
-        padding: 14px 14px 36px !important;
+        padding: 14px 14px 40px !important;
         box-sizing: border-box !important;
         overflow-x: hidden !important;
     }
-    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="toolsContainer_"],
-    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="closeButton_"] {
+    /* Hide desktop ESC close overlay inside Discord Settings (replaced by clean #sc-mob-set-bar) */
+    html body [data-sc-mob-set-dialog="1"] [class*="toolsContainer_"],
+    html body [data-sc-mob-set-dialog="1"] [class*="closeButton_"],
+    html body [data-sc-mob-set-dialog="1"] [class*="keybind_"] {
         display: none !important;
     }
-    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="field_"],
-    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="userInfo_"],
-    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="accountProfileCard_"],
-    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="background_"],
-    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="flex_"] {
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="field_"],
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="userInfo_"],
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="accountProfileCard_"],
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="background_"],
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="flex_"],
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="card_"] {
         max-width: 100% !important;
         min-width: 0 !important;
         box-sizing: border-box !important;
     }
-    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="field_"],
-    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="userInfo_"] {
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="field_"],
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="userInfo_"],
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="row_"] {
         flex-wrap: wrap !important;
         gap: 8px !important;
     }
-    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] img,
-    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] video,
-    [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] canvas {
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] img,
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] video,
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] canvas {
         max-width: 100% !important;
     }
     /* Native-style Settings Top Navigation Bar */
@@ -1756,7 +1894,7 @@ div[class*="base_"] {
         padding: 0 12px;
         background: #0d111a;
         border-bottom: 1px solid rgba(157, 191, 234, .14);
-        font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-family: "gg sans", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         color: #f3f7fc;
         box-sizing: border-box;
     }
@@ -1810,147 +1948,182 @@ div[class*="base_"] {
     .sc-msb-close:active { transform: scale(.92); background: rgba(242, 95, 102, .22); color: #fff; }
     .sc-msb-close svg { width: 18px; height: 18px; display: block; }
 
-    /* Clean chat header preserving 100% of original Discord controls (Call, Video, Pins, Threads, Members, Profile, Search, Inbox, Help) */
-    section[class*="title_"] [class*="children_"] {
+    /* Clean spacious chat header: readable channel/DM title on left, compact scrollable native Discord controls on right */
+    html body section[class*="title_"] {
+        padding-left: 8px !important;
+        padding-right: 8px !important;
+        min-height: 48px !important;
+    }
+    html body section[class*="title_"] [class*="children_"] {
         min-width: 0 !important;
-        flex: 1 1 auto !important;
+        flex: 1 1 0% !important;
         overflow: hidden !important;
         gap: 6px !important;
     }
-    section[class*="title_"] [class*="toolbar_"],
-    header[class*="header_"] [class*="toolbar_"] {
+    html body section[class*="title_"] [class*="children_"]::after {
+        display: none !important;
+    }
+    html body section[class*="title_"] [class*="toolbar_"],
+    html body header[class*="header_"] [class*="toolbar_"] {
         display: flex !important;
         align-items: center !important;
-        gap: 3px !important;
+        gap: 2px !important;
         flex: 0 1 auto !important;
-        max-width: 58vw !important;
+        max-width: 52vw !important;
         overflow-x: auto !important;
         overflow-y: hidden !important;
         flex-wrap: nowrap !important;
         scrollbar-width: none !important;
         -webkit-overflow-scrolling: touch !important;
     }
-    section[class*="title_"] [class*="toolbar_"]::-webkit-scrollbar,
-    header[class*="header_"] [class*="toolbar_"]::-webkit-scrollbar {
+    html body section[class*="title_"] [class*="toolbar_"]::-webkit-scrollbar,
+    html body header[class*="header_"] [class*="toolbar_"]::-webkit-scrollbar {
         display: none !important;
     }
-    section[class*="title_"] [class*="toolbar_"] > *,
-    header[class*="header_"] [class*="toolbar_"] > * {
+    html body section[class*="title_"] [class*="toolbar_"] > *,
+    html body header[class*="header_"] [class*="toolbar_"] > * {
         flex: 0 0 auto !important;
     }
-    section[class*="title_"] div[class*="search_"],
-    header[class*="header_"] div[class*="search_"] {
+    html body section[class*="title_"] [class*="iconWrapper_"] {
+        margin: 0 4px !important;
+    }
+    /* Compact 34px magnifying-glass Search pill that expands smoothly to 168px when tapped */
+    html body section[class*="title_"] div[class*="search_"],
+    html body header[class*="header_"] div[class*="search_"] {
         margin: 0 2px !important;
     }
-    section[class*="title_"] div[class*="searchBar_"],
-    header[class*="header_"] div[class*="searchBar_"] {
-        width: 86px !important;
-        min-width: 86px !important;
+    html body section[class*="title_"] div[class*="searchBar_"],
+    html body header[class*="header_"] div[class*="searchBar_"] {
+        width: 34px !important;
+        min-width: 34px !important;
+        padding: 0 5px !important;
+        border-radius: 8px !important;
         transition: width .16s ease !important;
     }
-    section[class*="title_"] div[class*="search_"]:focus-within div[class*="searchBar_"],
-    header[class*="header_"] div[class*="search_"]:focus-within div[class*="searchBar_"] {
-        width: 170px !important;
+    html body section[class*="title_"] div[class*="search_"]:focus-within div[class*="searchBar_"],
+    html body header[class*="header_"] div[class*="search_"]:focus-within div[class*="searchBar_"] {
+        width: 168px !important;
+        padding: 0 8px !important;
     }
     /* Responsive Search Results drawer on phones */
-    div[class*="searchResultsWrap_"] {
+    html body div[class*="searchResultsWrap_"] {
         position: fixed !important;
         top: calc(var(--sc-safe-top) + 48px) !important;
         right: 0 !important;
         bottom: calc(var(--sc-tabbar-h) + var(--sc-safe-bot)) !important;
         width: min(340px, 92vw) !important;
         max-width: 92vw !important;
-        z-index: 92 !important;
+        z-index: 96000 !important;
         background: var(--background-base-lower, #0b0e16) !important;
-        border-left: 1px solid rgba(157, 191, 234, .18) !important;
-        box-shadow: -12px 0 36px rgba(0, 0, 0, .72) !important;
+        border-left: 1px solid rgba(157, 191, 234, .2) !important;
+        box-shadow: -12px 0 36px rgba(0, 0, 0, .74) !important;
     }
-    section[class*="title_"] [class*="tabBar_"] {
+    html body section[class*="title_"] [class*="tabBar_"] {
         overflow-x: auto !important;
         scrollbar-width: none !important;
         flex-wrap: nowrap !important;
     }
-    section[class*="title_"] [class*="tabBar_"]::-webkit-scrollbar {
+    html body section[class*="title_"] [class*="tabBar_"]::-webkit-scrollbar {
         display: none !important;
     }
 
-    /* Full base Discord message composer (Attach, Gift, GIF, Sticker, Emoji, Apps, Auto-Translator & Send all preserved!) */
-    form[class*="form_"] {
+    /* Full base Discord message composer: spacious typing box + compact scrollable icons + sticky pinned Send button */
+    html body form[class*="form_"] {
         padding-left: 6px !important;
         padding-right: 6px !important;
+        margin-top: 0 !important;
     }
-    form[class*="form_"] [class*="channelTextArea_"] [class*="buttons_"] {
+    html body form[class*="form_"] div[class*="channelTextArea_"] {
+        margin-bottom: 10px !important;
+    }
+    html body form[class*="form_"] div[class*="channelTextArea_"] [class*="inner_"] {
+        align-items: center !important;
+    }
+    html body form[class*="form_"] [class*="textArea_"] {
+        min-width: 118px !important;
+        flex: 1 1 auto !important;
+    }
+    html body form[class*="form_"] [class*="channelTextArea_"] [class*="buttons_"] {
         display: flex !important;
         align-items: center !important;
-        gap: 1px !important;
-        padding-right: 4px !important;
-        max-width: 56vw !important;
+        gap: 0px !important;
+        padding-right: 2px !important;
+        max-width: 44vw !important;
         overflow-x: auto !important;
         overflow-y: hidden !important;
         flex-wrap: nowrap !important;
         scrollbar-width: none !important;
+        -webkit-overflow-scrolling: touch !important;
     }
-    form[class*="form_"] [class*="channelTextArea_"] [class*="buttons_"]::-webkit-scrollbar {
+    html body form[class*="form_"] [class*="channelTextArea_"] [class*="buttons_"]::-webkit-scrollbar {
         display: none !important;
     }
-    form[class*="form_"] [class*="channelTextArea_"] [class*="buttons_"] > * {
+    html body form[class*="form_"] [class*="channelTextArea_"] [class*="buttons_"] > * {
         flex: 0 0 auto !important;
     }
-    form[class*="form_"] [class*="channelTextArea_"] [class*="buttonContainer_"] {
+    html body form[class*="form_"] [class*="channelTextArea_"] [class*="buttonContainer_"] {
         margin: 0 !important;
+    }
+    html body form[class*="form_"] [class*="channelTextArea_"] [class*="buttons_"] button:not(.sc-mob-send-btn) {
+        padding-left: 4px !important;
+        padding-right: 4px !important;
+        min-width: 28px !important;
     }
 
     /* ================= FIT ALL DISCORD POPOUTS, PICKERS, MODALS & CALL CONTROLS TO PHONE VIEWPORT ================= */
-    [class*="layerContainer_"] [role="dialog"]:not([data-sc-mob-set-dialog="1"]),
-    [class*="layerContainer_"] [class*="root_"][class*="small_"],
-    [class*="layerContainer_"] [class*="root_"][class*="medium_"],
-    [class*="layerContainer_"] [class*="root_"][class*="large_"] {
+    html body [class*="layerContainer_"] [role="dialog"]:not([data-sc-mob-set-dialog="1"]),
+    html body [class*="layerContainer_"] [class*="root_"][class*="small_"]:not([data-sc-mob-set-dialog="1"]),
+    html body [class*="layerContainer_"] [class*="root_"][class*="medium_"]:not([data-sc-mob-set-dialog="1"]),
+    html body [class*="layerContainer_"] [class*="root_"][class*="large_"]:not([data-sc-mob-set-dialog="1"]) {
         max-width: calc(100vw - 16px) !important;
         max-height: calc(100dvh - var(--sc-safe-top) - var(--sc-safe-bot) - 24px) !important;
         box-sizing: border-box !important;
     }
-    [class*="layerContainer_"] [class*="drawerSizingWrapper_"],
-    [class*="layerContainer_"] [class*="contentWrapper_"][class*="isBurstReactionPicker_"],
-    [class*="layerContainer_"] [class*="positionContainer_"] > [class*="drawerSizingWrapper_"] {
+    html body [class*="layerContainer_"] [class*="drawerSizingWrapper_"],
+    html body [class*="layerContainer_"] [class*="contentWrapper_"][class*="isBurstReactionPicker_"],
+    html body [class*="layerContainer_"] [class*="positionContainer_"] > [class*="drawerSizingWrapper_"] {
         width: calc(100vw - 16px) !important;
         max-width: calc(100vw - 16px) !important;
         max-height: 62dvh !important;
         box-sizing: border-box !important;
     }
-    [class*="layerContainer_"] [class*="recentMentionsPopout_"],
-    [class*="layerContainer_"] [class*="messagesPopoutWrap_"],
-    [class*="layerContainer_"] [class*="browser_"] {
+    html body [class*="layerContainer_"] [class*="recentMentionsPopout_"],
+    html body [class*="layerContainer_"] [class*="messagesPopoutWrap_"],
+    html body [class*="layerContainer_"] [class*="browser_"] {
         width: calc(100vw - 16px) !important;
         max-width: calc(100vw - 16px) !important;
         max-height: 76dvh !important;
         box-sizing: border-box !important;
     }
-    [class*="layerContainer_"] [class*="userProfileOuter_"],
-    [class*="layerContainer_"] [class*="userPopoutOuter_"],
-    [class*="layerContainer_"] [role="menu"],
-    [class*="layerContainer_"] [class*="menu_"] {
+    html body [class*="layerContainer_"] [class*="userProfileOuter_"],
+    html body [class*="layerContainer_"] [class*="userPopoutOuter_"],
+    html body [class*="layerContainer_"] [role="menu"],
+    html body [class*="layerContainer_"] [class*="menu_"] {
         max-width: calc(100vw - 16px) !important;
         max-height: 76dvh !important;
         overflow-y: auto !important;
         box-sizing: border-box !important;
     }
     /* Voice & Video call controls wrap cleanly on narrow phone screens */
-    [class*="callContainer_"] [class*="bottomControls_"],
-    [class*="callContainer_"] [class*="centerControls_"],
-    [class*="callContainer_"] [class*="controlSection_"] {
+    html body [class*="callContainer_"] [class*="bottomControls_"],
+    html body [class*="callContainer_"] [class*="centerControls_"],
+    html body [class*="callContainer_"] [class*="controlSection_"] {
         flex-wrap: wrap !important;
         justify-content: center !important;
         gap: 6px !important;
     }
-    [class*="callContainer_"] video {
+    html body [class*="callContainer_"] video {
         max-width: 100% !important;
         object-fit: contain !important;
     }
 
-    /* Native-feeling Mobile Send Button right next to Emoji & Auto-Translator */
+    /* Native-feeling Mobile Send Button pinned sticky at the right end of composer */
     .sc-mob-send-btn {
         all: unset;
         box-sizing: border-box;
+        position: sticky !important;
+        right: 0 !important;
+        z-index: 4 !important;
         width: 34px;
         height: 34px;
         margin: 0 2px 0 4px;
@@ -1959,15 +2132,17 @@ div[class*="base_"] {
         align-items: center;
         justify-content: center;
         align-self: center;
-        flex: none;
+        flex: 0 0 34px !important;
         color: #8f9db3;
-        background: rgba(255, 255, 255, .07);
+        background: #171d29;
+        border: 1px solid rgba(255, 255, 255, .09);
         cursor: pointer;
         transition: background .14s ease, color .14s ease, transform .1s ease;
     }
     .sc-mob-send-btn.ready {
         background: #9dbfea;
         color: #080a0f;
+        border-color: transparent;
     }
     .sc-mob-send-btn:active {
         transform: scale(.9);
@@ -2143,14 +2318,14 @@ div[class*="base_"] {
     #skycord-panel .bt-input { min-width: 0 !important; width: 100% !important; }
 
     /* ================= MOBILE PLUGIN MODALS (ALL 90 PLUGINS RESPONSIVE ON 360-430PX PHONES) ================= */
-    #sc-tel-hud {
-        top: calc(var(--sc-safe-top) + 4px) !important;
+    #sc-at-modal {
         right: 8px !important;
-        left: auto !important;
-        font-size: 10.5px !important;
-        padding: 3px 8px !important;
-        gap: 6px !important;
+        left: 8px !important;
+        width: auto !important;
         max-width: calc(100vw - 16px) !important;
+        bottom: calc(var(--sc-tabbar-h) + var(--sc-safe-bot) + 8px) !important;
+        max-height: 78dvh !important;
+        overflow-y: auto !important;
     }
     .sc-qt-bg, .sc-wr-bg, .sc-fh-bg, .sc-bm-bg, .sc-dv-bg, .sc-sb-bg, .sc-ms-bg {
         padding: 8px !important;
@@ -2166,7 +2341,8 @@ div[class*="base_"] {
         flex-wrap: wrap !important;
         gap: 6px !important;
     }
-    #bc-at-popover {
+    #bc-at-popover,
+    #bc-ac-popover {
         left: 10px !important;
         right: 10px !important;
         top: auto !important;
@@ -2299,16 +2475,29 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
 }
 .sc-mtab.has-badge .sc-mtab-dot { display: block; }
 
-/* ================= RIGHT DRAWER BACKDROP (Member List / User Profile / Active Now) ================= */
-#sc-mob-drawer-bg {
+/* ================= FLOATING CLOSE PILL FOR OPEN RIGHT DRAWER (NO STACKING-CONTEXT TRAP) ================= */
+#sc-mob-drawer-close {
     position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, .52);
-    z-index: 80;
+    top: calc(var(--sc-safe-top) + 56px);
+    left: 10px;
+    z-index: 97500;
+    height: 34px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid rgba(157, 191, 234, .32);
+    background: rgba(11, 14, 22, .94);
+    color: #eaf2ff;
+    font-family: "gg sans", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 12.5px;
+    font-weight: 700;
     display: none;
+    align-items: center;
+    gap: 5px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .65);
+    cursor: pointer;
 }
-body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-bg {
-    display: block;
+body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-close {
+    display: inline-flex;
 }
 
 /* ================= QUICK TOOLS BOTTOM SHEET (#sc-mob-tools) ================= */
@@ -2637,34 +2826,74 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-bg {
     let mobSetBar = null;
 
     function findDiscordSettingsLayout() {
-        // 1. Legacy / Server Settings (standardSidebarView_)
+        const isVis = el => {
+            if (!el || el.nodeType !== 1) return false;
+            const cs = getComputedStyle(el);
+            return cs.display !== "none" && cs.visibility !== "hidden";
+        };
+        const collectLayers = (startEl, stopEl) => {
+            const layers = [];
+            let cur = startEl ? startEl.parentElement : null;
+            for (let i = 0; i < 8 && cur && cur !== document.body && cur !== document.documentElement && cur !== stopEl; i++) {
+                const cls = String(cur.className || "");
+                if (/layer|modal|focusLock|root_|backdrop/i.test(cls) || cur.getAttribute("role") === "dialog") {
+                    layers.push(cur);
+                }
+                if (/layerContainer_|layers_/i.test(cls)) break;
+                cur = cur.parentElement;
+            }
+            return layers;
+        };
+        const resolveFromBranch = (startBranch, boundary) => {
+            let branch = startBranch;
+            for (let i = 0; i < 8 && branch && branch.parentElement && branch.parentElement !== document.body && branch.parentElement !== boundary; i++) {
+                const parent = branch.parentElement;
+                const sibs = [...parent.children].filter(c => c.nodeType === 1 && c !== branch && isVis(c));
+                const content = sibs.find(c => {
+                    const cls = String(c.className || "");
+                    if (/content|panel|body|main|page|right|detail|region/i.test(cls)) return true;
+                    const r = c.getBoundingClientRect();
+                    return r.height > 140 && r.width > 60;
+                });
+                if (content) {
+                    const dialog = parent.closest('[role="dialog"], [class*="modal_"], [class*="root_"], [class*="layer_"]') || parent;
+                    return { root: parent, side: branch, content, dialog, layers: collectLayers(dialog, document.getElementById("app-mount")) };
+                }
+                branch = parent;
+            }
+            return null;
+        };
+
+        // 1. Classic / Server / Channel Settings (standardSidebarView_)
         const std = document.querySelector('div[class*="standardSidebarView_"]');
         if (std) {
             const side = std.querySelector('[class*="sidebarRegion_"]');
             const content = std.querySelector('[class*="contentRegion_"]');
             if (side && content) {
                 const dialog = std.closest('[class*="layer_"], [role="dialog"]') || std;
-                return { root: std, side, content, dialog };
+                return { root: std, side, content, dialog, layers: collectLayers(dialog, document.getElementById("app-mount")) };
             }
         }
-        // 2. Discord 2026 redesigned User Settings (navScroller + right content sibling)
+
+        // 2. Discord 2026 redesigned User Settings (navScroller)
         const nav = document.querySelector('[class*="navScroller"]');
         if (nav && !nav.closest("#skycord-panel")) {
-            let branch = nav;
-            for (let i = 0; i < 6 && branch && branch.parentElement && branch.parentElement !== document.body; i++) {
-                const parent = branch.parentElement;
-                const sibs = [...parent.children].filter(c => c.nodeType === 1 && c !== branch);
-                const content = sibs.find(c => {
-                    const cls = String(c.className || "");
-                    if (/content|panel|body|main|page|right|detail/i.test(cls)) return true;
-                    const r = c.getBoundingClientRect();
-                    return r.height > 150 && r.width > 70;
-                });
-                if (content) {
-                    const dialog = parent.closest('[role="dialog"], [class*="modal_"], [class*="root_"], [class*="layer_"]') || parent;
-                    return { root: parent, side: branch, content, dialog };
-                }
-                branch = parent;
+            const res = resolveFromBranch(nav, null);
+            if (res) return res;
+        }
+
+        // 3. Universal structural fallback (immune to Discord CSS class renames, EN + PL)
+        const SETTINGS_RE = /\b(My Account|Edit Profiles|Data & Privacy|Voice & Video|Appearance|Server Profile|Audit Log|Log Out|Moje konto|Głos i wideo|Wygląd|Prywatność|Wyloguj)\b/i;
+        const overlays = document.querySelectorAll('#app-mount [class*="layerContainer_"] [role="dialog"], #app-mount [class*="layers_"] > [class*="layer_"]:not([class*="baseLayer_"])');
+        for (const ov of overlays) {
+            if (!ov || ov.closest("#skycord-panel") || !isVis(ov)) continue;
+            const txt = (ov.textContent || "").slice(0, 3500);
+            const matches = txt.match(new RegExp(SETTINGS_RE.source, "gi"));
+            if (!matches || matches.length < 2) continue;
+            const navCandidate = ov.querySelector('nav, [role="tablist"], [class*="sidebar"], [class*="nav_"]');
+            if (navCandidate) {
+                const res = resolveFromBranch(navCandidate, ov.parentElement);
+                if (res) return res;
             }
         }
         return null;
@@ -2759,6 +2988,9 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-bg {
                 mobSetMode = "menu";
                 mobSetTitle = "Settings";
             }
+            for (const el of document.querySelectorAll('[data-sc-mob-set-layer="1"]')) {
+                el.removeAttribute("data-sc-mob-set-layer");
+            }
             if (mobSetBar) { mobSetBar.remove(); mobSetBar = null; }
             return;
         }
@@ -2773,6 +3005,13 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-bg {
         found.content.setAttribute("data-sc-mob-set-content", "1");
         if (found.dialog && found.dialog !== document.body && found.dialog !== document.getElementById("app-mount")) {
             found.dialog.setAttribute("data-sc-mob-set-dialog", "1");
+        }
+        if (Array.isArray(found.layers)) {
+            for (const ly of found.layers) {
+                if (ly && ly !== document.body && ly !== document.getElementById("app-mount")) {
+                    ly.setAttribute("data-sc-mob-set-layer", "1");
+                }
+            }
         }
         paintMobSetBar();
     }
@@ -3124,9 +3363,12 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-bg {
         bar.append(bBrowse, bFriends, bTools, bSky);
         document.body.appendChild(bar);
 
-        drawerBg = document.createElement("div");
-        drawerBg.id = "sc-mob-drawer-bg";
-        drawerBg.addEventListener("click", closeRightDrawer);
+        drawerBg = document.createElement("button");
+        drawerBg.type = "button";
+        drawerBg.id = "sc-mob-drawer-close";
+        drawerBg.setAttribute("aria-label", "Close Drawer");
+        drawerBg.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg><span>Close</span>`;
+        drawerBg.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); closeRightDrawer(); });
 
         toolsBg = document.createElement("div");
         toolsBg.id = "sc-mob-tools-bg";
@@ -3136,6 +3378,36 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-bg {
         toolsSheet.id = "sc-mob-tools";
         toolsSheet.innerHTML = `<div class="sc-mt-hdr"><b>Skycord Quick Tools</b><small>v${MOBILE_VERSION} · ${MOBILE_PLUGINS.length} plugins</small></div><div class="sc-mt-grid"></div>`;
         document.body.append(drawerBg, toolsBg, toolsSheet);
+
+        // Tap outside open right drawer (e.g. dimmed chat area) closes the drawer smoothly without trapping taps inside it
+        document.addEventListener("click", e => {
+            if (!isRightDrawerOpen()) return;
+            const t = e.target;
+            if (!t || !t.closest) return;
+            if (t.closest('div[class*="membersWrap_"], div[class*="profilePanel_"], aside[class*="profilePanel_"], div[class*="nowPlayingColumn_"], #sc-mob-drawer-close, section[class*="title_"]')) return;
+            closeRightDrawer();
+        }, true);
+
+        // Keep #skycord-mobile-css ALWAYS winning the CSS cascade after any Skycord theme injects
+        window.addEventListener("skycord-themes", () => setTimeout(keepMobileStylesOnTop, 30));
+
+        // Lightweight direct-child observer on Discord's overlay containers so Settings snaps to mobile on Frame 1 (0ms flash!)
+        const attachLayerObservers = () => {
+            for (const sel of ['[class*="layerContainer_"]', '[class*="layers_"]']) {
+                for (const host of document.querySelectorAll(sel)) {
+                    if (host.dataset.scMobObs) continue;
+                    host.dataset.scMobObs = "1";
+                    try {
+                        new MutationObserver(() => {
+                            syncDiscordSettingsUI();
+                            setTimeout(syncDiscordSettingsUI, 60);
+                        }).observe(host, { childList: true });
+                    } catch { }
+                }
+            }
+        };
+        setTimeout(attachLayerObservers, 800);
+        setInterval(attachLayerObservers, 6000);
 
         // Clicking any DM row, channel link, or Friends link inside Main enters Chat view smoothly;
         // clicking Discord's native Member List / User Profile header buttons toggles the slide-over right drawer!
@@ -3181,10 +3453,10 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-bg {
             const setSide = t.closest('[data-sc-mob-set-side="1"]');
             if (setSide && mobSetMode === "menu") {
                 if (t.closest('input, textarea, [aria-label*="Clear" i], [class*="destructive"]')) return;
-                const item = t.closest('[role="link"], [role="tab"], [class*="item_"], [class*="itemContainer"], [class*="accountProfile"], [class*="editProfile"], button');
+                const item = t.closest('[role="link"], [role="tab"], [role="menuitem"], [role="treeitem"], [tabindex="0"], a, [class*="item_"], [class*="itemContainer"], [class*="accountProfile"], [class*="editProfile"], button');
                 if (item && setSide.contains(item)) {
                     const txt = (item.textContent || "").replace(/\s+/g, " ").trim();
-                    if (txt && !/^log\s*out$/i.test(txt)) {
+                    if (txt && !/^(log\s*out|wyloguj(\s+się)?)$/i.test(txt)) {
                         const label = txt.length > 34 ? txt.split(/\s{2,}|\n/)[0].slice(0, 34) : txt;
                         setTimeout(() => setMobSettingsMode("page", label), 50);
                     }
@@ -3203,7 +3475,7 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-bg {
         // Swipe right ANYWHERE on Chat -> slides smoothly back to DM & Server list (Main)
         // Swipe left ANYWHERE on Main -> slides right back into your open Chat
         let swActive = false, swAxis = "", swKind = "", swX0 = 0, swY0 = 0, swT0 = 0, swEl = null, swDx = 0;
-        const SWIPE_BLOCK_SEL = '#skycord-panel, #sc-chess-overlay, .sc-rpc-bg, #sc-mob-sync-bg, #sc-mob-tools, #sc-mob-drawer-bg, #bc-at-popover, .bdf-ctxmenu, .bdf-modal-backdrop, #sc-it-fallback, .sc-qt-bg, .sc-wr-bg, .sc-fh-bg, .sc-bm-bg, .sc-dv-bg, .sc-sb-bg, .sc-ms-bg, div[class*="membersWrap_"], div[class*="profilePanel_"], aside[class*="profilePanel_"], div[class*="searchResultsWrap_"], [role="menu"], input[type="range"], [class*="slider_"], [class*="tabBar_"], .fc-cats';
+        const SWIPE_BLOCK_SEL = '#skycord-panel, #sc-chess-overlay, .sc-rpc-bg, #sc-mob-sync-bg, #sc-mob-tools, #sc-mob-drawer-close, #bc-at-popover, #bc-ac-popover, #sc-at-modal, .bdf-ctxmenu, .bdf-modal-backdrop, #sc-it-fallback, .sc-qt-bg, .sc-wr-bg, .sc-fh-bg, .sc-bm-bg, .sc-dv-bg, .sc-sb-bg, .sc-ms-bg, div[class*="membersWrap_"], div[class*="profilePanel_"], aside[class*="profilePanel_"], div[class*="searchResultsWrap_"], [role="menu"], input[type="range"], [class*="slider_"], [class*="tabBar_"], .fc-cats';
         const hasHorizontalScrollAncestor = node => {
             let cur = node && node.nodeType === 1 ? node : null;
             for (let i = 0; i < 6 && cur && cur !== document.body; i++) {
@@ -3406,6 +3678,7 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-bg {
         };
         const refreshMobileChrome = () => {
             if (document.hidden) return;
+            keepMobileStylesOnTop();
             syncAuthRoute();
             syncDiscordSettingsUI();
             if (currentMode === "chat") {

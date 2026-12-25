@@ -22,12 +22,12 @@
       "category": "social",
       "versions": [
         {
-          "version": "3.0.0",
+          "version": "3.0.1",
           "buildVersion": "1",
-          "date": "2026-12-25T00:00:00Z",
-          "localizedDescription": "Skycord Mobile v3.0 — All 90 mobile-compatible plugins bundled offline + live GitHub OTA sync, full native Discord UI & options preserved (Search, Inbox, Member List & User Profile drawer, Stickers/GIFs/Apps), decoupled GPU DM Folders scroller, zero-lag passive scroll engine, and native iOS share/save & dialogs.",
+          "date": "2026-12-25T16:30:00Z",
+          "localizedDescription": "Skycord Mobile v3.0.1 — Fixed theme CSS cascade & crisp proportional mobile typography, bulletproof 2-screen Discord User & Server Settings (zero clipping), spacious chat header with expandable search icon & sticky Send button, stacking-context-free Member List/Profile drawer, and all 90 plugins bundled offline.",
           "downloadURL": "https://github.com/loy-123/Skycord/releases/download/mobile-latest/Skycord-iOS.ipa",
-          "size": 2400000,
+          "size": 1060000,
           "minOSVersion": "15.0"
         }
       ],
