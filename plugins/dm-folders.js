@@ -2746,8 +2746,11 @@ window.Skycord.definePlugin({
             if (!running || document.hidden || slowReconcileTimer || !getDMListUl()) return;
             slowReconcileTimer = setTimeout(() => {
                 slowReconcileTimer = null;
-                if (running && !document.hidden && getDMListUl()) render();
-            }, 900);
+                if (!running || document.hidden || !getDMListUl()) return;
+                const sUntil = Math.max(scrollingUntil, window.__skycordScrollUntil || 0);
+                if (performance.now() < sUntil) { scheduleSlowReconcile(); return; }
+                render();
+            }, 3500);
         }
 
         // ==================== Compositor-Smooth Drag & Drop Engine ====================

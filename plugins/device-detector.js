@@ -806,10 +806,15 @@ window.Skycord.definePlugin({
         let timer = null;
         function schedule() {
             if (timer || stopped || document.hidden) return;
+            const now = performance.now();
+            const scrollUntil = window.__skycordScrollUntil || 0;
+            const wait = now < scrollUntil ? Math.max(850, Math.ceil(scrollUntil - now) + 250) : 850;
             timer = setTimeout(() => {
                 timer = null;
+                if (stopped || document.hidden) return;
+                if (performance.now() < (window.__skycordScrollUntil || 0)) { schedule(); return; }
                 try { scan(); } catch (e) { api.log("scan error: " + (e && e.message || e)); }
-            }, 850);
+            }, wait);
         }
         blxDevScan = schedule;
 

@@ -102,12 +102,19 @@ window.Skycord.definePlugin({
         });
         api.on(window, "resize", () => clampPos(parseFloat(hud.style.right) || 18, parseFloat(hud.style.top) || 48), { passive: true });
 
-        // Ultra-lightweight FPS counter with configurable ceiling (default 360 FPS for steady frametime display)
+        // Ultra-lightweight FPS counter with configurable ceiling (default 360 FPS) & live dot sync
         const getCap = () => {
             const c = Number(api.settings.get("fpsCap", 360));
             return Number.isFinite(c) && c > 0 ? c : 0;
         };
         let frames = 0, lastFpsAt = performance.now(), curFps = 0, raf = 0, lastFpsStr = "";
+        let lastDotCls = "t-dot", lastRamStr = "", lastPingStr = "", lastPingVal = null;
+        const syncDot = () => {
+            const cls = "t-dot" + ((curFps > 0 && curFps < 60) || (lastPingVal != null && lastPingVal > 180)
+                ? " bad"
+                : (curFps > 0 && curFps < 144) || (lastPingVal != null && lastPingVal > 95) ? " mid" : "");
+            if (cls !== lastDotCls) { lastDotCls = cls; dotEl.className = cls; }
+        };
         const step = now => {
             raf = 0;
             if (document.hidden) return;
@@ -121,6 +128,7 @@ window.Skycord.definePlugin({
                 lastFpsAt = now;
                 const s = String(curFps);
                 if (s !== lastFpsStr) { lastFpsStr = s; fpsVal.textContent = s; }
+                syncDot();
             }
             raf = requestAnimationFrame(step);
         };
@@ -143,12 +151,36 @@ window.Skycord.definePlugin({
         const getPing = () => {
             resolveStores();
             try {
-                if (rtcStore && typeof rtcStore.getLastPing === "function") {
-                    const p = rtcStore.getLastPing();
-                    if (typeof p === "number" && p > 0) return Math.round(p);
+                if (rtcStore) {
+                    if (typeof rtcStore.getLastPing === "function") {
+                        const p = rtcStore.getLastPing();
+                        if (typeof p === "number" && p > 0) return Math.round(p);
+                    }
+                    if (typeof rtcStore.getAveragePing === "function") {
+                        const p = rtcStore.getAveragePing();
+                        if (typeof p === "number" && p > 0) return Math.round(p);
+                    }
                 }
                 const sock = gwStore && gwStore.getSocket && gwStore.getSocket();
-                if (sock && typeof sock.ping === "number" && sock.ping > 0) return Math.round(sock.ping);
+                if (sock) {
+                    for (const k of ["ping", "rtt", "lastPing", "heartbeatLatency"]) {
+                        if (typeof sock[k] === "number" && sock[k] > 0 && sock[k] < 10000) return Math.round(sock[k]);
+                    }
+                    const ack = Number(sock.lastHeartbeatAckTime || sock.heartbeatAckTime || 0);
+                    const sent = Number(sock.lastHeartbeatTime || sock.heartbeatSendTime || 0);
+                    if (ack > sent && ack - sent < 10000) return Math.round(ack - sent);
+                }
+                // Passive zero-request fallback: read latest Discord API ResourceTiming RTT
+                if (performance && typeof performance.getEntriesByType === "function") {
+                    const entries = performance.getEntriesByType("resource");
+                    for (let i = entries.length - 1; i >= Math.max(0, entries.length - 40); i--) {
+                        const e = entries[i];
+                        if (e && e.name && e.name.includes("discord.com/api/") && e.responseStart > e.requestStart) {
+                            const rtt = Math.round(e.responseStart - e.requestStart);
+                            if (rtt > 0 && rtt < 5000) return rtt;
+                        }
+                    }
+                }
             } catch { }
             return null;
         };
@@ -162,12 +194,12 @@ window.Skycord.definePlugin({
             return null;
         };
 
-        let lastDotCls = "t-dot", lastRamStr = "", lastPingStr = "";
         const update = () => {
             if (document.hidden) return;
             const fs = curFps > 0 ? String(curFps) : "--";
             if (fs !== lastFpsStr) { lastFpsStr = fs; fpsVal.textContent = fs; }
             const ping = getPing();
+            lastPingVal = ping;
             const ps = ping != null ? String(ping) : "--";
             if (ps !== lastPingStr) {
                 lastPingStr = ps;
@@ -177,8 +209,7 @@ window.Skycord.definePlugin({
             const ram = getRamMb();
             const rs = ram != null ? String(ram) : "--";
             if (rs !== lastRamStr) { lastRamStr = rs; ramVal.textContent = rs; }
-            const cls = "t-dot" + (curFps > 0 && curFps < 60 || (ping != null && ping > 180) ? " bad" : curFps > 0 && curFps < 144 || (ping != null && ping > 95) ? " mid" : "");
-            if (cls !== lastDotCls) { lastDotCls = cls; dotEl.className = cls; }
+            syncDot();
         };
         const iv = setInterval(update, 2000);
         update();
