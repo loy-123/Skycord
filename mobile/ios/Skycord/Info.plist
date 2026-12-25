@@ -40,6 +40,8 @@
     <string>Skycord needs camera access for Discord video calls and photo uploads.</string>
     <key>NSPhotoLibraryUsageDescription</key>
     <string>Skycord needs photo library access to upload images and GIFs in Discord.</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>Skycord needs photo library permission to save images and quote cards.</string>
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsArbitraryLoads</key>

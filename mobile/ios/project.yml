@@ -13,7 +13,11 @@ targets:
         excludes:
           - "Info.plist"
           - "skycord-mobile-bridge.js"
+          - "skycord"
       - path: Skycord/skycord-mobile-bridge.js
+        buildPhase: resources
+      - path: Skycord/skycord
+        type: folder
         buildPhase: resources
     settings:
       base:

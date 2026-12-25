@@ -22,12 +22,12 @@
       "category": "social",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "3.0.0",
           "buildVersion": "1",
-          "date": "2026-12-23T00:00:00Z",
-          "localizedDescription": "Initial Skycord Mobile release with live plugin sync, Auto-Translator, Read Receipts, Message Logger, Custom Profile, Sky Chess, and DM Folders.",
+          "date": "2026-12-25T00:00:00Z",
+          "localizedDescription": "Skycord Mobile v3.0 — All 90 mobile-compatible plugins bundled offline + live GitHub OTA sync, full native Discord UI & options preserved (Search, Inbox, Member List & User Profile drawer, Stickers/GIFs/Apps), decoupled GPU DM Folders scroller, zero-lag passive scroll engine, and native iOS share/save & dialogs.",
           "downloadURL": "https://github.com/loy-123/Skycord/releases/download/mobile-latest/Skycord-iOS.ipa",
-          "size": 1500000,
+          "size": 2400000,
           "minOSVersion": "15.0"
         }
       ],

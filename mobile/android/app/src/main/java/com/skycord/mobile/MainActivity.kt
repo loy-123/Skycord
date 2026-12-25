@@ -37,8 +37,11 @@ import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
 
+    private lateinit var rootContainer: FrameLayout
     private lateinit var webView: WebView
     private lateinit var splashOverlay: FrameLayout
+    private var customVideoView: View? = null
+    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingWebPermission: PermissionRequest? = null
     private val httpExecutor = Executors.newCachedThreadPool()
@@ -46,11 +49,11 @@ class MainActivity : Activity() {
 
     companion object {
         private const val FILE_CHOOSER_REQ = 1001
-        private const val AUDIO_PERM_REQ = 1002
+        private const val MEDIA_PERM_REQ = 1002
         private const val DISCORD_URL = "https://discord.com/app"
-        // Desktop Chrome UA ensures discord.com/app serves the full interactive web client instead of a Store redirect
+        // Modern desktop Chrome UA ensures discord.com/app serves the full interactive web client instead of a Store redirect
         private const val DESKTOP_CHROME_UA =
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -66,10 +69,11 @@ class MainActivity : Activity() {
             ""
         }
 
-        val root = FrameLayout(this).apply {
+        rootContainer = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#080A0F"))
             fitsSystemWindows = true
         }
+        val root = rootContainer
 
         webView = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#080A0F"))
@@ -153,13 +157,55 @@ class MainActivity : Activity() {
                 override fun onPermissionRequest(request: PermissionRequest?) {
                     if (request == null) return
                     runOnUiThread {
-                        val wantsAudio = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
-                        if (wantsAudio && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                        val needed = mutableListOf<String>()
+                        if (request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE) &&
+                            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            needed.add(Manifest.permission.RECORD_AUDIO)
+                        }
+                        if (request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE) &&
+                            checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            needed.add(Manifest.permission.CAMERA)
+                        }
+                        if (needed.isNotEmpty()) {
                             pendingWebPermission = request
-                            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), AUDIO_PERM_REQ)
+                            requestPermissions(needed.toTypedArray(), MEDIA_PERM_REQ)
                         } else {
                             request.grant(request.resources)
                         }
+                    }
+                }
+
+                override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                    if (view == null) return
+                    runOnUiThread {
+                        if (customVideoView != null) {
+                            callback?.onCustomViewHidden()
+                            return@runOnUiThread
+                        }
+                        customVideoView = view
+                        customViewCallback = callback
+                        view.setBackgroundColor(Color.BLACK)
+                        rootContainer.addView(
+                            view,
+                            FrameLayout.LayoutParams(
+                                FrameLayout.LayoutParams.MATCH_PARENT,
+                                FrameLayout.LayoutParams.MATCH_PARENT
+                            )
+                        )
+                        webView.visibility = View.GONE
+                    }
+                }
+
+                override fun onHideCustomView() {
+                    runOnUiThread {
+                        val v = customVideoView ?: return@runOnUiThread
+                        rootContainer.removeView(v)
+                        customVideoView = null
+                        webView.visibility = View.VISIBLE
+                        try { customViewCallback?.onCustomViewHidden() } catch (_: Exception) { }
+                        customViewCallback = null
                     }
                 }
             }
@@ -241,15 +287,22 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == AUDIO_PERM_REQ) {
+        if (requestCode == MEDIA_PERM_REQ) {
             val req = pendingWebPermission
             pendingWebPermission = null
             if (req != null) {
-                if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                    req.grant(req.resources)
-                } else {
-                    req.deny()
+                val allowed = mutableListOf<String>()
+                for (res in req.resources) {
+                    val ok = when (res) {
+                        PermissionRequest.RESOURCE_AUDIO_CAPTURE ->
+                            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                        PermissionRequest.RESOURCE_VIDEO_CAPTURE ->
+                            checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                        else -> true
+                    }
+                    if (ok) allowed.add(res)
                 }
+                if (allowed.isNotEmpty()) req.grant(allowed.toTypedArray()) else req.deny()
             }
         }
     }
@@ -269,6 +322,15 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        if (customVideoView != null) {
+            val v = customVideoView
+            customVideoView = null
+            if (v != null) rootContainer.removeView(v)
+            webView.visibility = View.VISIBLE
+            try { customViewCallback?.onCustomViewHidden() } catch (_: Exception) { }
+            customViewCallback = null
+            return
+        }
         webView.evaluateJavascript(
             "(function(){return (window.__scMobHandleBack && window.__scMobHandleBack()) ? '1' : '0';})()"
         ) { handled ->
@@ -295,6 +357,17 @@ class MainActivity : Activity() {
     }
 
     inner class SkycordNativeBridge {
+        @JavascriptInterface
+        fun readAsset(relPath: String): String {
+            return try {
+                val clean = relPath.replace('\\', '/').trimStart('/')
+                if (clean.isEmpty() || clean.contains("..") || clean.startsWith("/")) return ""
+                assets.open("skycord/$clean").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } catch (_: Exception) {
+                ""
+            }
+        }
+
         @JavascriptInterface
         fun sendEnterKey() {
             runOnUiThread {

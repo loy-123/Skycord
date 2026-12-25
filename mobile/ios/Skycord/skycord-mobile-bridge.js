@@ -1,12 +1,12 @@
-// Skycord Mobile Bridge & Native-Style Shell v2.2 (Android + iOS WebView)
+// Skycord Mobile Bridge & Native-Style Shell v3.0 (Android APK + iOS IPA)
 // Runs inside https://discord.com/app:
-// - Native CORS-free HTTP bridge (Kotlin / Swift) replacing Electron loader.js
-// - Loads real Skycord renderer.js + ALL 33 mobile-compatible plugins (auto-synced from GitHub)
-// - Bidirectional Cloud Sync with Desktop PC (6-digit pairing code): transfers DM Folders,
-//   Enabled Plugins, Plugin Settings, Deleted Message Logs & Friend Activity Logs both ways
-// - Native mobile UX: full-screen Main (Servers + Channels/DMs) <-> full-screen Chat/Friends,
-//   clean 4-tab Bottom Navigation Bar, Quick Tools sheet, header Back button, edge swipe,
-//   keyboard-aware layout, and responsive mobile UI for Settings, Chess, RPC Studio & DM Folders.
+// - 0ms offline native APK/IPA asset loader + IndexedDB OTA cache (500MB+ quota, zero localStorage overflow)
+// - Native CORS-free HTTP, download & device bridge (Kotlin Android + Swift iOS)
+// - Loads real Skycord renderer.js + ALL 90 mobile-compatible plugins + bundled CSS themes
+// - Bidirectional Cloud Sync with Desktop PC (6-digit pairing code): DM Folders, Plugins, Settings & Logs
+// - 100% base Discord options preserved (Search, Inbox, Member List & Profile slide-over drawer,
+//   Threads, Pins, Stickers, GIFs, Apps, Voice/Video, full 2-screen User & Server Settings)
+// - Desktop-grade scroll & watcher optimizations ported identically to Android & iOS WebViews
 
 (() => {
     if (window.__skycordMobileInit) return;
@@ -14,46 +14,108 @@
 
     const RANKS_API = "https://beecord-ranks.stxrdy123.workers.dev";
     const RAW_BASE = "https://raw.githubusercontent.com/loy-123/Skycord/main";
-    const MOBILE_VERSION = "2.4.4";
+    const MOBILE_VERSION = "3.0.0";
     const PLATFORM = /iPhone|iPad|iPod/i.test(navigator.userAgent || "") || !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.skycord)
         ? "ios"
         : "android";
 
-    // All 33 Skycord plugins verified 100% browser/WebView-safe (covers every desktop plugin except Windows-only Spotify WinRT)
+    // All 90 WebView-compatible Skycord plugins (excludes only Windows/desktop-only or conflicting modules)
     const MOBILE_PLUGINS = [
-        "auto-translator.js",
-        "read-receipts.js",
-        "message-logger.js",
-        "custom-profile.js",
-        "chess.js",
-        "dm-folders.js",
-        "quick-delete.js",
-        "friendship-notifier.js",
-        "media-save-alerts.js",
-        "show-usernames.js",
-        "full-timestamps.js",
-        "call-timer.js",
-        "image-tools.js",
-        "volume-mixer.js",
-        "device-detector.js",
-        "fake-voice.js",
-        "leak-guard.js",
-        "typing-sounds.js",
-        "voice-double-click.js",
-        "view-icons.js",
-        "clear-urls.js",
-        "fix-embeds.js",
-        "link-safety.js",
-        "no-track.js",
-        "no-dm-vc-timeout.js",
-        "rich-presence.js",
-        "quote-card.js",
-        "scroll-tools.js",
-        "char-counter.js",
         "accent-color.js",
+        "auto-command.js",
+        "auto-reply.js",
+        "auto-translator.js",
+        "autotune.js",
+        "burn-after.js",
+        "call-timer.js",
+        "char-counter.js",
+        "chat-flags.js",
+        "chat-polish.js",
+        "chess.js",
+        "clear-urls.js",
+        "clock.js",
+        "confetti.js",
+        "copy-code.js",
+        "copy-ids.js",
+        "copy-message.js",
+        "custom-css.js",
+        "custom-profile.js",
+        "custom-sounds.js",
+        "device-detector.js",
+        "dm-folders.js",
+        "dm-wrapped.js",
+        "draft-vault.js",
+        "emoji-zoom.js",
+        "encrypt-chat.js",
+        "fake-nitro.js",
+        "fake-voice.js",
+        "fancy-fonts.js",
+        "fix-embeds.js",
+        "friend-hud.js",
+        "friendship-notifier.js",
+        "full-timestamps.js",
+        "hide-blocked.js",
+        "highlight-mentions.js",
+        "image-tools.js",
+        "invisible-text-guard.js",
+        "kaomoji.js",
+        "keyword-censor.js",
+        "keyword-tracker.js",
+        "leak-guard.js",
+        "link-safety.js",
         "mark-all-read.js",
+        "media-save-alerts.js",
+        "media-volume.js",
+        "member-count.js",
+        "mention-guard.js",
+        "message-logger.js",
+        "message-scheduler.js",
+        "metadata-stripper.js",
+        "mini-2048.js",
+        "mute-ring.js",
+        "network-hud.js",
+        "no-caps.js",
+        "no-dm-vc-timeout.js",
+        "no-embeds.js",
+        "no-reply-mention.js",
+        "no-track.js",
+        "notebook.js",
+        "pause-gifs.js",
+        "performance-mode.js",
+        "privacy-blur.js",
+        "quick-delete.js",
+        "quick-messages.js",
+        "quick-reactions.js",
+        "quote-card.js",
+        "read-aloud.js",
+        "read-receipts.js",
+        "reminder.js",
+        "reveal-spoilers.js",
+        "rich-presence.js",
+        "scroll-tools.js",
+        "send-timestamps.js",
+        "session-stats.js",
+        "show-usernames.js",
+        "silent-send.js",
+        "silent-typing.js",
+        "smart-bookmarks.js",
+        "snowflake-age.js",
+        "soundboard.js",
+        "split-large-messages.js",
+        "spoiler-send.js",
         "status-switcher.js",
-        "custom-css.js"
+        "text-replace.js",
+        "typing-sounds.js",
+        "undo-send.js",
+        "view-icons.js",
+        "voice-double-click.js",
+        "voice-fx.js",
+        "volume-mixer.js"
+    ];
+
+    const BUNDLED_THEMES = [
+        "Celestial ImGui.theme.css",
+        "Christmas ImGui.theme.css"
     ];
 
     const CFG_KEY = "skycord_mobile_disk_config_v1";
@@ -83,9 +145,115 @@
     }
     ensureViewport();
 
-    // ---------- Native CORS-free HTTP Bridge (Android Kotlin + iOS Swift) ----------
+    // ---------- Native CORS-free HTTP, Asset & Download Bridge (Android Kotlin + iOS Swift) ----------
     let httpSeq = 0;
     const httpPending = new Map();
+    const assetPending = new Map();
+
+    // Provide unified SkycordNative download/device API on iOS so every plugin works identically on Android & iOS
+    if (PLATFORM === "ios" && !window.SkycordNative && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.skycord) {
+        window.SkycordNative = {
+            getDeviceName() {
+                return String(window.__skycordIosDeviceName || (/iPad/i.test(navigator.userAgent || "") ? "iPad" : "iPhone"));
+            },
+            downloadFile(url, filename) {
+                try {
+                    window.webkit.messageHandlers.skycord.postMessage({
+                        type: "download",
+                        url: String(url || ""),
+                        filename: String(filename || "skycord_media.png")
+                    });
+                } catch { }
+            }
+        };
+    }
+
+    window.__skycordNativeAssetRes = (reqId, text) => {
+        const entry = assetPending.get(String(reqId));
+        if (!entry) return;
+        clearTimeout(entry.timer);
+        assetPending.delete(String(reqId));
+        entry.resolve(typeof text === "string" ? text : "");
+    };
+
+    function nativeReadAsset(relPath) {
+        const clean = String(relPath || "").replace(/\\/g, "/").replace(/^\/+/, "");
+        if (!clean || clean.includes("..")) return Promise.resolve("");
+        if (window.SkycordNative && typeof window.SkycordNative.readAsset === "function") {
+            try { return Promise.resolve(String(window.SkycordNative.readAsset(clean) || "")); }
+            catch { return Promise.resolve(""); }
+        }
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.skycord) {
+            return new Promise(resolve => {
+                const reqId = "a_" + (++httpSeq) + "_" + Date.now();
+                const timer = setTimeout(() => { assetPending.delete(reqId); resolve(""); }, 3000);
+                assetPending.set(reqId, { resolve, timer });
+                try {
+                    window.webkit.messageHandlers.skycord.postMessage({ type: "readAsset", reqId, path: clean });
+                } catch {
+                    clearTimeout(timer);
+                    assetPending.delete(reqId);
+                    resolve("");
+                }
+            });
+        }
+        return Promise.resolve("");
+    }
+
+    // IndexedDB OTA code cache (500MB+ quota -> keeps 5MB localStorage 100% free for Discord & Skycord config)
+    let idbPromise = null;
+    function openCodeDb() {
+        if (idbPromise) return idbPromise;
+        if (typeof indexedDB === "undefined") return Promise.resolve(null);
+        idbPromise = new Promise(resolve => {
+            try {
+                const req = indexedDB.open("skycord_mobile_cache_v1", 1);
+                req.onupgradeneeded = () => {
+                    const db = req.result;
+                    if (!db.objectStoreNames.contains("files")) db.createObjectStore("files");
+                };
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => resolve(null);
+            } catch { resolve(null); }
+        });
+        return idbPromise;
+    }
+    async function idbGet(key) {
+        const db = await openCodeDb();
+        if (!db) return null;
+        return new Promise(resolve => {
+            try {
+                const tx = db.transaction("files", "readonly");
+                const r = tx.objectStore("files").get(key);
+                r.onsuccess = () => resolve(r.result || null);
+                r.onerror = () => resolve(null);
+            } catch { resolve(null); }
+        });
+    }
+    async function idbSet(key, val) {
+        const db = await openCodeDb();
+        if (!db) return;
+        return new Promise(resolve => {
+            try {
+                const tx = db.transaction("files", "readwrite");
+                tx.objectStore("files").put(val, key);
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => resolve();
+            } catch { resolve(); }
+        });
+    }
+    async function idbClear() {
+        const db = await openCodeDb();
+        if (!db) return;
+        return new Promise(resolve => {
+            try {
+                const tx = db.transaction("files", "readwrite");
+                tx.objectStore("files").clear();
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => resolve();
+            } catch { resolve(); }
+        });
+    }
 
     window.__skycordNativeRes = (reqId, status, bodyText, errorMsg) => {
         const entry = httpPending.get(String(reqId));
@@ -204,7 +372,19 @@
     };
 
     // ---------- Globals Expected by renderer.js & Plugins ----------
-    window.__skycordInfo = { version: "Mobile " + MOBILE_VERSION, mobile: true, platform: PLATFORM, safeMode: null };
+    const AUTO_UPDATE_KEY = "skycord_mobile_autoupdate_v1";
+    const CUSTOM_THEMES_KEY = "skycord_mobile_custom_themes_v1";
+    const initAutoUpdate = Object.assign(
+        { enabled: true, restartOnCodeChange: false, intervalMinutes: 30 },
+        safeJson(safeGet(AUTO_UPDATE_KEY), {}) || {}
+    );
+    window.__skycordInfo = {
+        version: "Mobile " + MOBILE_VERSION,
+        mobile: true,
+        platform: PLATFORM,
+        safeMode: null,
+        autoUpdate: initAutoUpdate
+    };
 
     // Ensure onboarding wizard doesn't pop up on mobile; keep stored disk config intact
     let initCfg = safeJson(safeGet(CFG_KEY), null);
@@ -258,6 +438,7 @@
                 const n = String(window.SkycordNative.getDeviceName() || "").trim();
                 if (n) return n.slice(0, 48);
             }
+            if (window.__skycordIosDeviceName) return String(window.__skycordIosDeviceName).slice(0, 48);
         } catch { }
         return PLATFORM === "ios" ? (/iPad/i.test(navigator.userAgent || "") ? "iPad" : "iPhone") : "Android Phone";
     };
@@ -508,8 +689,8 @@
             if (d.logsAt && (payload.logs !== undefined || payload.removeLogId || payload.removeLogIds || payload.clearLogCat)) {
                 mobSyncMeta.logsAt = Math.max(mobSyncMeta.logsAt || 0, Number(d.logsAt));
             }
-            if (Array.isArray(syncData.devices)) lastLinkedDevices = syncData.devices;
-        saveMobSyncMeta();
+            if (Array.isArray(d.devices)) lastLinkedDevices = d.devices;
+            saveMobSyncMeta();
             lastCloudSyncAt = Date.now();
             return true;
         }
@@ -729,8 +910,285 @@
         inp.click();
     }
 
+    // ---------- Mobile Theme Engine (Bundled APK/IPA Themes + Custom URL / File Import in IndexedDB) ----------
+    function parseThemeMeta(css, fallback) {
+        const meta = { name: fallback, author: "", version: "", description: "" };
+        const head = String(css || "").slice(0, 2000);
+        const m = /\/\*\*[\s\S]*?\*\//.exec(head);
+        if (m) {
+            for (const line of m[0].split(/\r?\n/)) {
+                const kv = /@(name|author|version|description)\s+(.+)/i.exec(line);
+                if (kv) meta[kv[1].toLowerCase()] = kv[2].replace(/\*\/\s*$/, "").trim();
+            }
+        }
+        return meta;
+    }
+    const readCustomThemes = () => {
+        const list = safeJson(safeGet(CUSTOM_THEMES_KEY), []);
+        return Array.isArray(list) ? list : [];
+    };
+    const writeCustomThemes = list => safeSet(CUSTOM_THEMES_KEY, JSON.stringify(list || []));
+    const sendThemesEvent = detail => emitEvent("skycord-themes", detail);
+
+    async function buildMobileThemeList() {
+        const out = [];
+        for (const f of BUNDLED_THEMES) {
+            const css = await loadAssetCached("themes/" + f, false);
+            const fallback = f.replace(/(\.theme)?\.css$/i, "");
+            const meta = parseThemeMeta(css, fallback);
+            out.push(Object.assign({
+                id: "file:" + f,
+                file: f,
+                source: "file",
+                mtime: 300,
+                missing: !css
+            }, meta));
+        }
+        for (const t of readCustomThemes()) {
+            if (!t || !t.id) continue;
+            out.push(t);
+        }
+        return out;
+    }
+
+    async function handleThemesCommand(cmd) {
+        const rest = cmd.slice(11);
+        const sep = rest.indexOf(":");
+        const op = sep < 0 ? rest.trim() : rest.slice(0, sep);
+        const arg = sep >= 0 ? safeJson(rest.slice(sep + 1), {}) : {};
+
+        if (op === "list") {
+            const list = await buildMobileThemeList();
+            sendThemesEvent({ type: "list", themes: list, dir: "Bundled + Mobile Themes" });
+            return;
+        }
+        if (op === "get") {
+            const id = String(arg.id || "");
+            if (id.startsWith("file:")) {
+                const fname = id.slice(5);
+                if (BUNDLED_THEMES.includes(fname)) {
+                    const css = await loadAssetCached("themes/" + fname, false);
+                    sendThemesEvent(css ? { type: "css", id, css } : { type: "css", id, error: "Theme asset unavailable" });
+                    return;
+                }
+                const rec = await idbGet("theme:" + id);
+                sendThemesEvent(rec && rec.text ? { type: "css", id, css: rec.text } : { type: "css", id, error: "Theme not found" });
+                return;
+            }
+            if (id.startsWith("url:")) {
+                const rec = await idbGet("theme:" + id);
+                sendThemesEvent(rec && rec.text ? { type: "css", id, css: rec.text } : { type: "css", id, error: "Theme not downloaded" });
+                return;
+            }
+            sendThemesEvent({ type: "css", id, error: "Unknown theme" });
+            return;
+        }
+        if (op === "add-url" || op === "update") {
+            let url = String(arg.url || "").trim();
+            const custom = readCustomThemes();
+            if (op === "update") {
+                const found = custom.find(x => x && x.id === arg.id);
+                if (!found || !found.url) {
+                    sendThemesEvent({ type: "status", error: true, msg: "Theme URL not found." });
+                    return;
+                }
+                url = found.url;
+            }
+            const gh = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/(.+)$/i.exec(url);
+            if (gh) url = "https://raw.githubusercontent.com/" + gh[1] + "/" + gh[2] + "/" + gh[3];
+            sendThemesEvent({ type: "status", busy: true, msg: "Downloading theme…" });
+            const res = await nativeHttp(url, { timeoutMs: 12000 });
+            if (!res.ok || !res.text || res.text.length < 16) {
+                sendThemesEvent({ type: "status", error: true, msg: "Download failed (" + (res.error || ("HTTP " + res.status)) + ")" });
+                return;
+            }
+            let h = 2166136261;
+            for (let i = 0; i < url.length; i++) { h ^= url.charCodeAt(i); h = Math.imul(h, 16777619); }
+            const key = (h >>> 0).toString(16).padStart(8, "0") + String(url.length).padStart(4, "0");
+            const id = "url:" + key;
+            const rawName = decodeURIComponent((url.split("/").pop() || "Theme").split("?")[0]).replace(/(\.theme)?\.css$/i, "") || "Custom Theme";
+            const meta = parseThemeMeta(res.text, rawName);
+            await idbSet("theme:" + id, { text: res.text, at: Date.now() });
+            const entry = Object.assign({ id, url, file: rawName + ".css", source: "url", mtime: Date.now() }, meta);
+            const next = custom.filter(x => x && x.id !== id && x.url !== url);
+            next.push(entry);
+            writeCustomThemes(next);
+            const list = await buildMobileThemeList();
+            sendThemesEvent({ type: "list", themes: list, dir: "Bundled + Mobile Themes" });
+            sendThemesEvent({ type: "css-changed", id });
+            sendThemesEvent({ type: "status", ok: true, added: op === "add-url" ? id : null, msg: (op === "add-url" ? "Added: " : "Updated: ") + entry.name });
+            return;
+        }
+        if (op === "import-file") {
+            const inp = document.createElement("input");
+            inp.type = "file";
+            inp.accept = ".css,text/css";
+            inp.style.display = "none";
+            document.body.appendChild(inp);
+            inp.addEventListener("change", async () => {
+                try {
+                    const file = inp.files && inp.files[0];
+                    if (!file) return;
+                    const text = await file.text();
+                    if (!text || text.length < 10) return;
+                    const safeName = String(file.name || "imported.theme.css").replace(/[^\w.\- ]+/g, "_");
+                    const id = "file:" + safeName;
+                    const meta = parseThemeMeta(text, safeName.replace(/(\.theme)?\.css$/i, ""));
+                    await idbSet("theme:" + id, { text, at: Date.now() });
+                    const custom = readCustomThemes().filter(x => x && x.id !== id);
+                    custom.push(Object.assign({ id, file: safeName, source: "file", mtime: Date.now() }, meta));
+                    writeCustomThemes(custom);
+                    const list = await buildMobileThemeList();
+                    sendThemesEvent({ type: "list", themes: list, dir: "Bundled + Mobile Themes" });
+                    sendThemesEvent({ type: "css-changed", id });
+                    sendThemesEvent({ type: "status", ok: true, added: id, msg: "Imported: " + meta.name });
+                } catch (e) {
+                    sendThemesEvent({ type: "status", error: true, msg: "Import failed: " + ((e && e.message) || "error") });
+                } finally {
+                    try { inp.remove(); } catch { }
+                }
+            });
+            inp.click();
+            return;
+        }
+        if (op === "remove") {
+            const id = String(arg.id || "");
+            if (BUNDLED_THEMES.includes(id.replace(/^file:/, ""))) {
+                sendThemesEvent({ type: "status", error: true, msg: "Built-in themes can be toggled off, not deleted." });
+                return;
+            }
+            const next = readCustomThemes().filter(x => x && x.id !== id);
+            writeCustomThemes(next);
+            const list = await buildMobileThemeList();
+            sendThemesEvent({ type: "list", themes: list, dir: "Bundled + Mobile Themes" });
+            sendThemesEvent({ type: "status", ok: true, msg: "Theme removed." });
+            return;
+        }
+        if (op === "open-folder") {
+            sendThemesEvent({ type: "status", msg: "On mobile, use Add from link or Import .css file above." });
+        }
+    }
+
+    async function handleSyncCommand(cmd) {
+        if (cmd.startsWith("cmd:sync:devices:")) {
+            const p = safeJson(cmd.slice(17).trim(), {}) || {};
+            const uid = String(p.userId || activeUserId || "");
+            if (uid && !needsPair) { await pullCloudSync(uid, { force: true }).catch(() => { }); }
+            emitEvent("skycord-sync-devices-res", {
+                ok: true,
+                devices: Array.isArray(lastLinkedDevices) ? lastLinkedDevices : [],
+                currentDeviceId: mobSyncMeta.deviceId
+            });
+            return;
+        }
+        if (cmd.startsWith("cmd:sync:pair-create:")) {
+            const p = safeJson(cmd.slice(21).trim(), {}) || {};
+            const reqId = String(p.reqId || "");
+            const uid = String(p.userId || activeUserId || "");
+            const tok = ensureAuthToken(uid);
+            const res = await nativeHttp(RANKS_API + "/sync/pair-create", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    userId: uid,
+                    authToken: tok,
+                    deviceId: mobSyncMeta.deviceId,
+                    deviceName: getMobileDeviceName(),
+                    platform: PLATFORM
+                }),
+                timeoutMs: 9000
+            });
+            const d = safeJson(res.text, {});
+            if (res.ok && d && d.ok && d.code) {
+                if (Array.isArray(d.devices)) lastLinkedDevices = d.devices;
+                emitEvent("skycord-pair-res", {
+                    reqId, ok: true, code: String(d.code),
+                    devices: lastLinkedDevices, currentDeviceId: mobSyncMeta.deviceId
+                });
+            } else {
+                emitEvent("skycord-pair-res", {
+                    reqId, ok: false, error: (d && d.error) || ("HTTP " + res.status),
+                    devices: lastLinkedDevices, currentDeviceId: mobSyncMeta.deviceId
+                });
+            }
+            return;
+        }
+        if (cmd.startsWith("cmd:sync:pair-claim:")) {
+            const p = safeJson(cmd.slice(20).trim(), {}) || {};
+            const reqId = String(p.reqId || "");
+            const res = await nativeHttp(RANKS_API + "/sync/pair-claim", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    code: String(p.code || "").replace(/\D/g, "").slice(0, 6),
+                    userId: String(p.userId || activeUserId || ""),
+                    deviceId: mobSyncMeta.deviceId,
+                    deviceName: getMobileDeviceName(),
+                    platform: PLATFORM
+                }),
+                timeoutMs: 9000
+            });
+            const d = safeJson(res.text, {});
+            if (res.ok && d && d.ok && d.userId && d.authToken) {
+                saveAuthToken(d.userId, d.authToken, true);
+                activeUserId = String(d.userId);
+                if (d.sync) applyCloudSync(d.sync, { force: true });
+                else await pullCloudSync(activeUserId, { force: true });
+                emitEvent("skycord-pair-claim-res", { reqId, ok: true });
+            } else {
+                emitEvent("skycord-pair-claim-res", { reqId, ok: false, error: (d && d.error) || ("HTTP " + res.status) });
+            }
+        }
+    }
+
+    async function handleMobileOtaCheck() {
+        let okCount = 0;
+        const targets = ["data/renderer.js", ...BUNDLED_THEMES.map(f => "themes/" + f), ...MOBILE_PLUGINS.map(f => "plugins/" + f)];
+        for (let i = 0; i < targets.length; i += 6) {
+            const resList = await Promise.all(targets.slice(i, i + 6).map(rel => loadAssetCached(rel, true)));
+            for (const t of resList) if (t) okCount++;
+        }
+        safeSet(META_KEY, String(Date.now()));
+        emitEvent("skycord-core", {
+            type: "updater-check",
+            ok: okCount > 0,
+            msg: okCount > 0
+                ? `Synced ${okCount}/${targets.length} latest Skycord files! Reloading…`
+                : "Could not reach GitHub — using offline bundled Mobile v" + MOBILE_VERSION
+        });
+        if (okCount > 0) setTimeout(() => location.reload(), 950);
+    }
+
     function dispatchMobileCommand(cmd) {
         try {
+            if (cmd.startsWith("cmd:themes:")) { handleThemesCommand(cmd).catch(() => { }); return true; }
+            if (cmd.startsWith("cmd:sync:")) { handleSyncCommand(cmd).catch(() => { }); return true; }
+            if (cmd === "cmd:ranks:refresh") { syncRanks(true).catch(() => { }); return true; }
+            if (cmd === "cmd:boot-ok") { return true; }
+            if (cmd === "cmd:updater:check") { handleMobileOtaCheck().catch(() => { }); return true; }
+            if (cmd.startsWith("cmd:updater:set:")) {
+                const p = safeJson(cmd.slice(16).trim(), null);
+                if (p && typeof p === "object") {
+                    const nextAu = {
+                        enabled: p.enabled !== false,
+                        restartOnCodeChange: !!p.restartOnCodeChange,
+                        intervalMinutes: Math.max(5, Number(p.intervalMinutes) || 30)
+                    };
+                    safeSet(AUTO_UPDATE_KEY, JSON.stringify(nextAu));
+                    window.__skycordInfo.autoUpdate = nextAu;
+                    emitEvent("skycord-core", { type: "updater", ok: true, autoUpdate: nextAu });
+                }
+                return true;
+            }
+            if (cmd === "cmd:settings:export") {
+                const cfg = window.__skycordDiskConfig || safeJson(safeGet(CFG_KEY), {}) || {};
+                const txt = JSON.stringify(cfg, null, 2);
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(txt).catch(() => { });
+                }
+                emitEvent("skycord-core", { type: "settings", ok: true, msg: "Settings JSON copied to clipboard!" });
+                return true;
+            }
             if (cmd.startsWith("cmd:bc:translate:")) { const p = safeJson(cmd.slice(17).trim(), null); if (p) handleTranslate(p); return true; }
             if (cmd.startsWith("cmd:bc:profile-save:")) { const p = safeJson(cmd.slice(20).trim(), null); if (p) handleProfileSave(p); return true; }
             if (cmd.startsWith("cmd:bc:handle-check:")) { const p = safeJson(cmd.slice(20).trim(), null); if (p) handleHandleCheck(p); return true; }
@@ -812,13 +1270,13 @@
 
     // ---------- Sync Ranks ----------
     let lastRanksStr = "";
-    async function syncRanks() {
+    async function syncRanks(force = false) {
         const res = await nativeHttp(RANKS_API + "/ranks", { timeoutMs: 6000 });
-        if (!res.ok || !res.text || res.text === lastRanksStr) return;
+        if (!res.ok || !res.text || (!force && res.text === lastRanksStr)) return;
         const data = safeJson(res.text, null);
         if (data && typeof data === "object") {
             lastRanksStr = res.text;
-            window.__skycordRanks = Object.assign({}, window.__skycordRanks, data, { server: RANKS_API });
+            window.__skycordRanks = Object.assign({}, window.__skycordRanks, data, { server: RANKS_API, __synced: true });
             emitEvent("skycord-ranks");
         }
     }
@@ -855,8 +1313,28 @@ html, body {
     width: 100vw !important;
     overflow: hidden !important;
 }
-body.sc-mob-kb #app-mount {
+body.sc-mob-kb #app-mount,
+body.sc-mob-auth #app-mount {
     bottom: 0px !important;
+}
+body.sc-mob-auth #sc-mob-tabbar,
+body.sc-mob-auth #sc-mob-drawer-bg {
+    display: none !important;
+}
+/* Clean centered mobile Login / 2FA / Register screens */
+body.sc-mob-auth [class*="authBox_"],
+body.sc-mob-auth [class*="authBoxExpanded_"] {
+    width: calc(100vw - 24px) !important;
+    max-width: 440px !important;
+    max-height: calc(100dvh - var(--sc-safe-top) - var(--sc-safe-bot) - 24px) !important;
+    overflow-y: auto !important;
+    padding: 20px 18px !important;
+    box-sizing: border-box !important;
+}
+body.sc-mob-auth [class*="centeringWrapper_"],
+body.sc-mob-auth [class*="mainLoginContainer_"] {
+    flex-direction: column !important;
+    gap: 16px !important;
 }
 
 /* Kill Discord's desktop top titlebar completely WITHOUT breaking 3-row CSS Grid (titleBar / notice / page) */
@@ -876,26 +1354,77 @@ div[class*="base_"] {
     min-height: 0 !important;
 }
 
-/* Mobile WebView 60fps GPU Turbo: disable heavy blur filters & skip off-screen message layout */
+/* Mobile WebView 60/120fps GPU Turbo: ZERO universal wildcards, targeted blur removal + layout containment */
 @media (max-width: 900px) {
-    *, *::before, *::after {
+    #skycord-panel,
+    #skycord-panel .ig-window,
+    section[class*="panels_"],
+    [class*="layerContainer_"] [class*="popout_"],
+    [class*="layerContainer_"] [class*="menu_"],
+    [class*="layerContainer_"] [class*="modal_"],
+    .bdf-ctxmenu,
+    #sc-mob-tools,
+    #sc-mob-sync-box {
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
     }
     li[id^="chat-messages-"] {
-        content-visibility: auto;
-        contain-intrinsic-size: 0 58px;
+        contain: layout style;
     }
     .bdf-dm-item {
         contain: layout style;
     }
+    /* Decoupled GPU DM Folders scroller tuned cleanly for touch screens */
+    .bdf-scroll-host {
+        min-height: 0 !important;
+    }
+    .bdf-frozen-scroller {
+        max-height: 195px !important;
+        -webkit-overflow-scrolling: touch !important;
+    }
+    #bdf-folders-container.bdf-folders-own-scroller {
+        padding: 2px 0 22px 0 !important;
+        -webkit-overflow-scrolling: touch !important;
+        overscroll-behavior-y: contain !important;
+    }
 
-    div[class*="membersWrap_"],
-    div[class*="nowPlayingColumn_"],
-    div[class*="profilePanel_"],
-    aside[class*="profilePanel_"],
+    /* Hide Member List / User Profile / Active Now by default in Chat so messages get 100% width;
+       when toggled via Discord's native header buttons (or Quick Tools), slide in as a crisp drawer! */
+    body:not(.sc-mob-drawer-open) div[class*="membersWrap_"],
+    body:not(.sc-mob-drawer-open) div[class*="nowPlayingColumn_"],
+    body:not(.sc-mob-drawer-open) div[class*="profilePanel_"],
+    body:not(.sc-mob-drawer-open) aside[class*="profilePanel_"],
     .sc-ch-hdr-btn {
         display: none !important;
+    }
+    body.sc-mob-chat.sc-mob-drawer-open div[class*="membersWrap_"],
+    body.sc-mob-chat.sc-mob-drawer-open div[class*="nowPlayingColumn_"],
+    body.sc-mob-chat.sc-mob-drawer-open div[class*="profilePanel_"],
+    body.sc-mob-chat.sc-mob-drawer-open aside[class*="profilePanel_"] {
+        display: flex !important;
+        flex-direction: column !important;
+        position: fixed !important;
+        top: calc(var(--sc-safe-top) + 48px) !important;
+        right: 0 !important;
+        bottom: calc(var(--sc-tabbar-h) + var(--sc-safe-bot)) !important;
+        width: min(312px, 86vw) !important;
+        min-width: 0 !important;
+        max-width: 86vw !important;
+        height: auto !important;
+        z-index: 90 !important;
+        background: var(--background-base-lower, #0b0e16) !important;
+        border-left: 1px solid rgba(157, 191, 234, .18) !important;
+        box-shadow: -14px 0 40px rgba(0, 0, 0, .72) !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+        -webkit-overflow-scrolling: touch !important;
+    }
+    body.sc-mob-chat.sc-mob-drawer-open div[class*="membersWrap_"] [class*="members_"],
+    body.sc-mob-chat.sc-mob-drawer-open div[class*="profilePanel_"] > *,
+    body.sc-mob-chat.sc-mob-drawer-open aside[class*="profilePanel_"] > * {
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
     }
 
     /* Clean layout container */
@@ -1109,6 +1638,21 @@ div[class*="base_"] {
         border: 0 !important;
         overflow: hidden !important;
         background: #0a0d14 !important;
+        z-index: 90000 !important;
+    }
+    /* Keep Discord's "Save Changes" settings banner clean & reachable above the bottom nav */
+    [class*="noticeRegion_"] {
+        left: 8px !important;
+        right: 8px !important;
+        bottom: calc(var(--sc-tabbar-h) + var(--sc-safe-bot) + 8px) !important;
+        max-width: calc(100vw - 16px) !important;
+        padding: 0 !important;
+        z-index: 99100 !important;
+    }
+    [class*="noticeRegion_"] [class*="container_"] {
+        flex-wrap: wrap !important;
+        gap: 8px !important;
+        padding: 10px 12px !important;
     }
     [data-sc-mob-settings] {
         display: flex !important;
@@ -1266,21 +1810,60 @@ div[class*="base_"] {
     .sc-msb-close:active { transform: scale(.92); background: rgba(242, 95, 102, .22); color: #fff; }
     .sc-msb-close svg { width: 18px; height: 18px; display: block; }
 
-    /* Clean compact chat header */
-    section[class*="title_"] div[class*="search_"],
-    header[class*="header_"] div[class*="search_"],
-    section[class*="title_"] [aria-label="Help"],
-    section[class*="title_"] [aria-label="Inbox"],
-    section[class*="title_"] [aria-label*="Member List" i],
-    section[class*="title_"] [aria-label*="User Profile" i],
-    section[class*="title_"] [aria-label*="Hide User Profile" i],
-    section[class*="title_"] [aria-label*="Show User Profile" i] {
-        display: none !important;
-    }
+    /* Clean chat header preserving 100% of original Discord controls (Call, Video, Pins, Threads, Members, Profile, Search, Inbox, Help) */
     section[class*="title_"] [class*="children_"] {
         min-width: 0 !important;
+        flex: 1 1 auto !important;
         overflow: hidden !important;
         gap: 6px !important;
+    }
+    section[class*="title_"] [class*="toolbar_"],
+    header[class*="header_"] [class*="toolbar_"] {
+        display: flex !important;
+        align-items: center !important;
+        gap: 3px !important;
+        flex: 0 1 auto !important;
+        max-width: 58vw !important;
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+        flex-wrap: nowrap !important;
+        scrollbar-width: none !important;
+        -webkit-overflow-scrolling: touch !important;
+    }
+    section[class*="title_"] [class*="toolbar_"]::-webkit-scrollbar,
+    header[class*="header_"] [class*="toolbar_"]::-webkit-scrollbar {
+        display: none !important;
+    }
+    section[class*="title_"] [class*="toolbar_"] > *,
+    header[class*="header_"] [class*="toolbar_"] > * {
+        flex: 0 0 auto !important;
+    }
+    section[class*="title_"] div[class*="search_"],
+    header[class*="header_"] div[class*="search_"] {
+        margin: 0 2px !important;
+    }
+    section[class*="title_"] div[class*="searchBar_"],
+    header[class*="header_"] div[class*="searchBar_"] {
+        width: 86px !important;
+        min-width: 86px !important;
+        transition: width .16s ease !important;
+    }
+    section[class*="title_"] div[class*="search_"]:focus-within div[class*="searchBar_"],
+    header[class*="header_"] div[class*="search_"]:focus-within div[class*="searchBar_"] {
+        width: 170px !important;
+    }
+    /* Responsive Search Results drawer on phones */
+    div[class*="searchResultsWrap_"] {
+        position: fixed !important;
+        top: calc(var(--sc-safe-top) + 48px) !important;
+        right: 0 !important;
+        bottom: calc(var(--sc-tabbar-h) + var(--sc-safe-bot)) !important;
+        width: min(340px, 92vw) !important;
+        max-width: 92vw !important;
+        z-index: 92 !important;
+        background: var(--background-base-lower, #0b0e16) !important;
+        border-left: 1px solid rgba(157, 191, 234, .18) !important;
+        box-shadow: -12px 0 36px rgba(0, 0, 0, .72) !important;
     }
     section[class*="title_"] [class*="tabBar_"] {
         overflow-x: auto !important;
@@ -1291,17 +1874,77 @@ div[class*="base_"] {
         display: none !important;
     }
 
-    /* Clean spacious mobile message composer */
+    /* Full base Discord message composer (Attach, Gift, GIF, Sticker, Emoji, Apps, Auto-Translator & Send all preserved!) */
     form[class*="form_"] {
-        padding-left: 8px !important;
-        padding-right: 8px !important;
+        padding-left: 6px !important;
+        padding-right: 6px !important;
     }
-    form[class*="form_"] [aria-label*="Send a gift" i],
-    form[class*="form_"] [aria-label*="Wyślij prezent" i],
-    form[class*="form_"] [aria-label*="Open sticker picker" i],
-    form[class*="form_"] [aria-label*="Apps" i],
-    form[class*="form_"] [class*="appLauncher"] {
+    form[class*="form_"] [class*="channelTextArea_"] [class*="buttons_"] {
+        display: flex !important;
+        align-items: center !important;
+        gap: 1px !important;
+        padding-right: 4px !important;
+        max-width: 56vw !important;
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+        flex-wrap: nowrap !important;
+        scrollbar-width: none !important;
+    }
+    form[class*="form_"] [class*="channelTextArea_"] [class*="buttons_"]::-webkit-scrollbar {
         display: none !important;
+    }
+    form[class*="form_"] [class*="channelTextArea_"] [class*="buttons_"] > * {
+        flex: 0 0 auto !important;
+    }
+    form[class*="form_"] [class*="channelTextArea_"] [class*="buttonContainer_"] {
+        margin: 0 !important;
+    }
+
+    /* ================= FIT ALL DISCORD POPOUTS, PICKERS, MODALS & CALL CONTROLS TO PHONE VIEWPORT ================= */
+    [class*="layerContainer_"] [role="dialog"]:not([data-sc-mob-set-dialog="1"]),
+    [class*="layerContainer_"] [class*="root_"][class*="small_"],
+    [class*="layerContainer_"] [class*="root_"][class*="medium_"],
+    [class*="layerContainer_"] [class*="root_"][class*="large_"] {
+        max-width: calc(100vw - 16px) !important;
+        max-height: calc(100dvh - var(--sc-safe-top) - var(--sc-safe-bot) - 24px) !important;
+        box-sizing: border-box !important;
+    }
+    [class*="layerContainer_"] [class*="drawerSizingWrapper_"],
+    [class*="layerContainer_"] [class*="contentWrapper_"][class*="isBurstReactionPicker_"],
+    [class*="layerContainer_"] [class*="positionContainer_"] > [class*="drawerSizingWrapper_"] {
+        width: calc(100vw - 16px) !important;
+        max-width: calc(100vw - 16px) !important;
+        max-height: 62dvh !important;
+        box-sizing: border-box !important;
+    }
+    [class*="layerContainer_"] [class*="recentMentionsPopout_"],
+    [class*="layerContainer_"] [class*="messagesPopoutWrap_"],
+    [class*="layerContainer_"] [class*="browser_"] {
+        width: calc(100vw - 16px) !important;
+        max-width: calc(100vw - 16px) !important;
+        max-height: 76dvh !important;
+        box-sizing: border-box !important;
+    }
+    [class*="layerContainer_"] [class*="userProfileOuter_"],
+    [class*="layerContainer_"] [class*="userPopoutOuter_"],
+    [class*="layerContainer_"] [role="menu"],
+    [class*="layerContainer_"] [class*="menu_"] {
+        max-width: calc(100vw - 16px) !important;
+        max-height: 76dvh !important;
+        overflow-y: auto !important;
+        box-sizing: border-box !important;
+    }
+    /* Voice & Video call controls wrap cleanly on narrow phone screens */
+    [class*="callContainer_"] [class*="bottomControls_"],
+    [class*="callContainer_"] [class*="centerControls_"],
+    [class*="callContainer_"] [class*="controlSection_"] {
+        flex-wrap: wrap !important;
+        justify-content: center !important;
+        gap: 6px !important;
+    }
+    [class*="callContainer_"] video {
+        max-width: 100% !important;
+        object-fit: contain !important;
     }
 
     /* Native-feeling Mobile Send Button right next to Emoji & Auto-Translator */
@@ -1491,8 +2134,38 @@ div[class*="base_"] {
     #skycord-panel .fc-row { flex-wrap: wrap !important; gap: 8px !important; }
     #skycord-panel .sc-prof-grid,
     #skycord-panel .st-grid { grid-template-columns: 1fr !important; }
+    #skycord-panel .bt-add,
+    #skycord-panel .bt-bar,
+    #skycord-panel .bt-item {
+        flex-wrap: wrap !important;
+        gap: 8px !important;
+    }
+    #skycord-panel .bt-input { min-width: 0 !important; width: 100% !important; }
 
-    /* ================= MOBILE PLUGIN MODALS (Chess, RPC Studio, DM Folders, Image Tools, Translator) ================= */
+    /* ================= MOBILE PLUGIN MODALS (ALL 90 PLUGINS RESPONSIVE ON 360-430PX PHONES) ================= */
+    #sc-tel-hud {
+        top: calc(var(--sc-safe-top) + 4px) !important;
+        right: 8px !important;
+        left: auto !important;
+        font-size: 10.5px !important;
+        padding: 3px 8px !important;
+        gap: 6px !important;
+        max-width: calc(100vw - 16px) !important;
+    }
+    .sc-qt-bg, .sc-wr-bg, .sc-fh-bg, .sc-bm-bg, .sc-dv-bg, .sc-sb-bg, .sc-ms-bg {
+        padding: 8px !important;
+    }
+    .sc-qt-modal, .sc-wr-box, .sc-fh-box, .sc-bm-modal, .sc-dv-box, .sc-sb-box, .sc-ms-box {
+        width: calc(100vw - 16px) !important;
+        max-width: calc(100vw - 16px) !important;
+        max-height: 86dvh !important;
+        border-radius: 14px !important;
+        box-sizing: border-box !important;
+    }
+    .sc-qt-bar, .sc-wr-foot, .sc-bm-tools {
+        flex-wrap: wrap !important;
+        gap: 6px !important;
+    }
     #bc-at-popover {
         left: 10px !important;
         right: 10px !important;
@@ -1625,6 +2298,18 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
     display: none;
 }
 .sc-mtab.has-badge .sc-mtab-dot { display: block; }
+
+/* ================= RIGHT DRAWER BACKDROP (Member List / User Profile / Active Now) ================= */
+#sc-mob-drawer-bg {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, .52);
+    z-index: 80;
+    display: none;
+}
+body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-bg {
+    display: block;
+}
 
 /* ================= QUICK TOOLS BOTTOM SHEET (#sc-mob-tools) ================= */
 #sc-mob-tools-bg {
@@ -1795,6 +2480,51 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
     let tabBtns = null;
     let toolsSheet = null;
     let toolsBg = null;
+    let drawerBg = null;
+
+    function isAuthRoute() {
+        const p = String(location.pathname || "");
+        return !/^\/channels(?:\/|$)/i.test(p);
+    }
+
+    function syncAuthRoute() {
+        if (!document.body) return;
+        const auth = isAuthRoute();
+        document.body.classList.toggle("sc-mob-auth", auth);
+        if (auth) closeRightDrawer();
+    }
+
+    function isRightDrawerOpen() {
+        return !!(document.body && document.body.classList.contains("sc-mob-drawer-open"));
+    }
+
+    function setRightDrawer(open) {
+        if (!document.body) return;
+        document.body.classList.toggle("sc-mob-drawer-open", !!open && currentMode === "chat");
+    }
+
+    function closeRightDrawer() {
+        if (document.body) document.body.classList.remove("sc-mob-drawer-open");
+    }
+
+    function openNativeDrawer() {
+        setMobileMode("chat");
+        const hasPanel = () => !!document.querySelector('div[class*="membersWrap_"], div[class*="profilePanel_"], aside[class*="profilePanel_"], div[class*="nowPlayingColumn_"]');
+        if (hasPanel()) {
+            setRightDrawer(!isRightDrawerOpen());
+            return;
+        }
+        const nativeBtn = document.querySelector(
+            'section[class*="title_"] [aria-label*="Member List" i], ' +
+            'section[class*="title_"] [aria-label*="User Profile" i], ' +
+            'section[class*="title_"] [aria-label*="Lista członków" i], ' +
+            'section[class*="title_"] [aria-label*="Profil użytkownika" i]'
+        );
+        if (nativeBtn) {
+            nativeBtn.click();
+            setTimeout(() => { if (hasPanel()) setRightDrawer(true); }, 90);
+        }
+    }
 
     function updateToolsBadge() {
         if (!tabBtns || !tabBtns.tools) return;
@@ -1854,7 +2584,9 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
             document.body.classList.toggle("sc-mob-browse", currentMode === "browse");
             document.body.classList.toggle("sc-mob-chat", currentMode === "chat");
         }
+        closeRightDrawer();
         closeToolsSheet();
+        syncAuthRoute();
         syncTabHighlights();
         if (currentMode === "chat") {
             ensureHeaderBackBtn();
@@ -1866,6 +2598,10 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
     window.__scMobHandleBack = () => {
         const syncModal = document.getElementById("sc-mob-sync-bg");
         if (syncModal && syncModal.isConnected) { syncModal.remove(); return true; }
+        for (const sel of [".sc-qt-bg", ".sc-wr-bg", ".sc-fh-bg", ".sc-bm-bg", ".sc-dv-bg", ".sc-sb-bg", ".sc-ms-bg"]) {
+            const ov = document.querySelector(sel);
+            if (ov && ov.isConnected) { ov.remove(); return true; }
+        }
         const chessOv = document.getElementById("sc-chess-overlay");
         if (chessOv && chessOv.isConnected) { chessOv.click(); return true; }
         const rpcOv = document.querySelector(".sc-rpc-bg");
@@ -1876,6 +2612,7 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
         if (bdfCtx && bdfCtx.isConnected) { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); return true; }
         const itMenu = document.getElementById("sc-it-fallback");
         if (itMenu && itMenu.isConnected) { itMenu.remove(); return true; }
+        if (isRightDrawerOpen()) { closeRightDrawer(); return true; }
         if (toolsSheet && toolsSheet.classList.contains("open")) { closeToolsSheet(); return true; }
         const atPop = document.getElementById("bc-at-popover");
         if (atPop && atPop.isConnected) { atPop.remove(); return true; }
@@ -2292,6 +3029,9 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
                 linked ? "on" : "accent",
                 () => openSyncWithPcModal()
             ),
+            mkCard("Members / Profile", "Slide-over Member List & Info", isRightDrawerOpen() ? "on" : "", () => {
+                openNativeDrawer();
+            }),
             mkCard("Auto-Translator", atOn ? "Active · Tap for options" : "Off · Languages & Tagalog", atOn ? "on" : "", () => {
                 setMobileMode("chat");
                 setTimeout(() => {
@@ -2302,6 +3042,16 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
             }),
             mkCard("Rich Presence", rpcOn ? "LIVE · Open Studio" : "Custom Status & GIF RPC", rpcOn ? "on" : "", () => {
                 if (!(window.Skycord && window.Skycord.openPluginModal && window.Skycord.openPluginModal("rich-presence"))) {
+                    if (window.Skycord && window.Skycord.open) window.Skycord.open("plugins");
+                }
+            }),
+            mkCard("DM Wrapped", "Stats card for current DM", "", () => {
+                if (!(window.Skycord && window.Skycord.openPluginModal && window.Skycord.openPluginModal("dm-wrapped"))) {
+                    if (window.Skycord && window.Skycord.open) window.Skycord.open("plugins");
+                }
+            }),
+            mkCard("Bookmarks", "Saved messages & notes", "", () => {
+                if (!(window.Skycord && window.Skycord.openPluginModal && window.Skycord.openPluginModal("smart-bookmarks"))) {
                     if (window.Skycord && window.Skycord.open) window.Skycord.open("plugins");
                 }
             }),
@@ -2316,10 +3066,9 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
             mkCard("Logs", "Deleted Messages & Friends", "", () => {
                 if (window.Skycord && window.Skycord.open) window.Skycord.open("logs");
             }),
-            mkCard("Update Plugins", "Pull latest Skycord code", "", () => {
+            mkCard("Update Plugins", "Pull latest 90 plugins OTA", "", async () => {
                 safeSet(META_KEY, "0");
-                for (const f of MOBILE_PLUGINS) { try { localStorage.removeItem(CACHE_PREFIX + "plugins/" + f); } catch { } }
-                try { localStorage.removeItem(CACHE_PREFIX + "data/renderer.js"); } catch { }
+                await idbClear();
                 location.reload();
             })
         );
@@ -2375,19 +3124,52 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
         bar.append(bBrowse, bFriends, bTools, bSky);
         document.body.appendChild(bar);
 
+        drawerBg = document.createElement("div");
+        drawerBg.id = "sc-mob-drawer-bg";
+        drawerBg.addEventListener("click", closeRightDrawer);
+
         toolsBg = document.createElement("div");
         toolsBg.id = "sc-mob-tools-bg";
         toolsBg.addEventListener("click", closeToolsSheet);
 
         toolsSheet = document.createElement("div");
         toolsSheet.id = "sc-mob-tools";
-        toolsSheet.innerHTML = `<div class="sc-mt-hdr"><b>Skycord Quick Tools</b><small>v${MOBILE_VERSION}</small></div><div class="sc-mt-grid"></div>`;
-        document.body.append(toolsBg, toolsSheet);
+        toolsSheet.innerHTML = `<div class="sc-mt-hdr"><b>Skycord Quick Tools</b><small>v${MOBILE_VERSION} · ${MOBILE_PLUGINS.length} plugins</small></div><div class="sc-mt-grid"></div>`;
+        document.body.append(drawerBg, toolsBg, toolsSheet);
 
-        // Clicking any DM row, channel link, or Friends link inside Main enters Chat view smoothly
+        // Clicking any DM row, channel link, or Friends link inside Main enters Chat view smoothly;
+        // clicking Discord's native Member List / User Profile header buttons toggles the slide-over right drawer!
         document.addEventListener("click", e => {
             const t = e.target;
             if (!t || !t.closest) return;
+
+            // Native Member List / User Profile slide-over right drawer toggle in Chat view
+            if (currentMode === "chat") {
+                const drawerBtn = t.closest(
+                    'section[class*="title_"] [aria-label*="Member List" i], ' +
+                    'section[class*="title_"] [aria-label*="User Profile" i], ' +
+                    'section[class*="title_"] [aria-label*="Lista członków" i], ' +
+                    'section[class*="title_"] [aria-label*="Profil użytkownika" i]'
+                );
+                if (drawerBtn) {
+                    const hasPanel = () => !!document.querySelector('div[class*="membersWrap_"], div[class*="profilePanel_"], aside[class*="profilePanel_"], div[class*="nowPlayingColumn_"]');
+                    if (isRightDrawerOpen()) {
+                        // Close our slide-over drawer cleanly without fighting React state
+                        e.preventDefault();
+                        e.stopPropagation();
+                        closeRightDrawer();
+                    } else if (hasPanel()) {
+                        // Discord already mounted the panel in DOM -> show it immediately in one tap!
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setRightDrawer(true);
+                    } else {
+                        // Let Discord mount it, then immediately slide it open
+                        setTimeout(() => { if (hasPanel()) setRightDrawer(true); }, 90);
+                    }
+                    return;
+                }
+            }
 
             // Instant trigger when opening Discord Settings via the bottom gear icon
             if (t.closest('[aria-label*="Settings" i], [aria-label*="Ustawienia" i]')) {
@@ -2421,7 +3203,7 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
         // Swipe right ANYWHERE on Chat -> slides smoothly back to DM & Server list (Main)
         // Swipe left ANYWHERE on Main -> slides right back into your open Chat
         let swActive = false, swAxis = "", swKind = "", swX0 = 0, swY0 = 0, swT0 = 0, swEl = null, swDx = 0;
-        const SWIPE_BLOCK_SEL = '#skycord-panel, #sc-chess-overlay, .sc-rpc-bg, #sc-mob-sync-bg, #sc-mob-tools, #bc-at-popover, .bdf-ctxmenu, .bdf-modal-backdrop, #sc-it-fallback, [role="menu"], input[type="range"], [class*="slider_"], [class*="tabBar_"], .fc-cats';
+        const SWIPE_BLOCK_SEL = '#skycord-panel, #sc-chess-overlay, .sc-rpc-bg, #sc-mob-sync-bg, #sc-mob-tools, #sc-mob-drawer-bg, #bc-at-popover, .bdf-ctxmenu, .bdf-modal-backdrop, #sc-it-fallback, .sc-qt-bg, .sc-wr-bg, .sc-fh-bg, .sc-bm-bg, .sc-dv-bg, .sc-sb-bg, .sc-ms-bg, div[class*="membersWrap_"], div[class*="profilePanel_"], aside[class*="profilePanel_"], div[class*="searchResultsWrap_"], [role="menu"], input[type="range"], [class*="slider_"], [class*="tabBar_"], .fc-cats';
         const hasHorizontalScrollAncestor = node => {
             let cur = node && node.nodeType === 1 ? node : null;
             for (let i = 0; i < 6 && cur && cur !== document.body; i++) {
@@ -2465,7 +3247,7 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
         };
 
         document.addEventListener("touchstart", e => {
-            if (!e.touches || e.touches.length !== 1 || isSkycordPanelOpen()) { swActive = false; return; }
+            if (!e.touches || e.touches.length !== 1 || isSkycordPanelOpen() || isAuthRoute() || isRightDrawerOpen()) { swActive = false; return; }
             if (toolsSheet && toolsSheet.classList.contains("open")) { swActive = false; return; }
             const target = e.target;
             if (target && target.closest && target.closest(SWIPE_BLOCK_SEL)) { swActive = false; return; }
@@ -2624,6 +3406,7 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
         };
         const refreshMobileChrome = () => {
             if (document.hidden) return;
+            syncAuthRoute();
             syncDiscordSettingsUI();
             if (currentMode === "chat") {
                 ensureHeaderBackBtn();
@@ -2636,28 +3419,42 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
         const origPushState = history.pushState;
         history.pushState = function (...a) {
             const ret = origPushState.apply(this, a);
+            closeRightDrawer();
             setTimeout(refreshMobileChrome, 90);
             return ret;
         };
-        window.addEventListener("popstate", () => setTimeout(refreshMobileChrome, 90));
+        window.addEventListener("popstate", () => { closeRightDrawer(); setTimeout(refreshMobileChrome, 90); });
         setInterval(refreshMobileChrome, 1400);
         setTimeout(refreshMobileChrome, 450);
 
+        syncAuthRoute();
         syncTabHighlights();
         updateToolsBadge();
     }
 
-    // ---------- Fetch, Cache & Execute Real Skycord Renderer + Mobile Plugins ----------
-    async function fetchTextCached(relPath, forceRefresh) {
-        const key = CACHE_PREFIX + relPath;
-        const cached = safeGet(key);
-        if (cached && !forceRefresh) return cached;
-        const res = await nativeHttp(`${RAW_BASE}/${relPath}`, { timeoutMs: 9000 });
+    // ---------- 0ms Native Asset + IndexedDB OTA Loader for Real Skycord Renderer, Themes & All 90 Plugins ----------
+    async function loadAssetCached(relPath, forceNetwork) {
+        const clean = String(relPath || "").replace(/\\/g, "/").replace(/^\/+/, "");
+        if (!forceNetwork) {
+            const rec = await idbGet(clean);
+            if (rec && rec.ver === MOBILE_VERSION && typeof rec.text === "string" && rec.text.length > 40) {
+                return rec.text;
+            }
+            const bundled = await nativeReadAsset(clean);
+            if (bundled && bundled.length > 40) {
+                return bundled;
+            }
+        }
+        const res = await nativeHttp(`${RAW_BASE}/${encodeURI(clean)}`, { timeoutMs: 9000 });
         if (res.ok && res.text && res.text.length > 40) {
-            safeSet(key, res.text);
+            await idbSet(clean, { ver: MOBILE_VERSION, text: res.text, at: Date.now() });
             return res.text;
         }
-        return cached || "";
+        // Fallback to bundled copy or any older IndexedDB record if offline
+        const bundledFb = await nativeReadAsset(clean);
+        if (bundledFb && bundledFb.length > 40) return bundledFb;
+        const oldRec = await idbGet(clean);
+        return (oldRec && typeof oldRec.text === "string") ? oldRec.text : "";
     }
 
     function runScript(code, label) {
@@ -2681,18 +3478,28 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
         syncRanks().catch(() => { });
         setInterval(() => { if (!document.hidden) syncRanks().catch(() => { }); }, 180000);
 
+        // One-time migration from legacy v2 localStorage code cache -> IndexedDB + native APK/IPA assets
         const LAST_VER_KEY = "skycord_mobile_ver_v1";
         if (safeGet(LAST_VER_KEY) !== MOBILE_VERSION) {
             safeSet(LAST_VER_KEY, MOBILE_VERSION);
             safeSet(META_KEY, "0");
-            try { localStorage.removeItem(CACHE_PREFIX + "data/renderer.js"); } catch { }
-            for (const f of MOBILE_PLUGINS) { try { localStorage.removeItem(CACHE_PREFIX + "plugins/" + f); } catch { } }
+            try {
+                const toRemove = [];
+                for (let i = 0; i < localStorage.length; i++) {
+                    const k = localStorage.key(i);
+                    if (k && k.startsWith(CACHE_PREFIX)) toRemove.push(k);
+                }
+                for (const k of toRemove) localStorage.removeItem(k);
+            } catch { }
+            await idbClear();
         }
 
         const lastSync = Number(safeGet(META_KEY) || 0);
-        const stale = (Date.now() - lastSync) > 1000 * 60 * 30;
+        const au = (window.__skycordInfo && window.__skycordInfo.autoUpdate) || {};
+        const auMins = Math.max(5, Number(au.intervalMinutes) || 30);
+        const stale = au.enabled !== false && (Date.now() - lastSync) > 1000 * 60 * auMins;
 
-        const rendererCode = await fetchTextCached("data/renderer.js", false);
+        const rendererCode = await loadAssetCached("data/renderer.js", false);
         if (rendererCode && !window.Skycord) {
             runScript(rendererCode, "renderer.js");
         }
@@ -2702,28 +3509,38 @@ body.sc-mob-kb #sc-mob-tabbar { display: none !important; }
         }
         if (!(window.Skycord && window.Skycord.definePlugin)) return;
 
+        // Load all 90 mobile-compatible plugins in smooth 6-file slices (0ms from bundled APK/IPA assets!)
         const loadedFiles = [];
-        for (let i = 0; i < MOBILE_PLUGINS.length; i += 3) {
-            const batch = MOBILE_PLUGINS.slice(i, i + 3);
-            const codes = await Promise.all(batch.map(f => fetchTextCached("plugins/" + f, false)));
+        for (let i = 0; i < MOBILE_PLUGINS.length; i += 6) {
+            const batch = MOBILE_PLUGINS.slice(i, i + 6);
+            const codes = await Promise.all(batch.map(f => loadAssetCached("plugins/" + f, false)));
             codes.forEach((code, idx) => {
                 if (code && runScript(code, batch[idx])) loadedFiles.push(batch[idx]);
             });
-            await new Promise(r => setTimeout(r, 24));
+            await new Promise(r => setTimeout(r, 16));
         }
 
         if (window.Skycord && typeof window.Skycord.__finishScan === "function") {
             try { window.Skycord.__finishScan(loadedFiles, "mobile"); } catch { }
         }
 
+        // Quiet background OTA sync into IndexedDB when stale (never blocks UI or drops frames)
         if (stale) {
             safeSet(META_KEY, String(Date.now()));
-            (async () => {
-                await fetchTextCached("data/renderer.js", true);
-                for (let i = 0; i < MOBILE_PLUGINS.length; i += 4) {
-                    await Promise.all(MOBILE_PLUGINS.slice(i, i + 4).map(f => fetchTextCached("plugins/" + f, true)));
-                }
-            })().catch(() => { });
+            setTimeout(() => {
+                (async () => {
+                    const targets = [
+                        "data/renderer.js",
+                        ...BUNDLED_THEMES.map(f => "themes/" + f),
+                        ...MOBILE_PLUGINS.map(f => "plugins/" + f)
+                    ];
+                    for (let i = 0; i < targets.length; i += 4) {
+                        if (document.hidden) await new Promise(r => setTimeout(r, 1500));
+                        await Promise.all(targets.slice(i, i + 4).map(rel => loadAssetCached(rel, true)));
+                        await new Promise(r => setTimeout(r, 60));
+                    }
+                })().catch(() => { });
+            }, 6000);
         }
     }
 

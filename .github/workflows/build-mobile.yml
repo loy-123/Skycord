@@ -31,10 +31,21 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Sync mobile bridge & icon
+      - name: Verify JS syntax
         run: |
-          mkdir -p mobile/android/app/src/main/assets mobile/android/app/src/main/res/mipmap-xxxhdpi
+          node --check mobile/shared/skycord-mobile-bridge.js
+          node --check data/renderer.js
+
+      - name: Sync mobile bridge, bundled core/plugins/themes & icon
+        run: |
+          mkdir -p mobile/android/app/src/main/assets/skycord/data \
+                   mobile/android/app/src/main/assets/skycord/plugins \
+                   mobile/android/app/src/main/assets/skycord/themes \
+                   mobile/android/app/src/main/res/mipmap-xxxhdpi
           cp -f mobile/shared/skycord-mobile-bridge.js mobile/android/app/src/main/assets/skycord-mobile-bridge.js
+          cp -f data/renderer.js mobile/android/app/src/main/assets/skycord/data/renderer.js
+          cp -f plugins/*.js mobile/android/app/src/main/assets/skycord/plugins/
+          cp -f themes/*.css mobile/android/app/src/main/assets/skycord/themes/ 2>/dev/null || true
           cp -f assets/skycord.png mobile/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
 
       - name: Prepare signing keystore
@@ -59,7 +70,7 @@ jobs:
           SKYCORD_KEY_ALIAS: ${{ secrets.SKYCORD_KEY_ALIAS || 'skycord' }}
           SKYCORD_KEY_PASS: ${{ secrets.SKYCORD_KEY_PASS || 'skycord123' }}
           SKYCORD_VERSION_CODE: ${{ github.run_number }}
-          SKYCORD_VERSION_NAME: 1.0.${{ github.run_number }}
+          SKYCORD_VERSION_NAME: 3.0.0
         run: gradle assembleRelease --no-daemon
 
       - name: Stage APK
@@ -69,8 +80,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          VER="1.0.${{ github.run_number }}"
-          NOTES="Skycord Mobile v${VER} — Android APK & iOS IPA. Download with one tap at https://loy-123.github.io/Skycord/"
+          VER="3.0.0"
+          NOTES="Skycord Mobile v${VER} (build #${{ github.run_number }}) — All 90 mobile plugins + CSS themes bundled offline, full native Discord UI, desktop scroll & FPS optimizations. Download with one tap at https://loy-123.github.io/Skycord/"
           if gh release view mobile-latest >/dev/null 2>&1; then
             gh release edit mobile-latest --title "Skycord Mobile v${VER}" --notes "${NOTES}" || true
             gh release upload mobile-latest Skycord-Android.apk --clobber
@@ -97,10 +108,16 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Sync mobile bridge & 1024x1024 AppIcon
+      - name: Sync mobile bridge, bundled core/plugins/themes & 1024x1024 AppIcon
         run: |
+          mkdir -p mobile/ios/Skycord/skycord/data \
+                   mobile/ios/Skycord/skycord/plugins \
+                   mobile/ios/Skycord/skycord/themes \
+                   mobile/ios/Skycord/Assets.xcassets/AppIcon.appiconset
           cp -f mobile/shared/skycord-mobile-bridge.js mobile/ios/Skycord/skycord-mobile-bridge.js
-          mkdir -p mobile/ios/Skycord/Assets.xcassets/AppIcon.appiconset
+          cp -f data/renderer.js mobile/ios/Skycord/skycord/data/renderer.js
+          cp -f plugins/*.js mobile/ios/Skycord/skycord/plugins/
+          cp -f themes/*.css mobile/ios/Skycord/skycord/themes/ 2>/dev/null || true
           sips -z 1024 1024 assets/skycord.png --out mobile/ios/Skycord/Assets.xcassets/AppIcon.appiconset/AppIcon.png
 
       - name: Generate Xcode project & build unsigned IPA
@@ -113,7 +130,7 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build \
-            MARKETING_VERSION="1.0.${{ github.run_number }}" \
+            MARKETING_VERSION="3.0.0" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -128,8 +145,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          VER="1.0.${{ github.run_number }}"
-          NOTES="Skycord Mobile v${VER} — Android APK & iOS IPA. Download with one tap at https://loy-123.github.io/Skycord/"
+          VER="3.0.0"
+          NOTES="Skycord Mobile v${VER} (build #${{ github.run_number }}) — All 90 mobile plugins + CSS themes bundled offline, full native Discord UI, desktop scroll & FPS optimizations. Download with one tap at https://loy-123.github.io/Skycord/"
           if gh release view mobile-latest >/dev/null 2>&1; then
             gh release upload mobile-latest mobile/ios/Skycord-iOS.ipa --clobber
           else
