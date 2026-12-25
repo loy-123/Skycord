@@ -129,32 +129,29 @@ window.Skycord.definePlugin({
         :where(.bsp-card) button{all:unset;box-sizing:border-box;cursor:pointer}
         .bsp-card .bsp-btn:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
 
-        /* Lightweight ambient backdrop: hidden when collapsed so slim bar uses zero GPU blur */
-        .bsp-bg{position:absolute;top:-24px;left:-24px;right:-24px;height:240px;background-size:cover;background-position:center;filter:blur(10px) saturate(1.06);
-            opacity:.14;pointer-events:none;transition:opacity .4s;transform:translateZ(0);backface-visibility:hidden;contain:strict;
-            -webkit-mask-image:radial-gradient(110% 100% at 18% 22%,#000 8%,transparent 78%);
-            mask-image:radial-gradient(110% 100% at 18% 22%,#000 8%,transparent 78%)}
+        /* Zero-blur subtle accent glow (eliminates GPU Gaussian blur pass on every frame) */
+        .bsp-bg{position:absolute;inset:0;background:radial-gradient(120% 100% at 15% 15%,color-mix(in srgb,var(--ac) 16%,transparent),transparent 72%);
+            opacity:.9;pointer-events:none;contain:strict}
         .bsp-card.noart .bsp-bg,.bsp-card.bsp-collapsed .bsp-bg{display:none}
 
         .bsp-row{position:relative;display:flex;align-items:center;gap:10px}
         .bsp-art{width:44px;height:44px;border-radius:8px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--ac);
-            background:rgba(127,127,127,.28) center/cover no-repeat;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+            background:rgba(127,127,127,.28) center/cover no-repeat}
         .bsp-art svg{width:22px;height:22px;fill:currentColor}
         .bsp-card:not(.noart) .bsp-art svg{display:none}
-        .bsp-card.playing .bsp-art{animation:bsp-pulse 3.2s ease-in-out infinite}
         .bsp-text{flex:1;min-width:0}
         .bsp-marq{overflow:hidden;white-space:nowrap;font-weight:700;font-size:13.5px;line-height:18px;color:var(--header-primary,#f2f3f5)}
         .bsp-title{display:inline-block}
         .bsp-marq.scroll .bsp-title{animation:bsp-marq var(--dur,8s) ease-in-out infinite alternate;will-change:transform}
         .bsp-artist{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:12px;line-height:16px;color:var(--text-muted,#949ba4)}
 
-        /* Soundbar stays compositor-driven up to 240Hz whether expanded or collapsed */
+        /* Static crisp soundbar indicator (zero infinite 1000-FPS GPU layer churn) */
         .bsp-eq{display:flex;align-items:flex-end;gap:2px;width:15px;height:14px;flex:none;opacity:.9}
-        .bsp-eq i{flex:1;height:100%;border-radius:1px;background:var(--ac);transform:scaleY(.22);transform-origin:bottom;will-change:transform;transition:transform .3s}
-        .bsp-card.playing .bsp-eq i{animation:bsp-eq .9s ease-in-out infinite alternate}
-        .bsp-card.playing .bsp-eq i:nth-child(2){animation-duration:.65s;animation-delay:-.2s}
-        .bsp-card.playing .bsp-eq i:nth-child(3){animation-duration:1.1s;animation-delay:-.45s}
-        .bsp-card.playing .bsp-eq i:nth-child(4){animation-duration:.8s;animation-delay:-.1s}
+        .bsp-eq i{flex:1;height:100%;border-radius:1px;background:var(--ac);transform:scaleY(.22);transform-origin:bottom}
+        .bsp-card.playing .bsp-eq i:nth-child(1){transform:scaleY(.62)}
+        .bsp-card.playing .bsp-eq i:nth-child(2){transform:scaleY(1)}
+        .bsp-card.playing .bsp-eq i:nth-child(3){transform:scaleY(.48)}
+        .bsp-card.playing .bsp-eq i:nth-child(4){transform:scaleY(.84)}
 
         .bsp-ctl{position:relative;display:flex;align-items:center;justify-content:center;gap:8px;margin-top:8px}
         .bsp-btn{position:relative;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--header-primary,#f2f3f5);
@@ -182,28 +179,22 @@ window.Skycord.definePlugin({
             box-shadow:0 6px 20px color-mix(in srgb,var(--ac) 70%,transparent),inset 0 1px 0 rgba(255,255,255,.5),inset 0 -2px 4px rgba(0,0,0,.18);transform:translateY(-1px) scale(1.1)}
         .bsp-btn.main:active{transform:scale(.9)}
         .bsp-btn.main svg{width:22px;height:22px}
-        .bsp-btn.main::before{content:"";position:absolute;inset:0;border-radius:50%;pointer-events:none;box-shadow:0 0 0 2px color-mix(in srgb,var(--ac) 50%,transparent);opacity:0}
-        .bsp-card.playing .bsp-btn.main::before{animation:bsp-ring 2.2s ease-out infinite}
 
         .bsp-prog{position:relative;display:flex;align-items:center;gap:8px;margin-top:8px;font-size:11px;color:var(--text-muted,#949ba4);font-variant-numeric:tabular-nums}
         .bsp-time{min-width:28px;flex:none}
         .bsp-time.r{text-align:right}
-        .bsp-bar{position:relative;flex:1;height:26px;cursor:pointer;touch-action:none;--p:0%;--hp:0%}
+        .bsp-bar{position:relative;flex:1;height:26px;cursor:pointer;touch-action:none;--p:0%;--hp:0%;contain:layout style paint}
         .bsp-wave{position:absolute;inset:0;display:flex;align-items:center;gap:2px}
-        .bsp-wave i{flex:1;min-width:1px;height:calc(var(--h) * 100%);border-radius:2px;transform-origin:center;transition:transform .25s}
+        .bsp-wave i{flex:1;min-width:1px;height:calc(var(--h) * 100%);border-radius:2px}
         .bsp-wl{position:absolute;inset:0}
         .bsp-wl.dim i{background:rgba(127,127,127,.38)}
-        .bsp-wl.lit{clip-path:inset(0 calc(100% - var(--p)) 0 0)}
-        .bsp-wl.lit i{background:linear-gradient(to top,color-mix(in srgb,var(--ac) 70%,#000),var(--ac) 55%,color-mix(in srgb,var(--ac) 60%,#fff))}
-        .bsp-wl.ghost{clip-path:inset(0 calc(100% - var(--hp)) 0 0);opacity:0;transition:opacity .15s}
+        .bsp-wl.lit{clip-path:inset(0 100% 0 0)}
+        .bsp-wl.lit i{background:var(--ac)}
+        .bsp-wl.ghost{clip-path:inset(0 calc(100% - var(--hp)) 0 0);opacity:0}
         .bsp-wl.ghost i{background:rgba(255,255,255,.28)}
         .bsp-bar:hover .bsp-wl.ghost,.bsp-bar.drag .bsp-wl.ghost{opacity:1}
-        .bsp-card.playing .bsp-wave:not(.ghost) i{animation:bsp-bounce var(--bd,1s) ease-in-out infinite alternate;animation-delay:var(--dl,0s)}
-        .bsp-bar:hover .bsp-wave i,.bsp-bar.drag .bsp-wave i{animation-play-state:paused;transform:scaleY(1.12)}
-        .bsp-head{position:absolute;top:1px;bottom:1px;left:var(--p);width:2px;margin-left:-1px;border-radius:1px;background:#fff;
-            box-shadow:0 0 8px 1px var(--ac),0 0 2px #fff;opacity:0;transition:opacity .2s,transform .2s}
+        .bsp-head{position:absolute;top:1px;bottom:1px;left:0;width:2px;margin-left:-1px;border-radius:1px;background:#fff;opacity:0}
         .bsp-card.playing .bsp-head,.bsp-bar:hover .bsp-head,.bsp-bar.drag .bsp-head{opacity:.95}
-        .bsp-bar:hover .bsp-head,.bsp-bar.drag .bsp-head{transform:scaleY(1.15)}
         .bsp-tip{position:absolute;bottom:100%;left:var(--hp);margin-bottom:4px;transform:translateX(-50%) translateY(3px);padding:2px 6px;border-radius:6px;
             font-size:10.5px;font-weight:700;line-height:14px;color:#fff;background:rgba(0,0,0,.78);pointer-events:none;opacity:0;transition:opacity .15s,transform .15s;white-space:nowrap}
         .bsp-bar:hover .bsp-tip,.bsp-bar.drag .bsp-tip{opacity:1;transform:translateX(-50%)}
@@ -367,13 +358,22 @@ window.Skycord.definePlugin({
             const r = cachedBarRect || els.bar.getBoundingClientRect();
             return Math.min(1, Math.max(0, (e.clientX - r.left) / (r.width || 1)));
         };
+        let lastProgKey = "";
+        const setProg = pct => {
+            const clamped = Math.max(0, Math.min(100, pct));
+            const key = clamped.toFixed(1);
+            if (key === lastProgKey) return;
+            lastProgKey = key;
+            els.lit.style.clipPath = "inset(0 " + (100 - clamped).toFixed(1) + "% 0 0)";
+            els.head.style.left = key + "%";
+        };
         const hoverSeek = e => {
             if (!st.running || !(st.dur > 0)) return;
             const f = fracFrom(e);
             setVar(els.bar, "--hp", (f * 100).toFixed(2) + "%");
             setText(els.tip, fmt(f * st.dur));
             if (seekDrag) {
-                setVar(els.bar, "--p", (f * 100).toFixed(2) + "%");
+                setProg(f * 100);
                 setText(els.cur, fmt(f * st.dur));
             }
         };
@@ -742,7 +742,7 @@ window.Skycord.definePlugin({
             if (seekDrag) return;
             const p = currentPos();
             const frac = st.dur > 0 ? p / st.dur : 0;
-            setVar(els.bar, "--p", (frac * 100).toFixed(2) + "%");
+            setProg(frac * 100);
             setText(els.cur, fmt(p));
             setText(els.end, st.dur > 0 ? fmt(st.dur) : "-:--");
         }
@@ -840,7 +840,6 @@ window.Skycord.definePlugin({
                 lastArtTag = artTag;
                 const url = hasArt ? 'url("' + art.src + '")' : "none";
                 els.art.style.backgroundImage = url;
-                els.bg.style.backgroundImage = url;
             }
 
             buildWave(st.running ? (st.key || st.title || "") + "|" + st.artist : "");
@@ -905,7 +904,7 @@ window.Skycord.definePlugin({
         }
         api.dom.observe(() => { try { mount(); } catch (e) { api.log("placement error: " + (e && e.message || e)); } }, { throttle: 1800 });
 
-        // 4Hz progress ticker ONLY while playing, expanded, visible, and focused; 0 idle wakeups otherwise
+        // 1Hz progress ticker ONLY while playing, expanded, visible, and focused; 0 idle wakeups otherwise
         let tickTimer = 0;
         let winFocused = !document.hidden;
         function syncBgPause() {
@@ -921,7 +920,7 @@ window.Skycord.definePlugin({
             }
             if (!tickTimer) {
                 tick();
-                tickTimer = setTimeout(loop, 250);
+                tickTimer = setTimeout(loop, 1000);
             }
         }
         const loop = () => {
@@ -929,7 +928,7 @@ window.Skycord.definePlugin({
             const needTick = card.style.display !== "none" && !document.hidden && winFocused && !isCollapsed && !isAnimating && st.running && st.playing;
             if (needTick) {
                 tick();
-                tickTimer = setTimeout(loop, 250);
+                tickTimer = setTimeout(loop, 1000);
             }
         };
         api.on(document, "visibilitychange", syncBgPause);

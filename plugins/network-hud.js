@@ -101,7 +101,11 @@ window.Skycord.definePlugin({
         });
         api.on(window, "resize", () => clampPos(parseFloat(hud.style.right) || 18, parseFloat(hud.style.top) || 48), { passive: true });
 
-        // Ultra-lightweight uncapped FPS counter (updates isolated GPU layer at 500ms cadence, pauses when hidden)
+        // Ultra-lightweight FPS counter with configurable ceiling (default 360 FPS for steady frametime display)
+        const getCap = () => {
+            const c = Number(api.settings.get("fpsCap", 360));
+            return Number.isFinite(c) && c > 0 ? c : 0;
+        };
         let frames = 0, lastFpsAt = performance.now(), curFps = 0, raf = 0, lastFpsStr = "";
         const step = now => {
             raf = 0;
@@ -109,7 +113,9 @@ window.Skycord.definePlugin({
             frames++;
             const dt = now - lastFpsAt;
             if (dt >= 500) {
-                curFps = Math.round((frames * 1000) / Math.max(1, dt));
+                const raw = Math.round((frames * 1000) / Math.max(1, dt));
+                const cap = getCap();
+                curFps = cap > 0 ? Math.min(cap, raw) : raw;
                 frames = 0;
                 lastFpsAt = now;
                 const s = String(curFps);
@@ -188,6 +194,12 @@ window.Skycord.definePlugin({
     options(api) {
         return [
             api.ui.note("Drag the Telemetry HUD anywhere on screen. Double-click it to switch between full (FPS · Ping · RAM) and compact (FPS · Ping) views."),
+            api.ui.row("FPS cap", api.ui.select([
+                ["360", "360 FPS (Recommended)"],
+                ["240", "240 FPS"],
+                ["500", "500 FPS"],
+                ["0", "Uncapped"]
+            ], String(api.settings.get("fpsCap", 360)), v => api.settings.set("fpsCap", Number(v)))),
             api.ui.row("Compact mode (hide RAM)", api.ui.toggle(!!api.settings.get("compact", false), v => { api.settings.set("compact", v); if (this.__refresh) this.__refresh(); }))
         ];
     }
