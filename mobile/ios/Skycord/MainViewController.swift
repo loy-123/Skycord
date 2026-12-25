@@ -242,7 +242,7 @@ class MainViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, 
             }
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 var text = ""
-                if let resRoot = Bundle.main.resourceURL?.appendingPathComponent("skycord", isDirectory: true) {
+                if let resRoot = Bundle.main.resourceURL?.appendingPathComponent("skycord_assets", isDirectory: true) {
                     let fileUrl = resRoot.appendingPathComponent(relPath)
                     if fileUrl.standardizedFileURL.path.hasPrefix(resRoot.standardizedFileURL.path),
                        let content = try? String(contentsOf: fileUrl, encoding: .utf8) {

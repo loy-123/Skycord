@@ -145,13 +145,13 @@ jobs:
           rm -rf Payload Skycord-iOS.ipa
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/Skycord.app Payload/Skycord.app
-          mkdir -p Payload/Skycord.app/skycord/data \
-                   Payload/Skycord.app/skycord/plugins \
-                   Payload/Skycord.app/skycord/themes
-          cp -f "$GITHUB_WORKSPACE/data/renderer.js" Payload/Skycord.app/skycord/data/renderer.js
-          cp -f "$GITHUB_WORKSPACE/plugins/"*.js Payload/Skycord.app/skycord/plugins/
-          cp -f "$GITHUB_WORKSPACE/themes/"*.css Payload/Skycord.app/skycord/themes/ 2>/dev/null || true
-          test -f Payload/Skycord.app/skycord/data/renderer.js
+          mkdir -p Payload/Skycord.app/skycord_assets/data \
+                   Payload/Skycord.app/skycord_assets/plugins \
+                   Payload/Skycord.app/skycord_assets/themes
+          cp -f "$GITHUB_WORKSPACE/data/renderer.js" Payload/Skycord.app/skycord_assets/data/renderer.js
+          cp -f "$GITHUB_WORKSPACE/plugins/"*.js Payload/Skycord.app/skycord_assets/plugins/
+          cp -f "$GITHUB_WORKSPACE/themes/"*.css Payload/Skycord.app/skycord_assets/themes/ 2>/dev/null || true
+          test -f Payload/Skycord.app/skycord_assets/data/renderer.js
           zip -qry Skycord-iOS.ipa Payload
 
       - name: Publish iOS IPA to mobile-latest
