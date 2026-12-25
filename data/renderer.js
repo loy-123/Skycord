@@ -1077,7 +1077,11 @@
         window.addEventListener("touchcancel", () => { mobileTouching = false; }, { passive: true, capture: true });
         window.addEventListener("scroll", markMobScroll, { passive: true, capture: true });
     } else {
-        const markDeskScroll = () => { desktopScrollUntil = Math.max(desktopScrollUntil, performance.now() + 240); };
+        const markDeskScroll = () => {
+            const until = Math.max(desktopScrollUntil, performance.now() + 240);
+            desktopScrollUntil = until;
+            window.__skycordScrollUntil = until;
+        };
         const markDeskKey = () => { desktopScrollUntil = Math.max(desktopScrollUntil, performance.now() + 200); };
         const markNavQuiet = () => { desktopScrollUntil = Math.max(desktopScrollUntil, performance.now() + 300); };
         window.addEventListener("wheel", markDeskScroll, { passive: true, capture: true });

@@ -37,9 +37,15 @@ window.Skycord.definePlugin({
         const hide = () => { btn.style.display = "none"; current = null; };
 
         api.on(document, "mouseover", e => {
+            if (performance.now() < (window.__skycordScrollUntil || 0)) return;
             const t = e.target;
             if (!t || !t.closest) return;
             if (t === btn) { clearTimeout(hideT); return; }
+            const tag = t.tagName;
+            if (tag !== "CODE" && tag !== "PRE" && tag !== "SPAN") {
+                if (current) { clearTimeout(hideT); hideT = setTimeout(hide, 150); }
+                return;
+            }
             const pre = t.closest('[id^="message-content-"] pre, [id^="message-accessories-"] pre, [class*="markup"] pre');
             if (pre && pre.querySelector("code")) show(pre);
             else if (current) { clearTimeout(hideT); hideT = setTimeout(hide, 150); }

@@ -266,9 +266,9 @@ window.Skycord.definePlugin({
             hideFloatTimer = setTimeout(hideFloat, 140);
         });
 
-        // 70ms hover-intent debounce: fast mouse sweeps & scrolling do ZERO getBoundingClientRect() calls!
+        // 70ms hover-intent debounce + scroll quiet bypass: scrolling folders/chat triggers ZERO DOM walks!
         api.on(document, "mouseover", e => {
-            if (document.hidden || modal) return;
+            if (document.hidden || modal || performance.now() < (window.__skycordScrollUntil || 0)) return;
             const t = e.target;
             if (!t || !t.closest) return;
             if (t === floatBtn || floatBtn.contains(t)) { clearTimeout(hideFloatTimer); return; }

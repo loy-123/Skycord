@@ -635,9 +635,9 @@ window.Skycord.definePlugin({
             if (data) openQuoteModal(data);
         });
 
-        // 70ms hover-intent debounce: fast mouse sweeps or scrolling over chat trigger ZERO getBoundingClientRect() calls!
+        // 70ms hover-intent debounce + scroll quiet bypass: scrolling folders/chat triggers ZERO DOM walks!
         api.on(document, "mouseover", e => {
-            if (modal) return;
+            if (modal || performance.now() < (window.__skycordScrollUntil || 0)) return;
             const t = e.target;
             if (!t || !t.closest) return;
             if (t === floatBtn || t.closest(".sc-qt-float")) {

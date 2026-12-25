@@ -538,6 +538,7 @@ window.Skycord.definePlugin({
                 contain: layout style;
             }
             #bdf-folders-container.bdf-folders-own-scroller {
+                display: block !important;
                 flex: 1 1 0 !important;
                 min-height: 0 !important;
                 height: 0;
@@ -564,11 +565,11 @@ window.Skycord.definePlugin({
             .bdf-folder-block {
                 display: flex;
                 flex-direction: column;
+                flex-shrink: 0;
                 margin: 4px 8px 8px 8px;
                 border-radius: var(--radius-lg, 10px);
                 background: color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 4.5%, var(--background-surface-high, rgba(255, 255, 255, 0.025)));
                 border: 1px solid color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 20%, var(--border-subtle, #1f242c));
-                overflow: hidden;
                 position: relative;
                 contain: layout style;
             }
@@ -576,15 +577,16 @@ window.Skycord.definePlugin({
                 border-color: color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 36%, var(--border-normal, #2a303b));
             }
 
-            /* Theme-aware folder header */
+            /* Theme-aware folder header (rounded top corners -> no full-folder overflow:hidden GPU clip mask!) */
             .bdf-folder-header {
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
+                flex-shrink: 0;
                 height: 34px;
                 padding: 0 8px 0 9px;
                 margin: 0;
-                border-radius: 0;
+                border-radius: 9px 9px 0 0;
                 border: 0;
                 border-bottom: 1px solid color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 14%, rgba(255, 255, 255, 0.04));
                 cursor: pointer;
@@ -595,10 +597,11 @@ window.Skycord.definePlugin({
                 contain: layout style paint;
             }
             .bdf-folder-header.bdf-collapsed {
+                border-radius: 9px;
                 border-bottom-color: transparent;
             }
             .bdf-folder-header:hover {
-                background: linear-gradient(90deg, color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 20%, transparent), rgba(255, 255, 255, 0.03) 85%);
+                background: color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 17%, transparent);
             }
             .bdf-folder-header.bdf-drop-hover {
                 background: color-mix(in srgb, var(--brand-500, #e86472) 22%, transparent) !important;
@@ -728,15 +731,15 @@ window.Skycord.definePlugin({
                 background: color-mix(in srgb, var(--status-danger, #f0757c) 15%, transparent);
             }
 
-            /* Folder tree spine + member items */
+            /* Folder tree spine + member items (no overflow:hidden mask or tall gradient -> pure GPU scroll) */
             .bdf-folder-items {
                 display: flex;
                 flex-direction: column;
+                flex-shrink: 0;
                 position: relative;
                 margin: 0;
                 padding: 4px 4px 5px 12px;
                 box-sizing: border-box;
-                overflow: hidden;
                 contain: layout style;
             }
             .bdf-folder-items::before {
@@ -746,9 +749,7 @@ window.Skycord.definePlugin({
                 top: 4px;
                 bottom: 14px;
                 width: 2px;
-                background: linear-gradient(180deg,
-                    color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 62%, transparent),
-                    color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 18%, transparent));
+                background: color-mix(in srgb, var(--bdf-folder-color, var(--brand-500, #9dbfea)) 42%, transparent);
                 border-radius: 2px;
                 pointer-events: none;
             }
@@ -757,6 +758,7 @@ window.Skycord.definePlugin({
             .bdf-dm-item {
                 display: flex;
                 align-items: center;
+                flex-shrink: 0;
                 height: 42px;
                 padding: 0 8px;
                 margin: 1px 4px 1px 12px;
@@ -801,6 +803,7 @@ window.Skycord.definePlugin({
             .bdf-unfiled-list {
                 display: flex;
                 flex-direction: column;
+                flex-shrink: 0;
                 width: 100%;
                 margin: 2px 0 8px 0;
                 padding: 0;
