@@ -14,7 +14,7 @@
 
     const RANKS_API = "https://beecord-ranks.stxrdy123.workers.dev";
     const RAW_BASE = "https://raw.githubusercontent.com/loy-123/Skycord/main";
-    const MOBILE_VERSION = "3.1.0";
+    const MOBILE_VERSION = "3.2.0";
     const PLATFORM = /iPhone|iPad|iPod/i.test(navigator.userAgent || "") || !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.skycord)
         ? "ios"
         : "android";
@@ -1837,19 +1837,123 @@ html body div[class*="base_"] {
         -webkit-overflow-scrolling: touch !important;
         z-index: 20 !important;
     }
-    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] > *,
-    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="contentColumn_"],
-    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="customColumn_"],
+    /* Hide Discord's duplicate internal pane header ("Appearance   X") flagged by reflowSettingsPage */
+    html body [data-sc-mob-settings="page"] [data-sc-dup-hdr="1"] {
+        display: none !important;
+    }
+    /* Clean outer padding ONLY on actual content scrollers (never blindly on non-scroller header bars!) */
     html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="contentRegionScroller_"],
-    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="scroller_"],
-    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="settingsContent"] {
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="scroller_"] {
         width: 100% !important;
         max-width: 100vw !important;
         min-width: 0 !important;
-        padding: 12px 14px 86px !important;
+        padding: 14px 14px 96px !important;
         margin: 0 !important;
         box-sizing: border-box !important;
         overflow-x: hidden !important;
+    }
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="contentColumn_"],
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="customColumn_"],
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="settingsContent"] {
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        box-sizing: border-box !important;
+    }
+    /* Universal safe containment inside Settings pages (never breaks SVGs, toggle switches, or scrollable tables) */
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] *:not(svg):not(path):not(circle):not(rect):not(line):not(polygon):not(polyline):not([role="switch"]):not(table):not(thead):not(tbody):not(tr):not(th):not(td) {
+        box-sizing: border-box !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+    }
+    /* Dynamic geometry reflow utilities stamped by reflowSettingsPage() across ALL 25+ Discord Settings pages */
+    html body [data-sc-mob-settings="page"] [data-sc-fix-stack="1"] {
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: stretch !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        height: auto !important;
+        min-height: 0 !important;
+        max-height: none !important;
+        overflow: visible !important;
+        gap: 12px !important;
+    }
+    html body [data-sc-mob-settings="page"] [data-sc-fix-stack="1"] > *:not(button):not([role="button"]):not([role="switch"]):not(img):not(a) {
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        flex: 0 0 auto !important;
+    }
+    html body [data-sc-mob-settings="page"] [data-sc-fix-grid1="1"] {
+        display: grid !important;
+        grid-template-columns: minmax(0, 1fr) !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        height: auto !important;
+        gap: 14px !important;
+    }
+    html body [data-sc-mob-settings="page"] [data-sc-fix-grid1="1"] > * {
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+    }
+    html body [data-sc-mob-settings="page"] [data-sc-fix-wrap="1"] {
+        display: flex !important;
+        flex-wrap: wrap !important;
+        align-items: center !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        height: auto !important;
+        gap: 10px !important;
+    }
+    html body [data-sc-mob-settings="page"] [data-sc-fix-hscroll="1"] {
+        display: flex !important;
+        flex-wrap: nowrap !important;
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        scrollbar-width: none !important;
+        -webkit-overflow-scrolling: touch !important;
+        gap: 14px !important;
+    }
+    html body [data-sc-mob-settings="page"] [data-sc-fix-hscroll="1"]::-webkit-scrollbar { display: none !important; }
+    html body [data-sc-mob-settings="page"] [data-sc-fix-hscroll="1"] > * { flex: 0 0 auto !important; }
+    html body [data-sc-mob-settings="page"] [data-sc-fix-width="1"] {
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        margin-left: 0 !important;
+        margin-right: 0 !important;
+        flex-basis: auto !important;
+    }
+    html body [data-sc-mob-settings="page"] [data-sc-fix-height="1"] {
+        height: auto !important;
+        min-height: 0 !important;
+        max-height: none !important;
+        overflow: visible !important;
+    }
+    html body [data-sc-mob-settings="page"] [data-sc-fix-pad="1"] {
+        padding-left: 12px !important;
+        padding-right: 12px !important;
+    }
+    html body [data-sc-mob-settings="page"] [data-sc-fix-table="1"] {
+        display: block !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        overflow-x: auto !important;
+        -webkit-overflow-scrolling: touch !important;
+    }
+    html body [data-sc-mob-settings="page"] [data-sc-fix-media="1"] {
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        flex: 0 0 auto !important;
     }
     /* Clean responsive scaling for every card, field, row, profile preview & control inside Discord Settings pages */
     html body [data-sc-mob-set-dialog="1"] [class*="toolsContainer_"],
@@ -1863,26 +1967,26 @@ html body div[class*="base_"] {
     html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="title_"] {
         font-size: 17px !important;
         line-height: 1.3 !important;
+        word-break: break-word !important;
     }
-    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="field_"],
-    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="userInfo_"],
-    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="accountProfileCard_"],
-    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="background_"],
-    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="flex_"],
-    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="card_"],
-    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="children_"],
-    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="container_"],
-    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="grid_"] {
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] input,
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] textarea,
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] select {
+        font-family: inherit !important;
         max-width: 100% !important;
-        min-width: 0 !important;
-        box-sizing: border-box !important;
     }
-    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="field_"],
-    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="userInfo_"],
-    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="row_"],
-    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="flex_"] {
-        flex-wrap: wrap !important;
-        gap: 8px !important;
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] button,
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [role="button"] {
+        white-space: normal !important;
+        height: auto !important;
+        min-height: 36px !important;
+        padding-top: 8px !important;
+        padding-bottom: 8px !important;
+        line-height: 1.25 !important;
+        max-width: 100% !important;
+    }
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [role="switch"] {
+        flex: 0 0 auto !important;
     }
     html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="tabBar_"] {
         display: flex !important;
@@ -1901,6 +2005,7 @@ html body div[class*="base_"] {
     html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] video,
     html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] canvas {
         max-width: 100% !important;
+        height: auto !important;
     }
 
     /* Native Mobile Settings Top Bar (mounted inside Settings dialog so sub-modals like Edit Username/2FA/Log Out always sit above it!) */
@@ -2999,6 +3104,186 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-close {
     let mobSetHome = null;
     let mobSetSearchQuery = "";
     let mobSetLastItemCount = -1;
+    let mobSetContentObs = null;
+    let mobSetReflowTimer = 0;
+
+    // Universal Live Geometry Reflow Engine: inspects ACTUAL rendered bounding boxes inside the active Discord
+    // Settings option page and fixes EVERY desktop fixed-width, 2-column grid, overflowing flex card, clipped
+    // fixed-height banner, swatch/icon row, sub-tab bar, wide table, and duplicate top header automatically!
+    function reflowSettingsPage(contentEl) {
+        if (!contentEl || !contentEl.isConnected || mobSetMode !== "page") return;
+        const vw = window.innerWidth || 390;
+        const cRect = contentEl.getBoundingClientRect();
+        if (cRect.width < 120) return;
+
+        // 0. Detect & hide Discord's duplicate internal Settings pane header (e.g. "Appearance   X") up to 3 levels deep
+        const checkHeaderCand = (el, depth) => {
+            if (!el || el.nodeType !== 1 || depth > 3 || el.getAttribute("data-sc-dup-hdr") === "1") return;
+            const r = el.getBoundingClientRect();
+            if (r.height >= 28 && r.height <= 90 && r.top - cRect.top <= 24) {
+                const hasClose = !!el.querySelector('[aria-label="Close"], [aria-label*="Close" i], [aria-label*="Zamknij" i], [class*="close" i]')
+                    || [...el.querySelectorAll("button, [role='button']")].some(b => {
+                        const t = (b.textContent || "").trim();
+                        const br = b.getBoundingClientRect();
+                        return /^[✕×x]$/i.test(t) || (!t && b.querySelector("svg") && br.right >= cRect.right - 48);
+                    });
+                const hasForm = !!el.querySelector('input, select, textarea, [role="switch"], [role="slider"], [role="tab"]');
+                if (hasClose && !hasForm) {
+                    el.setAttribute("data-sc-dup-hdr", "1");
+                    return;
+                }
+            }
+            if (el.children && el.children.length) checkHeaderCand(el.children[0], depth + 1);
+        };
+        for (const ch of [...contentEl.children].slice(0, 2)) checkHeaderCand(ch, 0);
+
+        const availW = Math.min(vw, cRect.width) - 28;
+        const maxRight = Math.min(vw, cRect.right) - 6;
+
+        // Run 2 fast passes: pass 1 unlocks widths & stacks wide flex/grid rows; pass 2 catches newly wrapped heights & children
+        for (let pass = 0; pass < 2; pass++) {
+            const all = contentEl.querySelectorAll("*");
+            for (const el of all) {
+                if (el.nodeType !== 1 || el.getAttribute("data-sc-dup-hdr") === "1") continue;
+                const tag = el.tagName;
+                if (tag === "SVG" || tag === "PATH" || tag === "CIRCLE" || tag === "RECT" || tag === "LINE" || tag === "STYLE" || tag === "SCRIPT" || tag === "OPTION") continue;
+                const cs = getComputedStyle(el);
+                if (cs.display === "none" || cs.visibility === "hidden") continue;
+                const r = el.getBoundingClientRect();
+                if (r.width === 0 && r.height === 0) continue;
+                const cls = String(el.className || "");
+
+                // 1. Wide tables (Billing history, Audit Log, etc.) -> clean horizontal scroll
+                if (tag === "TABLE") {
+                    if (r.width > availW || r.right > maxRight + 2) {
+                        el.setAttribute("data-sc-fix-table", "1");
+                        el.setAttribute("data-sc-hscroll", "1");
+                    }
+                    continue;
+                }
+                if (el.closest('[data-sc-fix-table="1"]')) continue;
+
+                // 2. Clamp excessive desktop horizontal padding (e.g., 40px left/right -> 12px)
+                const pl = parseFloat(cs.paddingLeft) || 0;
+                const pr = parseFloat(cs.paddingRight) || 0;
+                if ((pl > 22 || pr > 22) && r.width > availW * 0.7 && tag !== "BUTTON" && tag !== "INPUT") {
+                    el.setAttribute("data-sc-fix-pad", "1");
+                }
+
+                // 3. Hard desktop widths / right-edge overflow on block/card/media/control elements
+                if (r.width > availW + 4 || r.right > maxRight + 4) {
+                    const isSmallLeaf = (tag === "BUTTON" || tag === "A" || tag === "IMG" || el.getAttribute("role") === "switch") && r.width <= availW;
+                    if (!isSmallLeaf) {
+                        el.setAttribute("data-sc-fix-width", "1");
+                    }
+                }
+
+                const kids = [...el.children].filter(k => k.nodeType === 1 && getComputedStyle(k).display !== "none");
+
+                // 4. Multi-column CSS Grids (Voice & Video dropdowns, Profiles 2-col, Billing plans, etc.)
+                if (cs.display === "grid" || cs.display === "inline-grid") {
+                    const cols = (cs.gridTemplateColumns || "").trim().split(/\s+/).filter(Boolean);
+                    if (cols.length >= 2 && kids.length >= 2) {
+                        const allTiny = kids.every(k => { const kr = k.getBoundingClientRect(); return kr.width <= 76 && kr.height <= 76; });
+                        const sumTrackW = cols.reduce((s, c) => s + (parseFloat(c) || 0), 0);
+                        const childOverflows = kids.some(k => k.getBoundingClientRect().right > maxRight + 2);
+                        if (!allTiny && (sumTrackW > availW - 4 || childOverflows || r.width > availW + 2 || (availW / cols.length) < 220)) {
+                            el.setAttribute("data-sc-fix-grid1", "1");
+                        }
+                    }
+                }
+
+                // 5. Horizontal Flex Rows (Promo banners, Swatches, Connection icons, Sub-tabs, Roles split, Field rows)
+                if ((cs.display === "flex" || cs.display === "inline-flex") && !cs.flexDirection.startsWith("column") && kids.length >= 2) {
+                    const anyRightOverflow = kids.some(k => k.getBoundingClientRect().right > maxRight + 2) || el.scrollWidth > el.clientWidth + 4;
+                    const kidRects = kids.map(k => ({ k, r: k.getBoundingClientRect() }));
+                    const sumKidW = kidRects.reduce((s, x) => s + x.r.width, 0);
+
+                    // 5a. Swatch circles or Connection icon strip (4+ small <=74px square/circle tiles) -> clean wrap grid!
+                    const isTileStrip = kids.length >= 4 && kidRects.every(x => x.r.width <= 74 && x.r.height <= 74 && Math.abs(x.r.width - x.r.height) <= 18);
+                    if (isTileStrip && (anyRightOverflow || sumKidW > availW)) {
+                        el.setAttribute("data-sc-fix-wrap", "1");
+                        continue;
+                    }
+
+                    // 5b. Sub-tab bar (3+ short text tabs on a single horizontal bar) -> native horizontal scroll strip
+                    const isSubTabBar = el.getAttribute("role") === "tablist"
+                        || /tabBar|subTab/i.test(cls)
+                        || (kids.length >= 3 && r.height <= 56 && kids.every(k => !k.querySelector("input, select, [role='switch']") && (k.textContent || "").trim().length > 0 && (k.textContent || "").trim().length <= 28));
+                    if (isSubTabBar && anyRightOverflow) {
+                        el.setAttribute("data-sc-fix-hscroll", "1");
+                        el.setAttribute("data-sc-hscroll", "1");
+                        continue;
+                    }
+
+                    // 5c. Small button action bar (all kids are buttons/links) -> wrap cleanly
+                    const allBtns = kids.every(k => k.tagName === "BUTTON" || k.tagName === "A" || k.getAttribute("role") === "button");
+                    if (allBtns && (anyRightOverflow || sumKidW > availW - 12)) {
+                        el.setAttribute("data-sc-fix-wrap", "1");
+                        continue;
+                    }
+
+                    // 5d. Toggle row ([Text, compact Switch<=72x46px]) or Avatar+Name pair ([<=82px Avatar, Text]) -> keep cleanly side-by-side!
+                    const rightIsCompactSwitch = kidRects[1].r.width <= 72 && kidRects[1].r.height <= 46 && (
+                        kids[1].getAttribute("role") === "switch"
+                        || !!kids[1].querySelector('[role="switch"], input[type="checkbox"]')
+                    );
+                    const isAvatarNamePair = kids.length === 2 && kidRects[0].r.width <= 82 && kidRects[0].r.height <= 82 && !kids[1].querySelector("button") && kids[1].tagName !== "BUTTON";
+                    if (rightIsCompactSwitch || isAvatarNamePair) {
+                        if (!anyRightOverflow) continue;
+                        if (rightIsCompactSwitch) { el.setAttribute("data-sc-fix-width", "1"); continue; }
+                    }
+
+                    // 5e. Complex desktop horizontal cards, banners, profile headers, 2-col splits (Appearance Nitro Promo, Account Header, Nitro Hero, Roles split)
+                    const hasWideArtOrCol = kidRects.some(x => x.r.width >= 115 && x.r.height >= 70);
+                    const hasSqueezedText = kidRects.some(x => (x.k.textContent || "").trim().length >= 24 && (x.r.width < 165 || x.k.scrollHeight > x.k.clientHeight + 8));
+                    const rightIsLongCta = kids.length === 2 && (kids[1].tagName === "BUTTON" || kids[1].getAttribute("role") === "button")
+                        && (kids[1].textContent || "").trim().length >= 8
+                        && (r.height >= 72 || kidRects[1].r.height > 42 || kidRects[1].r.width >= 115);
+                    const isTwoTallCols = kids.length === 2 && kidRects[0].r.height >= 120 && kidRects[1].r.height >= 120;
+                    if (anyRightOverflow || sumKidW > availW - 6 || (hasWideArtOrCol && hasSqueezedText) || rightIsLongCta || isTwoTallCols) {
+                        el.setAttribute("data-sc-fix-stack", "1");
+                        for (const x of kidRects) {
+                            if (x.r.width >= 140 && x.r.height >= 70 && !x.k.textContent.trim()) {
+                                x.k.setAttribute("data-sc-fix-media", "1");
+                            }
+                        }
+                    }
+                }
+
+                // 6. Clipped fixed-height boxes (like Nitro promo banner chopping top/bottom of wrapped headline!)
+                if ((cs.overflowY === "hidden" || cs.overflowY === "clip") && el.scrollHeight > el.clientHeight + 6 && r.height >= 36 && !/avatar|banner|av_|icon/i.test(cls)) {
+                    el.setAttribute("data-sc-fix-height", "1");
+                }
+            }
+        }
+    }
+
+    function scheduleSettingsReflow(delayMs = 50) {
+        if (mobSetReflowTimer) clearTimeout(mobSetReflowTimer);
+        mobSetReflowTimer = setTimeout(() => {
+            mobSetReflowTimer = 0;
+            if (mobSetMode === "page" && mobSetContent && mobSetContent.isConnected) {
+                reflowSettingsPage(mobSetContent);
+            }
+        }, delayMs);
+    }
+
+    function stopSettingsContentObserver() {
+        if (mobSetContentObs) { try { mobSetContentObs.disconnect(); } catch { } mobSetContentObs = null; }
+        if (mobSetReflowTimer) { clearTimeout(mobSetReflowTimer); mobSetReflowTimer = 0; }
+    }
+
+    function startSettingsContentObserver() {
+        stopSettingsContentObserver();
+        if (!mobSetContent || !mobSetContent.isConnected) return;
+        try {
+            mobSetContentObs = new MutationObserver(() => {
+                if (mobSetMode === "page") scheduleSettingsReflow(60);
+            });
+            mobSetContentObs.observe(mobSetContent, { childList: true, subtree: true });
+        } catch { }
+    }
 
     const SET_ALIASES = {
         "account": "username email phone 2fa password security login profile",
@@ -3264,12 +3549,14 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-close {
         const q = mobSetSearchQuery.trim().toLowerCase();
         const chevSvg = `<svg class="sc-msh-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>`;
 
+        const escHtml = s => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
         // Top Profile Card + Quick Access 2x2 Grid (shown when not searching)
         if (!q) {
             const prof = document.createElement("button");
             prof.type = "button";
             prof.className = "sc-msh-profile";
-            const safeName = (scraped.profileName || "Your Discord Profile").replace(/[<>&"]/g, "");
+            const safeName = escHtml(scraped.profileName || "Your Discord Profile");
             const avHtml = scraped.profileAvatar
                 ? `<img class="sc-msh-av" src="${scraped.profileAvatar}" alt="">`
                 : `<div class="sc-msh-av"></div>`;
@@ -3330,7 +3617,7 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-close {
                     + (item.isSub ? " sub" : "")
                     + (item.isDanger ? " danger" : "")
                     + (item.isActive ? " active" : "");
-                row.innerHTML = `<span>${item.label.replace(/[<>&"]/g, "")}</span>${chevSvg}`;
+                row.innerHTML = `<span>${escHtml(item.label)}</span>${chevSvg}`;
                 row.addEventListener("click", () => activateSettingsItem(item));
                 card.appendChild(row);
                 shownCount++;
@@ -3435,6 +3722,12 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-close {
                 mobSetContent.scrollTop = 0;
                 const sc = mobSetContent.querySelector('[class*="scroller_"]');
                 if (sc) sc.scrollTop = 0;
+                startSettingsContentObserver();
+                reflowSettingsPage(mobSetContent);
+                scheduleSettingsReflow(90);
+                scheduleSettingsReflow(260);
+            } else {
+                stopSettingsContentObserver();
             }
         }
         paintMobSetBar();
@@ -3465,6 +3758,7 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-close {
 
         const found = findDiscordSettingsLayout();
         if (!found) {
+            stopSettingsContentObserver();
             if (mobSetRoot || mobSetDialog) {
                 mobSetRoot = null;
                 mobSetSide = null;
@@ -3945,21 +4239,6 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-close {
                 setTimeout(syncDiscordSettingsUI, 240);
             }
 
-            // Inside Mobile Discord Settings Menu: tapping any category smoothly opens its full-screen page
-            const setSide = t.closest('[data-sc-mob-set-side="1"]');
-            if (setSide && mobSetMode === "menu") {
-                if (t.closest('input, textarea, [aria-label*="Clear" i], [class*="destructive"]')) return;
-                const item = t.closest('[role="link"], [role="tab"], [role="menuitem"], [role="treeitem"], [tabindex="0"], a, [class*="item_"], [class*="itemContainer"], [class*="accountProfile"], [class*="editProfile"], button');
-                if (item && setSide.contains(item)) {
-                    const txt = (item.textContent || "").replace(/\s+/g, " ").trim();
-                    if (txt && !/^(log\s*out|wyloguj(\s+się)?)$/i.test(txt)) {
-                        const label = txt.length > 34 ? txt.split(/\s{2,}|\n/)[0].slice(0, 34) : txt;
-                        setTimeout(() => setMobSettingsMode("page", label), 50);
-                    }
-                }
-                return;
-            }
-
             if (currentMode !== "browse") return;
             if (t.closest('nav[class*="guilds_"], .bdf-folder-header, .bdf-ctxmenu, .bdf-modal-backdrop, button')) return;
             if (t.closest('a[href^="/channels/"], .bdf-dm-item, [data-list-item-id^="channels___"], [data-list-item-id^="private-channels-"]')) {
@@ -4193,6 +4472,7 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-close {
             return ret;
         };
         window.addEventListener("popstate", () => { closeRightDrawer(); setTimeout(refreshMobileChrome, 90); });
+        window.addEventListener("resize", () => { if (mobSetMode === "page") scheduleSettingsReflow(60); }, { passive: true });
         setInterval(refreshMobileChrome, 1400);
         setTimeout(refreshMobileChrome, 450);
 

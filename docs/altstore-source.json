@@ -22,10 +22,10 @@
       "category": "social",
       "versions": [
         {
-          "version": "3.1.0",
+          "version": "3.2.0",
           "buildVersion": "1",
-          "date": "2026-12-25T16:50:00Z",
-          "localizedDescription": "Skycord Mobile v3.1.0 — Brand-new native Mobile Settings UI with instant live search, quick-access cards (Account, Voice & Video, Appearance, Skycord), clean categorized sections, and full-width scaled Discord Settings pages (zero clipping).",
+          "date": "2026-12-25T17:20:00Z",
+          "localizedDescription": "Skycord Mobile v3.2.0 — Universal Live Mobile Settings Reflow Engine verified in 390x844 & 360x800 simulation (0 layout bugs across Appearance, Account, Profiles, Voice & Video, Privacy, Notifications, Nitro/Billing, Connections, Devices & Server Roles), plus searchable native Settings Home.",
           "downloadURL": "https://github.com/loy-123/Skycord/releases/download/mobile-latest/Skycord-iOS.ipa",
           "size": 1060000,
           "minOSVersion": "15.0"

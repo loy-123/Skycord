@@ -70,7 +70,7 @@ jobs:
           SKYCORD_KEY_ALIAS: ${{ secrets.SKYCORD_KEY_ALIAS || 'skycord' }}
           SKYCORD_KEY_PASS: ${{ secrets.SKYCORD_KEY_PASS || 'skycord123' }}
           SKYCORD_VERSION_CODE: ${{ github.run_number }}
-          SKYCORD_VERSION_NAME: 3.1.0
+          SKYCORD_VERSION_NAME: 3.2.0
         run: gradle assembleRelease --no-daemon
 
       - name: Stage APK
@@ -80,7 +80,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          VER="3.1.0"
+          VER="3.2.0"
           NOTES="Skycord Mobile v${VER} (build #${{ github.run_number }}) — All 90 mobile plugins + CSS themes bundled offline, full native Discord UI, desktop scroll & FPS optimizations. Download with one tap at https://loy-123.github.io/Skycord/"
           if gh release view mobile-latest >/dev/null 2>&1; then
             gh release edit mobile-latest --title "Skycord Mobile v${VER}" --notes "${NOTES}" || true
@@ -133,7 +133,7 @@ jobs:
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
-            MARKETING_VERSION="3.1.0" \
+            MARKETING_VERSION="3.2.0" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -158,7 +158,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          VER="3.1.0"
+          VER="3.2.0"
           NOTES="Skycord Mobile v${VER} (build #${{ github.run_number }}) — All 90 mobile plugins + CSS themes bundled offline, full native Discord UI, desktop scroll & FPS optimizations. Download with one tap at https://loy-123.github.io/Skycord/"
           if gh release view mobile-latest >/dev/null 2>&1; then
             gh release upload mobile-latest mobile/ios/Skycord-iOS.ipa --clobber
