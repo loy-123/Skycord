@@ -1121,21 +1121,24 @@ window.Skycord.definePlugin({
             scanLast20();
         }
 
+        let chSwitchTimer = 0, loadScanTimer = 0;
         function onChannelChanged(newCid) {
             const cid = String(newCid || getCurrentChannelId() || "");
             if (cid) lastChannelId = cid;
-            pruneDisconnectedQueue();
-            paintChatBtn();
-            syncPopoverAutoUI();
-            if (SETTINGS.get("enabled", false)) {
-                // Staggered scans handle Discord's async React hydration when switching DMs
-                addTimer(() => { attachListObserver(false); scanLast20(); }, 70);
-                addTimer(() => { attachListObserver(false); scanLast20(); }, 320);
-                addTimer(() => { scanLast20(); }, 900);
-                if (SETTINGS.get("autoMatchPeer", false) && cid) {
-                    addTimer(() => { detectChannelPeerLang(cid, false, false); }, 180);
+            if (chSwitchTimer) clearTimeout(chSwitchTimer);
+            chSwitchTimer = setTimeout(() => {
+                chSwitchTimer = 0;
+                pruneDisconnectedQueue();
+                paintChatBtn();
+                syncPopoverAutoUI();
+                if (SETTINGS.get("enabled", false)) {
+                    attachListObserver(false);
+                    scanLast20();
+                    if (SETTINGS.get("autoMatchPeer", false) && cid) {
+                        addTimer(() => { detectChannelPeerLang(cid, false, false); }, 250);
+                    }
                 }
-            }
+            }, 340);
         }
 
         // Subscribe to Flux events (retrying via runDomPass if Discord's Flux dispatcher wasn't ready on cold boot)
@@ -1152,10 +1155,13 @@ window.Skycord.definePlugin({
                     const cid = payload && payload.channelId ? String(payload.channelId) : "";
                     if (!cid || cid !== getCurrentChannelId()) return;
                     if (SETTINGS.get("enabled", false)) {
-                        addTimer(() => { attachListObserver(false); scanLast20(); }, 80);
-                        if (SETTINGS.get("autoMatchPeer", false)) {
-                            addTimer(() => { detectChannelPeerLang(cid, false, false); }, 160);
-                        }
+                        if (loadScanTimer) clearTimeout(loadScanTimer);
+                        loadScanTimer = setTimeout(() => {
+                            loadScanTimer = 0;
+                            attachListObserver(false);
+                            scanLast20();
+                            if (SETTINGS.get("autoMatchPeer", false)) detectChannelPeerLang(cid, false, false);
+                        }, 360);
                     }
                 });
                 api.flux.subscribe("MESSAGE_CREATE", payload => {
@@ -2009,6 +2015,8 @@ window.Skycord.definePlugin({
             clearTimeout(saveFlushTimer);
             clearTimeout(peerFlushTimer);
             clearTimeout(scrollScanTimer);
+            clearTimeout(chSwitchTimer);
+            clearTimeout(loadScanTimer);
             for (const id of trackedTimers) clearTimeout(id);
             trackedTimers.clear();
             if (listObserver) { listObserver.disconnect(); listObserver = null; }

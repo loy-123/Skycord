@@ -447,8 +447,12 @@ window.Skycord.definePlugin({
             if (tab === "edit") renderEdit(); else renderList();
         };
 
-        api.flux.subscribe("CHANNEL_SELECT", () => setTimeout(renderHeaderPill, 80));
-        api.dom.observe(renderHeaderPill, { throttle: 1200 });
+        let fhChTimer = 0;
+        api.flux.subscribe("CHANNEL_SELECT", () => {
+            clearTimeout(fhChTimer);
+            fhChTimer = setTimeout(() => { fhChTimer = 0; renderHeaderPill(); }, 340);
+        });
+        api.dom.observe(renderHeaderPill, { throttle: 1600 });
         const clockIv = setInterval(() => { if (!document.hidden) renderHeaderPill(); }, 30000);
         renderHeaderPill();
 
@@ -469,6 +473,7 @@ window.Skycord.definePlugin({
         api.cleanup(() => {
             clearTimeout(bootBdayT);
             clearTimeout(seenFlushT);
+            clearTimeout(fhChTimer);
             clearInterval(clockIv);
             this.__openModal = null;
             this.__refresh = null;

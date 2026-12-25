@@ -1083,7 +1083,11 @@
             window.__skycordScrollUntil = until;
         };
         const markDeskKey = () => { desktopScrollUntil = Math.max(desktopScrollUntil, performance.now() + 200); };
-        const markNavQuiet = () => { desktopScrollUntil = Math.max(desktopScrollUntil, performance.now() + 300); };
+        const markNavQuiet = () => {
+            const until = Math.max(desktopScrollUntil, performance.now() + 480);
+            desktopScrollUntil = until;
+            window.__skycordScrollUntil = until;
+        };
         window.addEventListener("wheel", markDeskScroll, { passive: true, capture: true });
         window.addEventListener("scroll", markDeskScroll, { passive: true, capture: true });
         window.addEventListener("keydown", markDeskKey, { passive: true, capture: true });
@@ -1123,8 +1127,8 @@
         }
         const settingsOpen = !panelCovering && cachedSettingsOpen;
         const budgetMs = INFO.mobile ? 1.6 : (lite ? 0.45 : 0.6);
-        const minFloor = INFO.mobile ? 1600 : (lite ? 1400 : 1100);
-        const maxPerSlice = INFO.mobile ? 2 : 2;
+        const minFloor = INFO.mobile ? 1600 : (lite ? 1400 : 1200);
+        const maxPerSlice = 1;
         const start = tNow;
         let minWait = Infinity;
         let startIdx = domCursor % n;

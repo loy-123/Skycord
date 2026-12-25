@@ -376,7 +376,7 @@ window.Skycord.definePlugin({
         };
 
         // ---- Listeners ----
-        let chRenderTimer = 0;
+        let chRenderTimer = 0, chPollTimer = 0;
         const scheduleRender = ms => {
             clearTimeout(chRenderTimer);
             chRenderTimer = setTimeout(() => { chRenderTimer = 0; if (!stopped) renderReceipts(); }, ms);
@@ -384,9 +384,10 @@ window.Skycord.definePlugin({
         api.flux.subscribe("CHANNEL_SELECT", () => {
             if (stopped) return;
             bumpActivity();
-            scheduleReport(260);
-            pollCurrentChannel(true);
-            scheduleRender(220);
+            scheduleReport(420);
+            clearTimeout(chPollTimer);
+            chPollTimer = setTimeout(() => { chPollTimer = 0; if (!stopped) pollCurrentChannel(true); }, 340);
+            scheduleRender(380);
         });
         api.flux.subscribe("MESSAGE_CREATE", ev => {
             if (stopped || !ev) return;
@@ -437,6 +438,7 @@ window.Skycord.definePlugin({
             stopped = true;
             clearTimeout(reportTimer);
             clearTimeout(chRenderTimer);
+            clearTimeout(chPollTimer);
             clearInterval(pollIv);
             for (const p of pendingReqs.values()) clearTimeout(p.t);
             pendingReqs.clear();

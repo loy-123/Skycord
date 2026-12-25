@@ -54,6 +54,7 @@ window.Skycord.definePlugin({
             return num.toLocaleString();
         };
 
+        let cachedOnlineGid = "", cachedOnlineVal = 0, cachedOnlineAt = 0;
         const getCounts = guildId => {
             let total = 0, online = 0;
             try {
@@ -66,15 +67,23 @@ window.Skycord.definePlugin({
                     if (g && g.memberCount) total = g.memberCount;
                 }
                 if (!online && GMS && PS && typeof GMS.getMemberIds === "function" && typeof PS.getStatus === "function") {
-                    const ids = GMS.getMemberIds(guildId) || [];
-                    if (!total && ids.length) total = ids.length;
-                    let cnt = 0;
-                    const limit = Math.min(ids.length, 5000);
-                    for (let i = 0; i < limit; i++) {
-                        const st = PS.getStatus(ids[i]);
-                        if (st && st !== "offline" && st !== "invisible") cnt++;
+                    const now = Date.now();
+                    if (cachedOnlineGid === guildId && now - cachedOnlineAt < 10000) {
+                        online = cachedOnlineVal;
+                    } else {
+                        const ids = GMS.getMemberIds(guildId) || [];
+                        if (!total && ids.length) total = ids.length;
+                        let cnt = 0;
+                        const limit = Math.min(ids.length, 1500);
+                        for (let i = 0; i < limit; i++) {
+                            const st = PS.getStatus(ids[i]);
+                            if (st && st !== "offline" && st !== "invisible") cnt++;
+                        }
+                        online = cnt;
+                        cachedOnlineGid = guildId;
+                        cachedOnlineVal = cnt;
+                        cachedOnlineAt = now;
                     }
-                    online = cnt;
                 }
             } catch { }
             return { total, online };
@@ -123,12 +132,18 @@ window.Skycord.definePlugin({
             );
         };
 
+        let mountTimer = 0;
+        const scheduleMount = ms => {
+            if (mountTimer) clearTimeout(mountTimer);
+            mountTimer = setTimeout(() => { mountTimer = 0; mount(); }, ms);
+        };
         api.dom.observe(mount, { throttle: 1800 });
-        api.flux.subscribe("GUILD_MEMBER_LIST_UPDATE", mount);
-        api.flux.subscribe("CHANNEL_SELECT", mount);
-        mount();
+        api.flux.subscribe("GUILD_MEMBER_LIST_UPDATE", () => scheduleMount(450));
+        api.flux.subscribe("CHANNEL_SELECT", () => scheduleMount(320));
+        scheduleMount(250);
 
         api.cleanup(() => {
+            if (mountTimer) clearTimeout(mountTimer);
             for (const el of document.querySelectorAll(".sc-mc-bar")) el.remove();
             for (const w of document.querySelectorAll('[data-sc-mc-wrap="1"]')) w.removeAttribute("data-sc-mc-wrap");
         });
