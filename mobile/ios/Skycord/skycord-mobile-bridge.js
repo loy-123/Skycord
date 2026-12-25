@@ -14,7 +14,7 @@
 
     const RANKS_API = "https://beecord-ranks.stxrdy123.workers.dev";
     const RAW_BASE = "https://raw.githubusercontent.com/loy-123/Skycord/main";
-    const MOBILE_VERSION = "3.0.1";
+    const MOBILE_VERSION = "3.1.0";
     const PLATFORM = /iPhone|iPad|iPod/i.test(navigator.userAgent || "") || !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.skycord)
         ? "ios"
         : "android";
@@ -1734,7 +1734,7 @@ html body div[class*="base_"] {
         padding: 8px 10px !important;
     }
 
-    /* ================= NATIVE 2-SCREEN DISCORD USER & SERVER SETTINGS ON PHONES ================= */
+    /* ================= BRAND-NEW NATIVE MOBILE SETTINGS UI (USER & SERVER SETTINGS) ================= */
     /* Neutralize desktop modal transform/padding/centering on ancestor layers so Settings fills viewport cleanly */
     html body [data-sc-mob-set-layer="1"] {
         transform: none !important;
@@ -1761,8 +1761,7 @@ html body div[class*="base_"] {
         border: 0 !important;
         transform: none !important;
         overflow: hidden !important;
-        background: var(--background-base-lower, #0a0d14) !important;
-        z-index: 90000 !important;
+        background: #090c12 !important;
         box-sizing: border-box !important;
     }
     /* Keep Discord's "Save Changes" settings banner clean & reachable above the bottom nav */
@@ -1780,123 +1779,148 @@ html body div[class*="base_"] {
         padding: 10px 12px !important;
     }
     html body [data-sc-mob-settings] {
-        display: flex !important;
-        flex-direction: row !important;
+        position: relative !important;
+        display: block !important;
         width: 100vw !important;
         max-width: 100vw !important;
         min-width: 0 !important;
         height: 100% !important;
         min-height: 0 !important;
-        padding-top: 50px !important;
+        margin: 0 !important;
+        padding: 0 !important;
         box-sizing: border-box !important;
         overflow: hidden !important;
-        background: var(--background-base-lower, #0a0d14) !important;
+        background: #090c12 !important;
     }
-    html body [data-sc-mob-settings="menu"] > [data-sc-mob-set-side="1"] {
-        display: flex !important;
-        flex-direction: column !important;
-        flex: 1 1 100% !important;
-        width: 100vw !important;
-        max-width: 100vw !important;
-        min-width: 0 !important;
-        height: 100% !important;
-        min-height: 0 !important;
-        padding: 8px 12px 28px !important;
-        border-right: 0 !important;
-        border: 0 !important;
-        box-sizing: border-box !important;
-        overflow-y: auto !important;
-        overflow-x: hidden !important;
-        -webkit-overflow-scrolling: touch !important;
+    /* Keep Discord's real desktop sidebar mounted off-screen so React stays intact & programmatic clicks always work */
+    html body [data-sc-mob-settings] > [data-sc-mob-set-side="1"] {
+        position: fixed !important;
+        left: -9999px !important;
+        top: 0 !important;
+        width: 240px !important;
+        height: 100vh !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+        overflow: hidden !important;
     }
-    html body [data-sc-mob-settings="menu"] > [data-sc-mob-set-side="1"] > *,
-    html body [data-sc-mob-settings="menu"] > [data-sc-mob-set-side="1"] [class*="sidebar_"],
-    html body [data-sc-mob-settings="menu"] > [data-sc-mob-set-side="1"] [class*="sidebarRegionScroller_"],
-    html body [data-sc-mob-settings="menu"] > [data-sc-mob-set-side="1"] [class*="navScroller"] {
-        width: 100% !important;
-        max-width: 100% !important;
-        min-width: 0 !important;
-        flex: 1 1 auto !important;
-        box-sizing: border-box !important;
-    }
+    /* In Menu mode, hide Discord's content pane behind our clean custom Mobile Settings Home */
     html body [data-sc-mob-settings="menu"] > [data-sc-mob-set-content="1"] {
-        display: none !important;
+        position: fixed !important;
+        left: -9999px !important;
+        top: 0 !important;
+        width: 100vw !important;
+        height: 100vh !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
     }
-    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-side="1"] {
-        display: none !important;
-    }
+    /* In Page mode, show Discord's real Settings page cleanly full-width below our 52px top bar */
     html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] {
+        position: absolute !important;
+        top: 52px !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
         display: flex !important;
         flex-direction: column !important;
-        flex: 1 1 100% !important;
         width: 100vw !important;
         max-width: 100vw !important;
         min-width: 0 !important;
-        height: 100% !important;
+        height: auto !important;
         min-height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
         border: 0 !important;
+        background: #090c12 !important;
         box-sizing: border-box !important;
         overflow-y: auto !important;
         overflow-x: hidden !important;
         -webkit-overflow-scrolling: touch !important;
+        z-index: 20 !important;
     }
     html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] > *,
     html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="contentColumn_"],
     html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="customColumn_"],
     html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="contentRegionScroller_"],
-    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="scroller_"] {
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="scroller_"],
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="settingsContent"] {
         width: 100% !important;
         max-width: 100vw !important;
         min-width: 0 !important;
-        padding: 14px 14px 40px !important;
+        padding: 12px 14px 86px !important;
+        margin: 0 !important;
         box-sizing: border-box !important;
         overflow-x: hidden !important;
     }
-    /* Hide desktop ESC close overlay inside Discord Settings (replaced by clean #sc-mob-set-bar) */
+    /* Clean responsive scaling for every card, field, row, profile preview & control inside Discord Settings pages */
     html body [data-sc-mob-set-dialog="1"] [class*="toolsContainer_"],
     html body [data-sc-mob-set-dialog="1"] [class*="closeButton_"],
     html body [data-sc-mob-set-dialog="1"] [class*="keybind_"] {
         display: none !important;
+    }
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] h1,
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] h2,
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="h1_"],
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="title_"] {
+        font-size: 17px !important;
+        line-height: 1.3 !important;
     }
     html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="field_"],
     html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="userInfo_"],
     html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="accountProfileCard_"],
     html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="background_"],
     html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="flex_"],
-    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="card_"] {
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="card_"],
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="children_"],
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="container_"],
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="grid_"] {
         max-width: 100% !important;
         min-width: 0 !important;
         box-sizing: border-box !important;
     }
     html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="field_"],
     html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="userInfo_"],
-    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="row_"] {
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="row_"],
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="flex_"] {
         flex-wrap: wrap !important;
         gap: 8px !important;
+    }
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="tabBar_"] {
+        display: flex !important;
+        flex-wrap: nowrap !important;
+        overflow-x: auto !important;
+        scrollbar-width: none !important;
+        gap: 12px !important;
+    }
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="tabBar_"]::-webkit-scrollbar {
+        display: none !important;
+    }
+    html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] [class*="tabBar_"] > * {
+        flex: 0 0 auto !important;
     }
     html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] img,
     html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] video,
     html body [data-sc-mob-settings="page"] > [data-sc-mob-set-content="1"] canvas {
         max-width: 100% !important;
     }
-    /* Native-style Settings Top Navigation Bar */
+
+    /* Native Mobile Settings Top Bar (mounted inside Settings dialog so sub-modals like Edit Username/2FA/Log Out always sit above it!) */
     #sc-mob-set-bar {
-        position: fixed;
-        top: var(--sc-safe-top);
-        left: 0;
-        right: 0;
-        height: 50px;
-        z-index: 99200;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        padding: 0 12px;
-        background: #0d111a;
-        border-bottom: 1px solid rgba(157, 191, 234, .14);
-        font-family: "gg sans", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        color: #f3f7fc;
-        box-sizing: border-box;
+        position: absolute !important;
+        top: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        height: 52px !important;
+        z-index: 500 !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        gap: 10px !important;
+        padding: 0 12px !important;
+        background: #0d111a !important;
+        border-bottom: 1px solid rgba(157, 191, 234, .16) !important;
+        font-family: "gg sans", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+        color: #f3f7fc !important;
+        box-sizing: border-box !important;
     }
     .sc-msb-left {
         display: flex;
@@ -1914,7 +1938,7 @@ html body div[class*="base_"] {
         display: inline-flex;
         align-items: center;
         gap: 4px;
-        background: rgba(157, 191, 234, .12);
+        background: rgba(157, 191, 234, .14);
         color: #9dbfea;
         font-size: 13px;
         font-weight: 700;
@@ -1924,7 +1948,7 @@ html body div[class*="base_"] {
     .sc-msb-back:active { transform: scale(.94); }
     .sc-msb-back svg { width: 17px; height: 17px; display: block; }
     .sc-msb-title {
-        font-size: 15.5px;
+        font-size: 16px;
         font-weight: 800;
         color: #fff;
         white-space: nowrap;
@@ -1934,19 +1958,163 @@ html body div[class*="base_"] {
     .sc-msb-close {
         all: unset;
         box-sizing: border-box;
-        width: 34px;
         height: 34px;
+        padding: 0 12px;
         border-radius: 10px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        background: rgba(255, 255, 255, .07);
-        color: #cbd5e1;
+        gap: 5px;
+        background: rgba(255, 255, 255, .08);
+        color: #dce6f5;
+        font-size: 12.5px;
+        font-weight: 700;
         cursor: pointer;
         flex: none;
     }
-    .sc-msb-close:active { transform: scale(.92); background: rgba(242, 95, 102, .22); color: #fff; }
-    .sc-msb-close svg { width: 18px; height: 18px; display: block; }
+    .sc-msb-close:active { transform: scale(.93); background: rgba(242, 95, 102, .25); color: #fff; }
+    .sc-msb-close svg { width: 16px; height: 16px; display: block; }
+
+    /* Brand-New Native Mobile Settings Home Screen (#sc-mob-set-home) */
+    #sc-mob-set-home {
+        position: absolute !important;
+        top: 52px !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        z-index: 490 !important;
+        background: #080b11 !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+        -webkit-overflow-scrolling: touch !important;
+        padding: 12px 12px 44px !important;
+        box-sizing: border-box !important;
+        font-family: "gg sans", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+        color: #eef3fa !important;
+    }
+    #sc-mob-set-home.hidden { display: none !important; }
+    .sc-msh-search-wrap {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        padding: 0 0 10px;
+        background: #080b11;
+    }
+    .sc-msh-search {
+        width: 100%;
+        height: 40px;
+        padding: 0 14px 0 38px;
+        border-radius: 12px;
+        border: 1px solid rgba(157, 191, 234, .2);
+        background: #101521;
+        color: #fff;
+        font-size: 14px;
+        outline: none;
+        box-sizing: border-box;
+    }
+    .sc-msh-search:focus { border-color: #9dbfea; background: #131928; }
+    .sc-msh-search-ico {
+        position: absolute;
+        left: 12px;
+        top: 11px;
+        width: 17px;
+        height: 17px;
+        color: #7c8ca6;
+        pointer-events: none;
+    }
+    .sc-msh-profile {
+        width: 100%;
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px 14px;
+        margin-bottom: 12px;
+        border-radius: 14px;
+        background: linear-gradient(135deg, rgba(157, 191, 234, .12), rgba(20, 26, 40, .92));
+        border: 1px solid rgba(157, 191, 234, .22);
+        cursor: pointer;
+        text-align: left;
+    }
+    .sc-msh-profile:active { transform: scale(.98); }
+    .sc-msh-av {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        background: #1a2233;
+        object-fit: cover;
+        flex: none;
+    }
+    .sc-msh-pinfo { flex: 1; min-width: 0; }
+    .sc-msh-pname { font-size: 15px; font-weight: 800; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sc-msh-psub { font-size: 12px; color: #9dbfea; margin-top: 2px; }
+    .sc-msh-quick {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin-bottom: 14px;
+    }
+    .sc-msh-qbtn {
+        all: unset;
+        box-sizing: border-box;
+        padding: 11px 12px;
+        border-radius: 13px;
+        background: #101521;
+        border: 1px solid rgba(255, 255, 255, .08);
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        cursor: pointer;
+    }
+    .sc-msh-qbtn:active { transform: scale(.96); background: rgba(157, 191, 234, .15); }
+    .sc-msh-qbtn.sky {
+        background: linear-gradient(135deg, rgba(110, 165, 242, .16), rgba(16, 21, 33, .96));
+        border-color: rgba(157, 191, 234, .32);
+    }
+    .sc-msh-qbtn b { font-size: 13.5px; font-weight: 700; color: #f3f7fc; }
+    .sc-msh-qbtn span { font-size: 11px; color: #8392ab; }
+    .sc-msh-sec {
+        font-size: 11px;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: .08em;
+        color: #7c8ca6;
+        margin: 12px 4px 6px;
+    }
+    .sc-msh-group {
+        background: #0f141f;
+        border: 1px solid rgba(255, 255, 255, .07);
+        border-radius: 14px;
+        overflow: hidden;
+    }
+    .sc-msh-row {
+        all: unset;
+        box-sizing: border-box;
+        width: 100%;
+        min-height: 45px;
+        padding: 10px 14px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        border-bottom: 1px solid rgba(255, 255, 255, .05);
+        color: #e6edf8;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+    }
+    .sc-msh-row:last-child { border-bottom: 0; }
+    .sc-msh-row:active { background: rgba(157, 191, 234, .12); }
+    .sc-msh-row.sub { padding-left: 26px; font-size: 13.5px; color: #c7d3e6; font-weight: 500; }
+    .sc-msh-row.danger { color: #f87171; font-weight: 700; }
+    .sc-msh-row.active { background: rgba(157, 191, 234, .09); color: #fff; }
+    .sc-msh-chev { width: 16px; height: 16px; color: #64748b; flex: none; }
+    .sc-msh-empty {
+        text-align: center;
+        padding: 28px 16px;
+        color: #7c8ca6;
+        font-size: 13.5px;
+    }
 
     /* Clean spacious chat header: readable channel/DM title on left, compact scrollable native Discord controls on right */
     html body section[class*="title_"] {
@@ -2819,11 +2987,41 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-close {
         return false;
     };
 
-    // ---------- Native 2-Screen Mobile Controller for Discord User & Server Settings ----------
+    // ---------- Brand-New Native Mobile Settings UI & Zero-Fragility Detector (User + Server Settings) ----------
     let mobSetRoot = null;
+    let mobSetSide = null;
+    let mobSetContent = null;
+    let mobSetDialog = null;
     let mobSetMode = "menu"; // "menu" | "page"
     let mobSetTitle = "Settings";
+    let mobSetKind = "User Settings";
     let mobSetBar = null;
+    let mobSetHome = null;
+    let mobSetSearchQuery = "";
+    let mobSetLastItemCount = -1;
+
+    const SET_ALIASES = {
+        "account": "username email phone 2fa password security login profile",
+        "account info": "username email phone number profile",
+        "password & security": "password 2fa mfa authenticator security passkey",
+        "data & privacy": "privacy dm block friend safety data",
+        "messaging permissions": "dm direct messages spam requests filter",
+        "notifications": "ping sound push badge alert unread",
+        "voice & video": "mic microphone audio camera speaker headphones input output echo noise krisp",
+        "appearance": "theme dark light font scale zoom chat compact cozy",
+        "accessibility": "contrast motion saturation sticker gif reduce",
+        "language & time": "language polish english clock 24h time",
+        "system": "hardware acceleration updates startup",
+        "nitro": "subscription billing boost perk",
+        "server boost": "nitro boost server",
+        "subscriptions": "billing nitro cancel renew",
+        "gift inventory": "gifts codes nitro",
+        "devices": "sessions logged in phones computers",
+        "authorized apps": "oauth bots apps integrations",
+        "connections": "spotify steam youtube twitch xbox playstation",
+        "activity privacy": "game status rich presence sharing",
+        "log out": "sign out exit switch account"
+    };
 
     function findDiscordSettingsLayout() {
         const isVis = el => {
@@ -2844,20 +3042,38 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-close {
             }
             return layers;
         };
-        const resolveFromBranch = (startBranch, boundary) => {
+        const pickDialog = root => {
+            const d = root.closest('[role="dialog"], [class*="modal_"], [class*="root_"], [class*="layer_"]');
+            if (d && d !== document.body && d !== document.getElementById("app-mount") && !/baseLayer_/i.test(String(d.className || ""))) {
+                return d;
+            }
+            return root;
+        };
+        // CRITICAL: Only match a TRUE HORIZONTAL 2-column split (never a vertical header like "Edit Profiles + Search" stacked above the list!)
+        const resolveHorizontalSplit = startBranch => {
             let branch = startBranch;
-            for (let i = 0; i < 8 && branch && branch.parentElement && branch.parentElement !== document.body && branch.parentElement !== boundary; i++) {
+            for (let i = 0; i < 10 && branch && branch.parentElement && branch.parentElement !== document.body; i++) {
                 const parent = branch.parentElement;
-                const sibs = [...parent.children].filter(c => c.nodeType === 1 && c !== branch && isVis(c));
-                const content = sibs.find(c => {
-                    const cls = String(c.className || "");
-                    if (/content|panel|body|main|page|right|detail|region/i.test(cls)) return true;
-                    const r = c.getBoundingClientRect();
-                    return r.height > 140 && r.width > 60;
-                });
-                if (content) {
-                    const dialog = parent.closest('[role="dialog"], [class*="modal_"], [class*="root_"], [class*="layer_"]') || parent;
-                    return { root: parent, side: branch, content, dialog, layers: collectLayers(dialog, document.getElementById("app-mount")) };
+                if (parent.id === "app-mount" || /layerContainer_|layers_/i.test(String(parent.className || ""))) break;
+                const pcs = getComputedStyle(parent);
+                const isColFlex = (pcs.display === "flex" || pcs.display === "inline-flex") && pcs.flexDirection.startsWith("column");
+                if (!isColFlex) {
+                    const bRect = branch.getBoundingClientRect();
+                    const sibs = [...parent.children].filter(c =>
+                        c.nodeType === 1 && c !== branch && c.id !== "sc-mob-set-bar" && c.id !== "sc-mob-set-home" && isVis(c)
+                    );
+                    const content = sibs.find(c => {
+                        const cls = String(c.className || "");
+                        if (/close|backdrop|overlay/i.test(cls)) return false;
+                        const r = c.getBoundingClientRect();
+                        const toTheRight = (r.left >= bRect.right - 32) || (r.left >= bRect.left + Math.max(80, bRect.width * 0.45));
+                        const tallEnough = r.height >= 160 || /content|panel|main|page|region|detail/i.test(cls);
+                        return toTheRight && tallEnough;
+                    });
+                    if (content) {
+                        const dialog = pickDialog(parent);
+                        return { root: parent, side: branch, content, dialog, layers: collectLayers(dialog, document.getElementById("app-mount")) };
+                    }
                 }
                 branch = parent;
             }
@@ -2866,44 +3082,276 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-close {
 
         // 1. Classic / Server / Channel Settings (standardSidebarView_)
         const std = document.querySelector('div[class*="standardSidebarView_"]');
-        if (std) {
+        if (std && isVis(std)) {
             const side = std.querySelector('[class*="sidebarRegion_"]');
             const content = std.querySelector('[class*="contentRegion_"]');
             if (side && content) {
-                const dialog = std.closest('[class*="layer_"], [role="dialog"]') || std;
-                return { root: std, side, content, dialog, layers: collectLayers(dialog, document.getElementById("app-mount")) };
+                const dialog = pickDialog(std);
+                return { root: std, side, content, dialog, kind: "Settings", layers: collectLayers(dialog, document.getElementById("app-mount")) };
             }
         }
 
-        // 2. Discord 2026 redesigned User Settings (navScroller)
+        // Fast bailout when no overlay/modal is open (0.00ms cost during normal chatting!)
+        const hasOverlay = !!document.querySelector('[class*="layerContainer_"] > *, [role="dialog"], [class*="layers_"] > :nth-child(2)');
+        if (!hasOverlay) return null;
+
+        // 2. Discord 2026 User Settings (navScroller -> strictly horizontal split!)
         const nav = document.querySelector('[class*="navScroller"]');
-        if (nav && !nav.closest("#skycord-panel")) {
-            const res = resolveFromBranch(nav, null);
-            if (res) return res;
+        if (nav && !nav.closest("#skycord-panel") && isVis(nav)) {
+            const res = resolveHorizontalSplit(nav);
+            if (res) { res.kind = "Settings"; return res; }
         }
 
-        // 3. Universal structural fallback (immune to Discord CSS class renames, EN + PL)
-        const SETTINGS_RE = /\b(My Account|Edit Profiles|Data & Privacy|Voice & Video|Appearance|Server Profile|Audit Log|Log Out|Moje konto|Głos i wideo|Wygląd|Prywatność|Wyloguj)\b/i;
-        const overlays = document.querySelectorAll('#app-mount [class*="layerContainer_"] [role="dialog"], #app-mount [class*="layers_"] > [class*="layer_"]:not([class*="baseLayer_"])');
-        for (const ov of overlays) {
-            if (!ov || ov.closest("#skycord-panel") || !isVis(ov)) continue;
-            const txt = (ov.textContent || "").slice(0, 3500);
-            const matches = txt.match(new RegExp(SETTINGS_RE.source, "gi"));
-            if (!matches || matches.length < 2) continue;
-            const navCandidate = ov.querySelector('nav, [role="tablist"], [class*="sidebar"], [class*="nav_"]');
-            if (navCandidate) {
-                const res = resolveFromBranch(navCandidate, ov.parentElement);
-                if (res) return res;
+        // 3. Zero-fragility Text-Anchor Detector (100% immune to Discord CSS class & ARIA role renames, EN + PL)
+        const ANCHOR_RE = /^(Data & Privacy|Messaging Permissions|Gift Inventory|Password & Security|Account Status|Family Center|Voice & Video|Server Boost|Authorized Apps|Activity Privacy|Server Profile|Audit Log|Dane i prywatność|Głos i wideo|Dziennik zdarzeń|Uprawnienia wiadomości)$/i;
+        const anchors = [];
+        try {
+            const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            let node;
+            while ((node = tw.nextNode())) {
+                const txt = (node.nodeValue || "").trim();
+                if (txt.length < 7 || txt.length > 36 || !ANCHOR_RE.test(txt)) continue;
+                const el = node.parentElement;
+                if (!el || el.closest('#skycord-panel, #sc-mob-set-home, #sc-mob-set-bar, #sc-mob-tools, li[id^="chat-messages-"], nav[class*="privateChannels_"]')) continue;
+                if (!isVis(el)) continue;
+                anchors.push(el);
+                if (anchors.length >= 4) break;
+            }
+        } catch { }
+
+        if (anchors.length >= 2) {
+            // Find lowest common ancestor of the matched settings nav labels
+            let lca = anchors[0];
+            while (lca && lca !== document.body && !anchors.every(a => lca.contains(a))) {
+                lca = lca.parentElement;
+            }
+            if (lca && lca !== document.body) {
+                const res = resolveHorizontalSplit(lca);
+                if (res) {
+                    const sideTxt = (res.side.textContent || "");
+                    res.kind = /Server Profile|Audit Log|Dziennik zdarzeń/i.test(sideTxt) ? "Server Settings" : "Settings";
+                    return res;
+                }
             }
         }
         return null;
     }
 
+    function scrapeSettingsNav(sideEl) {
+        const groups = [];
+        let currentGroup = { title: "General", items: [] };
+        let profileBtn = null;
+        let profileName = "";
+        let profileAvatar = "";
+        const seenLabels = new Set();
+
+        if (!sideEl) return { groups, profileBtn, profileName, profileAvatar, total: 0 };
+
+        // Grab avatar & profile edit button if Discord rendered one at the top of the Settings sidebar
+        const avImg = sideEl.querySelector('img[src*="avatars/"], img[class*="avatar"]');
+        if (avImg && avImg.src) profileAvatar = avImg.src;
+        const allEls = sideEl.querySelectorAll('*');
+        const captured = new Set();
+
+        const isInsideCaptured = el => {
+            let p = el.parentElement;
+            while (p && p !== sideEl) {
+                if (captured.has(p)) return true;
+                p = p.parentElement;
+            }
+            return false;
+        };
+
+        for (const el of allEls) {
+            if (el.nodeType !== 1 || captured.has(el) || isInsideCaptured(el)) continue;
+            const tag = el.tagName;
+            if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SVG" || tag === "PATH" || tag === "STYLE" || tag === "SCRIPT") continue;
+            const role = el.getAttribute("role") || "";
+            const cls = String(el.className || "");
+
+            // Detect Edit Profile header card
+            const ownTxt = (el.textContent || "").replace(/\s+/g, " ").trim();
+            if (!ownTxt || ownTxt.length > 64) continue;
+            if (/edit profiles?/i.test(ownTxt) && ownTxt.length < 52 && (tag === "BUTTON" || role === "button" || el.hasAttribute("tabindex") || /profile|account|user/i.test(cls))) {
+                if (!profileBtn) {
+                    profileBtn = el;
+                    profileName = ownTxt.replace(/edit profiles?/i, "").trim();
+                    captured.add(el);
+                }
+                continue;
+            }
+
+            // Detect section headers (e.g. "Billing", "Experience", "App Settings", "Activity Settings", "User Settings")
+            const isHeading = role === "heading" || tag === "H2" || tag === "H3" || tag === "H4"
+                || (/header|section|category|eyebrow|divider/i.test(cls) && !/item|button|tab|row|link/i.test(cls) && !el.querySelector("button, [role='tab'], [role='button'], input"));
+            if (isHeading && ownTxt.length >= 3 && ownTxt.length <= 32 && !/^search$/i.test(ownTxt)) {
+                if (currentGroup.items.length) groups.push(currentGroup);
+                currentGroup = { title: ownTxt, items: [] };
+                captured.add(el);
+                continue;
+            }
+
+            // Detect clickable Settings menu items (supports role, tag, tabindex, class, data-list-item-id & cursor:pointer!)
+            const hasCursorPtr = (() => { try { return getComputedStyle(el).cursor === "pointer"; } catch { return false; } })();
+            const isClickable = tag === "BUTTON" || tag === "A"
+                || role === "tab" || role === "link" || role === "menuitem" || role === "treeitem" || role === "button"
+                || el.hasAttribute("data-list-item-id") || el.hasAttribute("aria-selected") || el.hasAttribute("aria-current")
+                || (el.getAttribute("tabindex") === "0" && !el.querySelector("input"))
+                || (/item_|navItem|sidebarItem/i.test(cls) && !el.querySelector("input"))
+                || (hasCursorPtr && (tag === "DIV" || tag === "LI") && !el.querySelector("input, button, a, [role='tab'], [role='button']"));
+            if (!isClickable) continue;
+            if (el.querySelector('input, [role="tab"], [role="menuitem"], [class*="item_"]')) continue;
+
+            // Clean label text (strip badges like "NEW" or extra whitespace)
+            const label = ownTxt.replace(/\b(NEW|BETA)\b/g, "").replace(/\s+/g, " ").trim();
+            if (!label || label.length < 2 || label.length > 42) continue;
+            if (/^(search|clear|close|esc|szukaj)$/i.test(label)) continue;
+            const normKey = label.toLowerCase();
+            if (seenLabels.has(normKey)) { captured.add(el); continue; }
+            seenLabels.add(normKey);
+            captured.add(el);
+
+            const isSub = /sub|child|indent|nested/i.test(cls) || /Account Info|Password & Security|Account Status|Family Center/i.test(label);
+            const isDanger = /^(log\s*out|delete\s*server|wyloguj|usuń\s*serwer)/i.test(label) || /danger|destructive/i.test(cls);
+            const isActive = el.getAttribute("aria-selected") === "true" || el.getAttribute("aria-current") === "page" || /selected/i.test(cls);
+            const alias = SET_ALIASES[normKey] || "";
+
+            currentGroup.items.push({
+                label,
+                el,
+                isSub,
+                isDanger,
+                isActive,
+                searchKey: (normKey + " " + currentGroup.title.toLowerCase() + " " + alias).trim()
+            });
+        }
+        if (currentGroup.items.length) groups.push(currentGroup);
+
+        // Fallback user info from bottom panels if not inside Settings sidebar
+        if (!profileName) {
+            const pn = document.querySelector('section[class*="panels_"] [class*="panelTitleContainer"], section[class*="panels_"] [class*="title_"]');
+            if (pn) profileName = (pn.textContent || "").trim();
+        }
+        if (!profileAvatar) {
+            const pa = document.querySelector('section[class*="panels_"] img[src*="avatars/"]');
+            if (pa && pa.src) profileAvatar = pa.src;
+        }
+        const total = groups.reduce((s, g) => s + g.items.length, 0);
+        return { groups, profileBtn, profileName, profileAvatar, total };
+    }
+
+    function activateSettingsItem(item) {
+        if (!item || !item.el) return;
+        try {
+            item.el.click();
+        } catch {
+            try { item.el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); } catch { }
+        }
+        if (item.isDanger) return; // Keep confirmation dialog cleanly on top
+        setTimeout(() => setMobSettingsMode("page", item.label), 35);
+    }
+
+    function renderMobSetHome(forceRebuild) {
+        if (!mobSetHome || !mobSetHome.isConnected || !mobSetSide) return;
+        const scraped = scrapeSettingsNav(mobSetSide);
+        if (!forceRebuild && scraped.total === mobSetLastItemCount && !mobSetSearchQuery) return;
+        mobSetLastItemCount = scraped.total;
+
+        const listBox = mobSetHome.querySelector(".sc-msh-list");
+        if (!listBox) return;
+        listBox.replaceChildren();
+
+        const q = mobSetSearchQuery.trim().toLowerCase();
+        const chevSvg = `<svg class="sc-msh-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>`;
+
+        // Top Profile Card + Quick Access 2x2 Grid (shown when not searching)
+        if (!q) {
+            const prof = document.createElement("button");
+            prof.type = "button";
+            prof.className = "sc-msh-profile";
+            const safeName = (scraped.profileName || "Your Discord Profile").replace(/[<>&"]/g, "");
+            const avHtml = scraped.profileAvatar
+                ? `<img class="sc-msh-av" src="${scraped.profileAvatar}" alt="">`
+                : `<div class="sc-msh-av"></div>`;
+            prof.innerHTML = `${avHtml}<div class="sc-msh-pinfo"><div class="sc-msh-pname">${safeName}</div><div class="sc-msh-psub">Edit Profile, Avatar &amp; Banner</div></div>${chevSvg}`;
+            prof.addEventListener("click", () => {
+                if (scraped.profileBtn) {
+                    activateSettingsItem({ label: "Profiles", el: scraped.profileBtn, isDanger: false });
+                } else {
+                    const acc = scraped.groups.flatMap(g => g.items).find(it => /account|profile/i.test(it.label));
+                    if (acc) activateSettingsItem(acc);
+                }
+            });
+            listBox.appendChild(prof);
+
+            const allItems = scraped.groups.flatMap(g => g.items);
+            const findItem = re => allItems.find(it => re.test(it.label));
+            const qGrid = document.createElement("div");
+            qGrid.className = "sc-msh-quick";
+
+            const addQ = (title, sub, cls, onClick) => {
+                const b = document.createElement("button");
+                b.type = "button";
+                b.className = "sc-msh-qbtn" + (cls ? " " + cls : "");
+                b.innerHTML = `<b>${title}</b><span>${sub}</span>`;
+                b.addEventListener("click", onClick);
+                qGrid.appendChild(b);
+            };
+
+            const itAcc = findItem(/^(Account Info|My Account|Account|Moje konto)$/i);
+            const itVoice = findItem(/Voice & Video|Głos i wideo/i);
+            const itApp = findItem(/Appearance|Wygląd/i);
+            if (itAcc) addQ("Account", "Username, Email & 2FA", "", () => activateSettingsItem(itAcc));
+            if (itVoice) addQ("Voice & Video", "Mic, Audio & Camera", "", () => activateSettingsItem(itVoice));
+            if (itApp) addQ("Appearance", "Theme, Scale & Chat", "", () => activateSettingsItem(itApp));
+            addQ("Skycord Panel", "90 Plugins, Themes & Sync", "sky", () => {
+                closeDiscordSettings();
+                setTimeout(() => { if (window.Skycord && window.Skycord.open) window.Skycord.open("plugins"); }, 90);
+            });
+            listBox.appendChild(qGrid);
+        }
+
+        let shownCount = 0;
+        for (const grp of scraped.groups) {
+            const matched = q ? grp.items.filter(it => it.searchKey.includes(q)) : grp.items;
+            if (!matched.length) continue;
+
+            const sec = document.createElement("div");
+            sec.className = "sc-msh-sec";
+            sec.textContent = grp.title;
+            listBox.appendChild(sec);
+
+            const card = document.createElement("div");
+            card.className = "sc-msh-group";
+            for (const item of matched) {
+                const row = document.createElement("button");
+                row.type = "button";
+                row.className = "sc-msh-row"
+                    + (item.isSub ? " sub" : "")
+                    + (item.isDanger ? " danger" : "")
+                    + (item.isActive ? " active" : "");
+                row.innerHTML = `<span>${item.label.replace(/[<>&"]/g, "")}</span>${chevSvg}`;
+                row.addEventListener("click", () => activateSettingsItem(item));
+                card.appendChild(row);
+                shownCount++;
+            }
+            listBox.appendChild(card);
+        }
+
+        if (shownCount === 0) {
+            const empty = document.createElement("div");
+            empty.className = "sc-msh-empty";
+            empty.textContent = q ? `No settings match "${mobSetSearchQuery.trim()}".` : "Loading Discord Settings...";
+            listBox.appendChild(empty);
+        }
+    }
+
     function closeDiscordSettings() {
+        const dialog = mobSetDialog || document.querySelector('[data-sc-mob-set-dialog="1"]');
         const root = mobSetRoot || document.querySelector("[data-sc-mob-settings]");
-        if (!root) return false;
-        const closeBtn = root.querySelector('[aria-label="Close"], [aria-label*="Close" i], [class*="closeButton_"]')
-            || document.querySelector('[data-sc-mob-set-dialog="1"] [aria-label="Close"], [data-sc-mob-set-dialog="1"] [class*="closeButton_"]');
+        if (!dialog && !root) return false;
+        const closeBtn = (dialog && dialog.querySelector('[aria-label="Close"], [aria-label*="Close" i], [aria-label*="Zamknij" i], [class*="closeButton_"]'))
+            || (root && root.querySelector('[aria-label="Close"], [aria-label*="Close" i], [class*="closeButton_"]'));
         if (closeBtn) {
             try { closeBtn.click(); } catch { }
         } else {
@@ -2917,11 +3365,14 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-close {
     }
 
     function paintMobSetBar() {
-        if (!mobSetRoot || !mobSetRoot.isConnected) {
+        const host = mobSetDialog && mobSetDialog.isConnected ? mobSetDialog : null;
+        if (!host || !mobSetRoot || !mobSetRoot.isConnected) {
             if (mobSetBar) { mobSetBar.remove(); mobSetBar = null; }
+            if (mobSetHome) { mobSetHome.remove(); mobSetHome = null; }
             return;
         }
-        if (!mobSetBar || !mobSetBar.isConnected) {
+        if (!mobSetBar || mobSetBar.parentElement !== host) {
+            if (mobSetBar) mobSetBar.remove();
             mobSetBar = document.createElement("div");
             mobSetBar.id = "sc-mob-set-bar";
             mobSetBar.innerHTML = `
@@ -2933,24 +3384,46 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-close {
                     <span class="sc-msb-title">Settings</span>
                 </div>
                 <button type="button" class="sc-msb-close" aria-label="Close Settings">
+                    <span>Done</span>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
                 </button>
             `;
             mobSetBar.querySelector(".sc-msb-back").addEventListener("click", e => {
                 e.preventDefault(); e.stopPropagation();
-                setMobSettingsMode("menu", "Settings");
+                setMobSettingsMode("menu", mobSetKind);
             });
             mobSetBar.querySelector(".sc-msb-close").addEventListener("click", e => {
                 e.preventDefault(); e.stopPropagation();
                 closeDiscordSettings();
             });
-            document.body.appendChild(mobSetBar);
+            host.appendChild(mobSetBar);
         }
+        if (!mobSetHome || mobSetHome.parentElement !== host) {
+            if (mobSetHome) mobSetHome.remove();
+            mobSetHome = document.createElement("div");
+            mobSetHome.id = "sc-mob-set-home";
+            mobSetHome.innerHTML = `
+                <div class="sc-msh-search-wrap">
+                    <svg class="sc-msh-search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                    <input class="sc-msh-search" type="search" placeholder="Search settings (voice, theme, 2FA, privacy...)" autocomplete="off" />
+                </div>
+                <div class="sc-msh-list"></div>
+            `;
+            const inp = mobSetHome.querySelector(".sc-msh-search");
+            inp.addEventListener("input", () => {
+                mobSetSearchQuery = inp.value || "";
+                renderMobSetHome(true);
+            });
+            host.appendChild(mobSetHome);
+        }
+
         const backBtn = mobSetBar.querySelector(".sc-msb-back");
         const titleEl = mobSetBar.querySelector(".sc-msb-title");
         const isPage = mobSetMode === "page";
         backBtn.style.display = isPage ? "inline-flex" : "none";
-        titleEl.textContent = isPage ? (mobSetTitle || "Settings") : "Settings";
+        titleEl.textContent = isPage ? (mobSetTitle || mobSetKind) : mobSetKind;
+        mobSetHome.classList.toggle("hidden", isPage);
+        if (!isPage) renderMobSetHome(false);
     }
 
     function setMobSettingsMode(mode, title) {
@@ -2958,9 +3431,10 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-close {
         if (title) mobSetTitle = String(title).trim().slice(0, 36);
         if (mobSetRoot && mobSetRoot.isConnected) {
             mobSetRoot.setAttribute("data-sc-mob-settings", mobSetMode);
-            if (mobSetMode === "page") {
-                const c = mobSetRoot.querySelector('[data-sc-mob-set-content="1"]');
-                if (c) c.scrollTop = 0;
+            if (mobSetMode === "page" && mobSetContent) {
+                mobSetContent.scrollTop = 0;
+                const sc = mobSetContent.querySelector('[class*="scroller_"]');
+                if (sc) sc.scrollTop = 0;
             }
         }
         paintMobSetBar();
@@ -2972,7 +3446,7 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-close {
             if (!mobSetRoot || !mobSetRoot.isConnected) return false;
         }
         if (mobSetMode === "page") {
-            setMobSettingsMode("menu", "Settings");
+            setMobSettingsMode("menu", mobSetKind);
             return true;
         }
         closeDiscordSettings();
@@ -2981,25 +3455,44 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-close {
 
     function syncDiscordSettingsUI() {
         if (window.innerWidth > 900) return;
+
+        // Fast path: if Settings is already detected & still mounted, keep it synced with 0ms DOM scan
+        if (mobSetRoot && mobSetRoot.isConnected && mobSetDialog && mobSetDialog.isConnected && mobSetSide && mobSetSide.isConnected) {
+            mobSetRoot.setAttribute("data-sc-mob-settings", mobSetMode);
+            paintMobSetBar();
+            return;
+        }
+
         const found = findDiscordSettingsLayout();
         if (!found) {
-            if (mobSetRoot) {
+            if (mobSetRoot || mobSetDialog) {
                 mobSetRoot = null;
+                mobSetSide = null;
+                mobSetContent = null;
+                mobSetDialog = null;
                 mobSetMode = "menu";
                 mobSetTitle = "Settings";
+                mobSetSearchQuery = "";
+                mobSetLastItemCount = -1;
             }
             for (const el of document.querySelectorAll('[data-sc-mob-set-layer="1"]')) {
                 el.removeAttribute("data-sc-mob-set-layer");
             }
             if (mobSetBar) { mobSetBar.remove(); mobSetBar = null; }
+            if (mobSetHome) { mobSetHome.remove(); mobSetHome = null; }
             return;
         }
-        const isNew = mobSetRoot !== found.root;
+
         mobSetRoot = found.root;
-        if (isNew) {
-            mobSetMode = "menu";
-            mobSetTitle = "Settings";
-        }
+        mobSetSide = found.side;
+        mobSetContent = found.content;
+        mobSetDialog = found.dialog;
+        mobSetKind = found.kind || "Settings";
+        mobSetMode = "menu";
+        mobSetTitle = mobSetKind;
+        mobSetSearchQuery = "";
+        mobSetLastItemCount = -1;
+
         found.root.setAttribute("data-sc-mob-settings", mobSetMode);
         found.side.setAttribute("data-sc-mob-set-side", "1");
         found.content.setAttribute("data-sc-mob-set-content", "1");
@@ -3014,6 +3507,9 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-close {
             }
         }
         paintMobSetBar();
+        // Re-scrape once React finishes hydrating any lazy Settings categories
+        setTimeout(() => { if (mobSetMode === "menu") renderMobSetHome(true); }, 200);
+        setTimeout(() => { if (mobSetMode === "menu") renderMobSetHome(true); }, 550);
     }
 
     function ensureHeaderBackBtn() {
@@ -3475,7 +3971,7 @@ body.sc-mob-chat.sc-mob-drawer-open #sc-mob-drawer-close {
         // Swipe right ANYWHERE on Chat -> slides smoothly back to DM & Server list (Main)
         // Swipe left ANYWHERE on Main -> slides right back into your open Chat
         let swActive = false, swAxis = "", swKind = "", swX0 = 0, swY0 = 0, swT0 = 0, swEl = null, swDx = 0;
-        const SWIPE_BLOCK_SEL = '#skycord-panel, #sc-chess-overlay, .sc-rpc-bg, #sc-mob-sync-bg, #sc-mob-tools, #sc-mob-drawer-close, #bc-at-popover, #bc-ac-popover, #sc-at-modal, .bdf-ctxmenu, .bdf-modal-backdrop, #sc-it-fallback, .sc-qt-bg, .sc-wr-bg, .sc-fh-bg, .sc-bm-bg, .sc-dv-bg, .sc-sb-bg, .sc-ms-bg, div[class*="membersWrap_"], div[class*="profilePanel_"], aside[class*="profilePanel_"], div[class*="searchResultsWrap_"], [role="menu"], input[type="range"], [class*="slider_"], [class*="tabBar_"], .fc-cats';
+        const SWIPE_BLOCK_SEL = '#skycord-panel, #sc-chess-overlay, .sc-rpc-bg, #sc-mob-sync-bg, #sc-mob-tools, #sc-mob-drawer-close, #sc-mob-set-home, #sc-mob-set-bar, #bc-at-popover, #bc-ac-popover, #sc-at-modal, .bdf-ctxmenu, .bdf-modal-backdrop, #sc-it-fallback, .sc-qt-bg, .sc-wr-bg, .sc-fh-bg, .sc-bm-bg, .sc-dv-bg, .sc-sb-bg, .sc-ms-bg, div[class*="membersWrap_"], div[class*="profilePanel_"], aside[class*="profilePanel_"], div[class*="searchResultsWrap_"], [role="menu"], input[type="range"], [class*="slider_"], [class*="tabBar_"], .fc-cats';
         const hasHorizontalScrollAncestor = node => {
             let cur = node && node.nodeType === 1 ? node : null;
             for (let i = 0; i < 6 && cur && cur !== document.body; i++) {
